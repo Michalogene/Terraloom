@@ -134,6 +134,8 @@ export function WorldCanvas({
         <InstancedAssets
           batches={world.instances}
           assets={palette.assets}
+          materials={palette.materials}
+          baseUrl={palette.baseUrl}
           wireframe={wireframe}
         />
         {children}
