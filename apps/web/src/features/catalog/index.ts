@@ -1,0 +1,41 @@
+export { CatalogBrowser, type CatalogBrowserProps } from "./CatalogBrowser";
+export { CatalogItemDetail, type CatalogItemDetailProps } from "./CatalogItemDetail";
+export { CoverageMatrix, type CoverageMatrixProps } from "./CoverageMatrix";
+export {
+  ProxyPreview3D,
+  computeProxyPreviewMetrics,
+  type ProxyGeometryMetrics,
+  type ProxyPreview3DProps,
+} from "./ProxyPreview3D";
+export {
+  ALL_ASSET_CATEGORIES,
+  ALL_CATALOG_KINDS,
+  ALL_CATALOG_STATUSES,
+  ASSET_CATEGORY_LABELS,
+  CATALOG_KIND_LABELS,
+  CATALOG_STATUS_LABELS,
+  TRUST_LEVEL_LABELS,
+  UNIVERSAL_BIOME_KEY,
+  buildCoverageMatrix,
+  buildUnifiedCatalogItems,
+  computeAssetDimensionsM,
+  extractAssetManifest,
+  extractCatalogFacets,
+  extractMaterialDef,
+  filterCatalogItems,
+  formatCategoryLabel,
+  getCategoryTriangleBudget,
+  linearColorToCssRgb,
+  linearColorToHex,
+  parseCatalogItemData,
+  resolveCatalogEntry,
+  type CatalogFacets,
+  type CoverageBiomeColumn,
+  type CoverageCellStatus,
+  type CoverageMatrixCell,
+  type CoverageMatrixModel,
+  type CoverageMatrixRow,
+  type OtherKindCoverageSummary,
+  type ParsedCatalogData,
+  type ResolvedCatalogEntry,
+} from "./catalog-utils";

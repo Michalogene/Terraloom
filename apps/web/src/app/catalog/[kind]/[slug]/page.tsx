@@ -1,0 +1,76 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { CatalogKindSchema } from "@terraloom/contracts";
+import {
+  CATALOG_KIND_LABELS,
+  CatalogItemDetail,
+  resolveCatalogEntry,
+} from "@/features/catalog";
+import { getDataSource } from "@/lib/data";
+
+export interface CatalogItemPageParams {
+  kind: string;
+  slug: string;
+}
+
+export interface CatalogItemPageProps {
+  params: Promise<CatalogItemPageParams> | CatalogItemPageParams;
+}
+
+export async function generateMetadata({
+  params,
+}: CatalogItemPageProps): Promise<Metadata> {
+  const resolvedParams = await Promise.resolve(params);
+  const parsedKind = CatalogKindSchema.safeParse(resolvedParams.kind);
+  if (!parsedKind.success) {
+    return { title: "Entrée introuvable · Catalogue" };
+  }
+
+  const slug = decodeURIComponent(resolvedParams.slug);
+  const resolved = await resolveCatalogEntry(
+    getDataSource(),
+    parsedKind.data,
+    slug,
+  );
+  if (!resolved) {
+    return { title: "Entrée introuvable · Catalogue" };
+  }
+
+  return {
+    title: `${resolved.item.title} (${CATALOG_KIND_LABELS[resolved.item.kind]})`,
+    description: `Fiche détaillée de ${resolved.item.title} (${resolved.item.slug}) dans le catalogue Terraloom.`,
+  };
+}
+
+export default async function CatalogItemPage({
+  params,
+}: CatalogItemPageProps) {
+  const resolvedParams = await Promise.resolve(params);
+  const parsedKind = CatalogKindSchema.safeParse(resolvedParams.kind);
+  if (!parsedKind.success) {
+    notFound();
+  }
+
+  const slug = decodeURIComponent(resolvedParams.slug);
+  const resolved = await resolveCatalogEntry(
+    getDataSource(),
+    parsedKind.data,
+    slug,
+  );
+
+  if (!resolved) {
+    notFound();
+  }
+
+  return (
+    <div className="tl-topo-grid">
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+        <CatalogItemDetail
+          item={resolved.item}
+          authorProfile={resolved.authorProfile}
+          snapshot={resolved.snapshot}
+        />
+      </div>
+    </div>
+  );
+}
