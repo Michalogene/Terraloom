@@ -15,6 +15,8 @@ import {
   CardTitle,
 } from "@/components/ui";
 import { WorldCanvas } from "@/features/viewer/WorldCanvas";
+import { BlueprintEditor } from "./BlueprintEditor";
+import { ExportPanel } from "./ExportPanel";
 import { PromptPanel } from "./PromptPanel";
 import { useStudioStore } from "./store";
 import type { SolverTransportFactory } from "./use-solver";
@@ -133,13 +135,13 @@ export function StudioShell({
         </dl>
       </div>
 
-      {/* Grille principale : Panneau de prompt à gauche, Viewer 3D + rapport à droite */}
+      {/* Grille principale : Panneau de prompt à gauche, Viewer 3D + éditeur + export à droite */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <PromptPanel transportFactory={transportFactory} />
         </div>
 
-        <div className="space-y-4 lg:col-span-8">
+        <div className="space-y-6 lg:col-span-8">
           {disableWebGLCanvas ? (
             <div
               className="flex h-[640px] w-full flex-col items-center justify-center rounded-2xl border border-[#223042] bg-[#0b0f14] p-6 text-center"
@@ -163,7 +165,7 @@ export function StudioShell({
             />
           )}
 
-          {/* Synthèse des invariants et lieux résolus */}
+          {/* Synthèse des invariants, avertissements et lieux résolus */}
           <Card>
             <CardHeader className="pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -188,6 +190,22 @@ export function StudioShell({
                   </Badge>
                 ))}
               </div>
+
+              {activeWorld.report.warnings.length > 0 ? (
+                <div
+                  className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+                  data-testid="studio-shell-warnings"
+                >
+                  {activeWorld.report.warnings.map((w, idx) => (
+                    <div key={`${w.stage}-${w.code}-${idx}`}>
+                      <span className="font-mono font-semibold text-amber-300">
+                        [{w.stage}/{w.code}]
+                      </span>{" "}
+                      {w.message}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-1 gap-3 text-xs text-slate-300 sm:grid-cols-3">
                 <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/60 p-2.5">
@@ -214,6 +232,21 @@ export function StudioShell({
               </div>
             </CardContent>
           </Card>
+
+          {/* G9 : Éditeur de Blueprint (formulaire + JSON) et Export World Package (.tlw.zip) */}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+            <div className="xl:col-span-7">
+              <BlueprintEditor
+                transportFactory={transportFactory}
+                initialBlueprint={activeBlueprint}
+                initialWorld={activeWorld}
+                initialCatalog={initialCatalog}
+              />
+            </div>
+            <div className="xl:col-span-5">
+              <ExportPanel initialWorld={activeWorld} />
+            </div>
+          </div>
         </div>
       </div>
     </div>

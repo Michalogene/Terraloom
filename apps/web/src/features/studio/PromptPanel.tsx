@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui";
+import { IssueList } from "./IssueList";
 import {
   STUDIO_SIZE_PRESETS_M,
   formatPromptForClipboard,
@@ -511,24 +512,8 @@ export function PromptPanel({
           ) : null}
 
           {parseIssues.length > 0 ? (
-            <div
-              className="space-y-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200"
-              data-testid="studio-parse-issues"
-              role="alert"
-            >
-              <p className="font-semibold">
-                Erreurs de validation du contrat ({parseIssues.length}) :
-              </p>
-              <ul className="list-disc space-y-1 pl-4">
-                {parseIssues.map((issue, idx) => (
-                  <li key={`${issue.path}-${issue.code}-${idx}`}>
-                    <span className="font-mono text-rose-300">
-                      {issue.path || "racine"} [{issue.code}]
-                    </span>{" "}
-                    — {issue.message}
-                  </li>
-                ))}
-              </ul>
+            <div data-testid="studio-parse-issues">
+              <IssueList issues={parseIssues} />
             </div>
           ) : null}
 

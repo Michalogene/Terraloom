@@ -4,13 +4,23 @@ import {
   SOLVER_STAGES,
   WorldSolutionSchema,
   countInstances,
+  type ExportTarget,
   type SolveProgress,
 } from "@terraloom/contracts";
 import StudioPage from "@/app/studio/page";
 import { getDataSource } from "@/lib/data";
 import { mockLlmBlueprintResponse } from "@/lib/engine";
+import { BlueprintEditor } from "./BlueprintEditor";
+import { ExportPanel } from "./ExportPanel";
+import { IssueList } from "./IssueList";
 import { PromptPanel } from "./PromptPanel";
 import { StudioShell } from "./StudioShell";
+import {
+  buildZipArchive,
+  computeCrc32,
+  formatExportZipFilename,
+  readZipArchive,
+} from "./download";
 import {
   collectWorldTransferables,
   createSolverWorkerRuntime,
@@ -204,5 +214,202 @@ describe("Studio G8 — Du prompt au monde", () => {
     // Vérifie que la page serveur /studio se résout sans erreur
     const pageElement = await StudioPage();
     expect(pageElement).toBeTruthy();
+  });
+});
+
+describe("Studio G9 — Éditeur de blueprint et export", () => {
+  beforeEach(() => {
+    useStudioStore.getState().resetStudio();
+  });
+
+  it("édite le blueprint par formulaire et JSON, remonte les ContractIssue et affiche le rapport du solveur", async () => {
+    const ds = getDataSource();
+    const [{ blueprint, world }, catalog] = await Promise.all([
+      ds.getDemoWorld(),
+      ds.getCatalogSnapshot(),
+    ]);
+
+    useStudioStore.getState().hydrateInitialData({
+      blueprint,
+      world,
+      catalog,
+    });
+
+    // 1. Édition valide par formulaire (titre, archétype, saison)
+    const validFormEdit = await useStudioStore
+      .getState()
+      .updateBlueprintFromForm((bp) => ({
+        ...bp,
+        title: "Hauts de Granit",
+        terrain: { ...bp.terrain, archetype: "mountains" },
+        climate: { ...bp.climate, season: "autumn" },
+      }));
+
+    expect(validFormEdit.ok).toBe(true);
+    expect(useStudioStore.getState().blueprint?.title).toBe("Hauts de Granit");
+    expect(useStudioStore.getState().blueprintJsonText).toContain(
+      '"Hauts de Granit"',
+    );
+    expect(useStudioStore.getState().blueprintIssues).toEqual([]);
+
+    // 2. Édition formulaire introduisant une erreur référentielle (kit absent du catalogue)
+    const invalidKitEdit = await useStudioStore
+      .getState()
+      .updateBlueprintFromForm((bp) => ({
+        ...bp,
+        settlements: bp.settlements.map((s) => ({
+          ...s,
+          styleKitId: "kit.inexistant",
+        })),
+      }));
+
+    expect(invalidKitEdit.ok).toBe(false);
+    expect(invalidKitEdit.issues[0]?.code).toBe("unknown_catalog_id");
+    expect(invalidKitEdit.issues[0]?.path).toBe("settlements[0].styleKitId");
+
+    // Rendu de IssueList avec les ContractIssue + rapport du solveur (invariants & warnings)
+    const issueHtml = renderToStaticMarkup(
+      <IssueList
+        issues={useStudioStore.getState().blueprintIssues}
+        report={world.report}
+      />,
+    );
+    expect(issueHtml).toContain("studio-contract-issues");
+    expect(issueHtml).toContain("settlements[0].styleKitId");
+    expect(issueHtml).toContain("unknown_catalog_id");
+    expect(issueHtml).toContain("studio-invariant-no_overlap");
+    expect(issueHtml).toContain("studio-invariant-roads_connected");
+    expect(issueHtml).toContain("studio-report-warnings");
+    expect(issueHtml).toContain("prefab-fallback");
+
+    // 3. Correction par l'éditeur JSON brut
+    const restoredJson = JSON.stringify(
+      { ...blueprint, title: "Val Restauré", seed: 13579 },
+      null,
+      2,
+    );
+    const jsonApply = await useStudioStore
+      .getState()
+      .applyBlueprintJson(restoredJson);
+    expect(jsonApply.ok).toBe(true);
+    expect(useStudioStore.getState().blueprintIssues).toEqual([]);
+    expect(useStudioStore.getState().blueprint?.title).toBe("Val Restauré");
+    expect(useStudioStore.getState().seed).toBe(13579);
+
+    // Rendu de BlueprintEditor en mode formulaire et en mode JSON
+    const formEditorHtml = renderToStaticMarkup(
+      <BlueprintEditor modeOverride="form" />,
+    );
+    expect(formEditorHtml).toContain("blueprint-form-panel");
+    expect(formEditorHtml).toContain("Val Restauré");
+
+    const jsonEditorHtml = renderToStaticMarkup(
+      <BlueprintEditor modeOverride="json" />,
+    );
+    expect(jsonEditorHtml).toContain("blueprint-json-panel");
+    expect(jsonEditorHtml).toContain("blueprint-json-textarea");
+  });
+
+  it("relance le solveur avec une nouvelle graine déterministe depuis le BlueprintEditor", async () => {
+    const ds = getDataSource();
+    const [{ blueprint, world }, catalog] = await Promise.all([
+      ds.getDemoWorld(),
+      ds.getCatalogSnapshot(),
+    ]);
+
+    useStudioStore.getState().hydrateInitialData({
+      blueprint,
+      world,
+      catalog,
+    });
+
+    const initialSeed = useStudioStore.getState().seed;
+    const rerolledBp = useStudioStore.getState().rerollBlueprintSeed();
+    expect(rerolledBp).not.toBeNull();
+    expect(rerolledBp!.seed).not.toBe(initialSeed);
+    expect(useStudioStore.getState().blueprint?.seed).toBe(rerolledBp!.seed);
+
+    const job = startSolverWorkerJob({
+      blueprint: rerolledBp!,
+      catalog,
+    });
+    const outcome = await job.promise;
+    expect(outcome.status).toBe("done");
+    if (outcome.status === "done") {
+      expect(outcome.world.seed).toBe(rerolledBp!.seed);
+      expect(countInstances(outcome.world)).toBe(500);
+    }
+  });
+
+  it("exporte le monde pour Godot, Unity et Unreal via getEngine().exporters[cible] et construit un zip valide", async () => {
+    const ds = getDataSource();
+    const [{ blueprint, world }, catalog] = await Promise.all([
+      ds.getDemoWorld(),
+      ds.getCatalogSnapshot(),
+    ]);
+
+    useStudioStore.getState().hydrateInitialData({
+      blueprint,
+      world,
+      catalog,
+    });
+
+    const targets: ExportTarget[] = ["godot", "unity", "unreal"];
+    const decoder = new TextDecoder();
+
+    for (const target of targets) {
+      const result = await useStudioStore.getState().exportCurrentWorld({
+        target,
+        embedAssets: target === "unreal",
+        autoDownload: false,
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.target).toBe(target);
+      expect(result!.filename).toBe(formatExportZipFilename(world, target));
+      expect(result!.filename).toContain(`-${target}-seed-${world.seed}.tlw.zip`);
+      expect(result!.files.length).toBeGreaterThanOrEqual(2);
+      expect(result!.zipBytes.byteLength).toBeGreaterThan(100);
+
+      // Vérifie l'intégrité de l'archive PKZIP et des sommes CRC-32 en la relisant
+      const extracted = readZipArchive(result!.zipBytes);
+      expect(extracted.map((f) => f.path)).toEqual(
+        result!.files.map((f) => f.path),
+      );
+
+      const mockManifestEntry = extracted.find(
+        (f) => f.path === "world.mock.json",
+      );
+      expect(mockManifestEntry).toBeDefined();
+      const parsedSummary = JSON.parse(
+        decoder.decode(mockManifestEntry!.data),
+      ) as {
+        mock: boolean;
+        target: string;
+        world: string;
+        instances: number;
+      };
+      expect(parsedSummary.target).toBe(target);
+      expect(parsedSummary.world).toBe(world.title);
+      expect(parsedSummary.instances).toBe(500);
+
+      // Vérifie la cohérence CRC-32 directe
+      expect(computeCrc32(mockManifestEntry!.data)).toBeGreaterThan(0);
+    }
+
+    // Vérifie qu'une corruption d'octet dans le ZIP est détectée par CRC-32
+    const sampleZip = buildZipArchive([
+      { path: "test.txt", data: new TextEncoder().encode("Terraloom ZIP test") },
+    ]);
+    const corruptedZip = sampleZip.slice();
+    corruptedZip[40] = (corruptedZip[40]! ^ 0xff) & 0xff;
+    expect(() => readZipArchive(corruptedZip)).toThrow(/CRC-32/);
+
+    // Vérifie le rendu du panneau ExportPanel avec le dernier résultat d'export
+    const exportHtml = renderToStaticMarkup(<ExportPanel />);
+    expect(exportHtml).toContain("studio-export-panel");
+    expect(exportHtml).toContain("studio-export-result");
+    expect(exportHtml).toContain("world.mock.json");
+    expect(exportHtml).toContain("LISEZMOI.txt");
   });
 });

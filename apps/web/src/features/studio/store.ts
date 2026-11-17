@@ -1,16 +1,20 @@
 import { create } from "zustand";
 import {
+  MapBlueprintSchema,
   deriveSeed,
+  validateBlueprintReferences,
   type BlueprintParseResult,
   type BlueprintRequest,
   type CatalogSnapshot,
   type ContractIssue,
+  type ExportTarget,
   type LlmPrompt,
   type MapBlueprint,
   type SolveProgress,
   type WorldSolution,
 } from "@terraloom/contracts";
 import { getEngine, mockLlmBlueprintResponse } from "@/lib/engine";
+import { exportWorldToZip, type ExportWorldZipResult } from "./download";
 
 /** Clé de stockage local (navigateur uniquement) pour la clé API personnelle de l'utilisateur. */
 export const STUDIO_API_KEY_STORAGE_KEY = "terraloom.studio.llm_api_key";
@@ -34,6 +38,12 @@ export type StudioSolverStatus =
 
 /** État de l'appel direct au LLM. */
 export type StudioLlmStatus = "idle" | "calling" | "error";
+
+/** Mode d'édition dans l'éditeur de Blueprint (formulaire structuré ou JSON brut). */
+export type BlueprintEditorMode = "form" | "json";
+
+/** État du cycle d'export World Package (.tlw.zip). */
+export type StudioExportStatus = "idle" | "exporting" | "done" | "error";
 
 export const DEFAULT_STUDIO_PROMPT =
   "Un village médiéval paisible au creux de collines boisées, traversé par une route marchande. Au nord, des hauteurs rocheuses avec une vieille tour de guet qui surveille la vallée. Un petit lac au sud-est. Lumière de fin de journée.";
@@ -85,6 +95,35 @@ export function formatPromptForClipboard(prompt: LlmPrompt): string {
     "=== SCHÉMA DE SORTIE ATTENDU ===",
     JSON.stringify(prompt.responseJsonSchema, null, 2),
   ].join("\n");
+}
+
+/**
+ * Valide un candidat `MapBlueprint` contre `MapBlueprintSchema` ET vérifie son
+ * intégrité référentielle (`validateBlueprintReferences`) contre le catalogue.
+ */
+export function validateBlueprintCandidate(
+  raw: unknown,
+  catalog?: CatalogSnapshot | null,
+): BlueprintParseResult {
+  const parsed = MapBlueprintSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issues: ContractIssue[] = parsed.error.issues.map((i) => ({
+      path: i.path.join("."),
+      code: String(i.code),
+      message: i.message,
+    }));
+    return { ok: false, blueprint: null, issues };
+  }
+
+  const refIssues = validateBlueprintReferences(
+    parsed.data,
+    catalog ?? undefined,
+  );
+  if (refIssues.length > 0) {
+    return { ok: false, blueprint: null, issues: refIssues };
+  }
+
+  return { ok: true, blueprint: parsed.data, issues: [] };
 }
 
 /**
@@ -219,6 +258,11 @@ export interface StudioState {
   rawResponseText: string;
   parseIssues: ContractIssue[];
 
+  // Éditeur de Blueprint (G9 : Formulaire + JSON + ContractIssue[])
+  editorMode: BlueprintEditorMode;
+  blueprintJsonText: string;
+  blueprintIssues: ContractIssue[];
+
   // Blueprint validé et monde résolu
   blueprint: MapBlueprint | null;
   world: WorldSolution | null;
@@ -227,6 +271,13 @@ export interface StudioState {
   solverStatus: StudioSolverStatus;
   solverProgress: SolveProgress | null;
   solverError: string | null;
+
+  // Export World Package (.tlw.zip) pour Godot / Unity / Unreal (G9)
+  exportTarget: ExportTarget;
+  embedAssets: boolean;
+  exportStatus: StudioExportStatus;
+  exportError: string | null;
+  lastExportResult: ExportWorldZipResult | null;
 
   // Actions de saisie
   setPrompt: (prompt: string) => void;
@@ -266,6 +317,28 @@ export interface StudioState {
     fetchImpl?: typeof fetch;
   }) => Promise<BlueprintParseResult>;
 
+  // Édition du Blueprint (G9 : formulaire + JSON + relance de graine)
+  setEditorMode: (mode: BlueprintEditorMode) => void;
+  setBlueprintJsonText: (text: string) => void;
+  applyBlueprintJson: (
+    jsonTextOverride?: string,
+    catalogOverride?: CatalogSnapshot,
+  ) => Promise<BlueprintParseResult>;
+  updateBlueprintFromForm: (
+    updater: (current: MapBlueprint) => MapBlueprint,
+    catalogOverride?: CatalogSnapshot,
+  ) => Promise<BlueprintParseResult>;
+  rerollBlueprintSeed: () => MapBlueprint | null;
+
+  // Export World Package (G9)
+  setExportTarget: (target: ExportTarget) => void;
+  setEmbedAssets: (embedAssets: boolean) => void;
+  exportCurrentWorld: (options?: {
+    target?: ExportTarget;
+    embedAssets?: boolean;
+    autoDownload?: boolean;
+  }) => Promise<ExportWorldZipResult | null>;
+
   // Actions solveur & monde
   setBlueprint: (blueprint: MapBlueprint | null) => void;
   setWorld: (world: WorldSolution | null) => void;
@@ -288,11 +361,19 @@ const initialBaseState = {
   builtPrompt: null as LlmPrompt | null,
   rawResponseText: "",
   parseIssues: [] as ContractIssue[],
+  editorMode: "form" as BlueprintEditorMode,
+  blueprintJsonText: "",
+  blueprintIssues: [] as ContractIssue[],
   blueprint: null as MapBlueprint | null,
   world: null as WorldSolution | null,
   solverStatus: "idle" as StudioSolverStatus,
   solverProgress: null as SolveProgress | null,
   solverError: null as string | null,
+  exportTarget: "godot" as ExportTarget,
+  embedAssets: false,
+  exportStatus: "idle" as StudioExportStatus,
+  exportError: null as string | null,
+  lastExportResult: null as ExportWorldZipResult | null,
 };
 
 export const useStudioStore = create<StudioState>((set, get) => ({
@@ -365,8 +446,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       seed: blueprint.seed,
     };
     const builtPrompt = getEngine().authoring.buildPrompt(request, catalog);
-    const rawResponseText =
-      current.rawResponseText || JSON.stringify(blueprint, null, 2);
+    const formattedBlueprintJson = JSON.stringify(blueprint, null, 2);
+    const rawResponseText = current.rawResponseText || formattedBlueprintJson;
+    const blueprintJsonText = current.blueprintJsonText || formattedBlueprintJson;
 
     set({
       catalog,
@@ -377,6 +459,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       seed: current.blueprint ? current.seed : blueprint.seed,
       builtPrompt: current.builtPrompt ?? builtPrompt,
       rawResponseText,
+      blueprintJsonText,
     });
   },
 
@@ -416,14 +499,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     const result = getEngine().authoring.parseResponse(rawText, request, catalog);
     if (result.ok) {
+      const formattedJson = JSON.stringify(result.blueprint, null, 2);
       set({
         blueprint: result.blueprint,
+        blueprintJsonText: formattedJson,
+        blueprintIssues: [],
         parseIssues: [],
         llmError: null,
+        seed: result.blueprint.seed,
+        sizeM: result.blueprint.world.sizeM,
+        prompt: result.blueprint.prompt,
       });
     } else {
       set({
         parseIssues: result.issues,
+        blueprintIssues: result.issues,
       });
     }
     return result;
@@ -444,8 +534,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       catalog,
       builtPrompt,
       rawResponseText: simulatedText,
+      blueprintJsonText: parsed.ok
+        ? JSON.stringify(parsed.blueprint, null, 2)
+        : simulatedText,
       blueprint: parsed.ok ? parsed.blueprint : get().blueprint,
       parseIssues: parsed.issues,
+      blueprintIssues: parsed.issues,
       llmStatus: "idle",
       llmError: null,
     });
@@ -484,7 +578,176 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  setBlueprint: (blueprint) => set({ blueprint }),
+  setEditorMode: (editorMode) => set({ editorMode }),
+
+  setBlueprintJsonText: (blueprintJsonText) => set({ blueprintJsonText }),
+
+  applyBlueprintJson: async (jsonTextOverride, catalogOverride) => {
+    const catalog = catalogOverride ?? (await get().ensureCatalog());
+    const text = jsonTextOverride ?? get().blueprintJsonText;
+    if (jsonTextOverride !== undefined) {
+      set({ blueprintJsonText: jsonTextOverride });
+    }
+
+    let raw: unknown;
+    try {
+      const start = text.indexOf("{");
+      const end = text.lastIndexOf("}");
+      raw = JSON.parse(start >= 0 && end > start ? text.slice(start, end + 1) : text);
+    } catch {
+      const issues: ContractIssue[] = [
+        {
+          path: "",
+          code: "invalid_json",
+          message: "Le JSON du blueprint n'est pas syntaxiquement valide.",
+        },
+      ];
+      set({ blueprintIssues: issues, parseIssues: issues });
+      return { ok: false, blueprint: null, issues };
+    }
+
+    const result = validateBlueprintCandidate(raw, catalog);
+    if (result.ok) {
+      const formatted = JSON.stringify(result.blueprint, null, 2);
+      set({
+        blueprint: result.blueprint,
+        blueprintJsonText: formatted,
+        rawResponseText: formatted,
+        blueprintIssues: [],
+        parseIssues: [],
+        seed: result.blueprint.seed,
+        sizeM: result.blueprint.world.sizeM,
+        prompt: result.blueprint.prompt,
+      });
+    } else {
+      set({
+        blueprintIssues: result.issues,
+        parseIssues: result.issues,
+      });
+    }
+    return result;
+  },
+
+  updateBlueprintFromForm: async (updater, catalogOverride) => {
+    const catalog = catalogOverride ?? (await get().ensureCatalog());
+    const currentBp = get().blueprint;
+    if (!currentBp) {
+      const issues: ContractIssue[] = [
+        {
+          path: "",
+          code: "missing_blueprint",
+          message: "Aucun blueprint initial à éditer.",
+        },
+      ];
+      set({ blueprintIssues: issues });
+      return { ok: false, blueprint: null, issues };
+    }
+
+    const candidate = updater(currentBp);
+    const formatted = JSON.stringify(candidate, null, 2);
+    const result = validateBlueprintCandidate(candidate, catalog);
+
+    if (result.ok) {
+      set({
+        blueprint: result.blueprint,
+        blueprintJsonText: formatted,
+        rawResponseText: formatted,
+        blueprintIssues: [],
+        parseIssues: [],
+        seed: result.blueprint.seed,
+        sizeM: result.blueprint.world.sizeM,
+        prompt: result.blueprint.prompt,
+      });
+    } else {
+      // Conserve le brouillon dans le formulaire pour que l'utilisateur puisse le corriger
+      set({
+        blueprint: candidate,
+        blueprintJsonText: formatted,
+        blueprintIssues: result.issues,
+        parseIssues: result.issues,
+      });
+    }
+    return result;
+  },
+
+  rerollBlueprintSeed: () => {
+    const currentSeed = get(). blueprint?.seed ?? get().seed;
+    const nextSeed = deriveSeed(currentSeed, `blueprint-reroll-${currentSeed}`);
+    const currentBp = get().blueprint;
+    if (!currentBp) {
+      set({ seed: nextSeed });
+      return null;
+    }
+    const nextBp: MapBlueprint = {
+      ...currentBp,
+      seed: nextSeed,
+    };
+    const formatted = JSON.stringify(nextBp, null, 2);
+    set({
+      seed: nextSeed,
+      blueprint: nextBp,
+      blueprintJsonText: formatted,
+      rawResponseText: formatted,
+    });
+    return nextBp;
+  },
+
+  setExportTarget: (exportTarget) => set({ exportTarget, exportError: null }),
+
+  setEmbedAssets: (embedAssets) => set({ embedAssets }),
+
+  exportCurrentWorld: async (options) => {
+    const activeWorld = get().world;
+    const target = options?.target ?? get().exportTarget;
+    const embedAssets = options?.embedAssets ?? get().embedAssets;
+
+    if (!activeWorld) {
+      const message = "Aucun monde résolu disponible pour l'export.";
+      set({ exportStatus: "error", exportError: message });
+      return null;
+    }
+
+    set({
+      exportTarget: target,
+      embedAssets,
+      exportStatus: "exporting",
+      exportError: null,
+    });
+
+    try {
+      const result = await exportWorldToZip(activeWorld, target, {
+        embedAssets,
+        autoDownload: options?.autoDownload,
+      });
+      set({
+        exportStatus: "done",
+        exportError: null,
+        lastExportResult: result,
+      });
+      return result;
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Échec lors de l'export du World Package.";
+      set({ exportStatus: "error", exportError: message });
+      return null;
+    }
+  },
+
+  setBlueprint: (blueprint) => {
+    if (blueprint) {
+      const formatted = JSON.stringify(blueprint, null, 2);
+      set({
+        blueprint,
+        blueprintJsonText: formatted,
+        seed: blueprint.seed,
+        sizeM: blueprint.world.sizeM,
+      });
+    } else {
+      set({ blueprint: null });
+    }
+  },
 
   setWorld: (world) => set({ world }),
 
