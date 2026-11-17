@@ -7,6 +7,8 @@ import { buildTerrainGeometry } from "./terrain-geometry";
 import {
   createTerrainSplatMaterial,
   disposeTerrainSplatMaterial,
+  type TerrainFootprintsOverlayContext,
+  type ViewerDisplayLayer,
 } from "./splat-material";
 
 export interface TerrainProps {
@@ -14,6 +16,8 @@ export interface TerrainProps {
   materials: Record<string, MaterialDef>;
   wireframe?: boolean;
   receiveShadow?: boolean;
+  displayLayer?: ViewerDisplayLayer;
+  footprintsContext?: TerrainFootprintsOverlayContext;
 }
 
 /**
@@ -24,11 +28,18 @@ export function Terrain({
   materials,
   wireframe = false,
   receiveShadow = true,
+  displayLayer = "default",
+  footprintsContext,
 }: TerrainProps) {
   const geometry = useMemo(() => buildTerrainGeometry(terrain), [terrain]);
   const material = useMemo(
-    () => createTerrainSplatMaterial(terrain, materials, { wireframe }),
-    [terrain, materials, wireframe],
+    () =>
+      createTerrainSplatMaterial(terrain, materials, {
+        wireframe,
+        displayLayer,
+        footprintsContext,
+      }),
+    [terrain, materials, wireframe, displayLayer, footprintsContext],
   );
 
   useEffect(() => {

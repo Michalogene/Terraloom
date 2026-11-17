@@ -7,11 +7,19 @@ import type {
   AssetManifest,
   InstanceBatch,
   MaterialDef,
+  WorldSolution,
 } from "@terraloom/contracts";
 import {
   InstancedAssetLodController,
   type AssetLoaderOptions,
 } from "./asset-loader";
+import {
+  FpsTracker,
+  applyChunkCullingToBundle,
+  buildChunkIndex,
+  countGeometryTriangles,
+  type ViewerPerformanceStats,
+} from "./chunk-culling";
 import {
   buildAssetProxyGeometry,
   buildMergedProxyGeometry,
@@ -31,6 +39,7 @@ export interface InstancedAssetsBundle {
   lodController: InstancedAssetLodController;
   drawCallCount: number;
   totalInstanceCount: number;
+  totalInstanceTriangles: number;
 }
 
 export interface InstancedAssetsProps {
@@ -38,9 +47,24 @@ export interface InstancedAssetsProps {
   assets: Record<string, AssetManifest>;
   materials?: Record<string, MaterialDef>;
   baseUrl?: string;
+  bounds?: WorldSolution["bounds"];
+  chunkCullingEnabled?: boolean;
+  maxCullDistanceM?: number;
+  baseTriangles?: number;
+  onPerformanceStats?: (
+    stats: ViewerPerformanceStats,
+    cameraPosition: [number, number, number],
+  ) => void;
   wireframe?: boolean;
   receiveShadow?: boolean;
 }
+
+const DEFAULT_WORLD_BOUNDS: WorldSolution["bounds"] = {
+  sizeM: 1024,
+  chunkSizeM: 128,
+  minY: 0,
+  maxY: 160,
+};
 
 /**
  * Crée le matériau standard partagé pour les géométries proxy colorées par sommet.
@@ -75,6 +99,7 @@ export function buildInstancedAssetsGroup(
   const receiveShadow = options.receiveShadow ?? true;
   const meshes: THREE.InstancedMesh[] = [];
   let totalInstanceCount = 0;
+  let totalInstanceTriangles = 0;
 
   for (const batch of batches) {
     let geometry = geometries.get(batch.assetId);
@@ -94,9 +119,12 @@ export function buildInstancedAssetsGroup(
     }
 
     const mesh = createInstancedBatchMesh(batch, geometry, material, receiveShadow);
+    // Le frustum culling par lot est piloté au niveau du chunk par applyChunkCullingToBundle
+    mesh.frustumCulled = false;
     meshes.push(mesh);
     group.add(mesh);
     totalInstanceCount += batch.count;
+    totalInstanceTriangles += batch.count * countGeometryTriangles(geometry);
   }
 
   const lodController = new InstancedAssetLodController(
@@ -114,6 +142,7 @@ export function buildInstancedAssetsGroup(
     lodController,
     drawCallCount: meshes.length,
     totalInstanceCount,
+    totalInstanceTriangles,
   };
 }
 
@@ -136,13 +165,19 @@ export function disposeInstancedAssetsGroup(bundle: InstancedAssetsBundle): void
 
 /**
  * Rendu GPU instancié des lots `world.instances` dans le repère Three.js (+Y haut, mètres),
- * avec remplacement automatique du proxy par les GLB et commutation de LOD selon `minScreenHeight`.
+ * avec élimination par chunk (`chunk-culling.ts`) et remplacement automatique du proxy par les GLB
+ * selon `minScreenHeight`.
  */
 export function InstancedAssets({
   batches,
   assets,
   materials,
   baseUrl = "",
+  bounds = DEFAULT_WORLD_BOUNDS,
+  chunkCullingEnabled = true,
+  maxCullDistanceM = Infinity,
+  baseTriangles = 0,
+  onPerformanceStats,
   wireframe = false,
   receiveShadow = true,
 }: InstancedAssetsProps) {
@@ -157,12 +192,21 @@ export function InstancedAssets({
     [batches, assets, materials, baseUrl, wireframe, receiveShadow],
   );
 
+  const chunkIndex = useMemo(
+    () => buildChunkIndex(batches, bounds),
+    [batches, bounds],
+  );
+
   const hasLodAssets = useMemo(
     () => Object.values(assets).some((asset) => asset.lods.length > 0),
     [assets],
   );
 
   const lastCameraPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+  const fpsTrackerRef = useRef(new FpsTracker(30));
+  const scratchFrustumRef = useRef(new THREE.Frustum());
+  const scratchMatrixRef = useRef(new THREE.Matrix4());
+  const statsNotifyAccumulatorRef = useRef(1);
 
   useEffect(() => {
     if (hasLodAssets) {
@@ -173,7 +217,44 @@ export function InstancedAssets({
     };
   }, [bundle, hasLodAssets]);
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera }, delta) => {
+    const { fps, frameTimeMs } = fpsTrackerRef.current.recordFrame(delta);
+
+    const cullingStats = applyChunkCullingToBundle(
+      bundle,
+      batches,
+      chunkIndex,
+      camera,
+      {
+        enabled: chunkCullingEnabled,
+        maxDistanceM: maxCullDistanceM,
+        baseTriangles,
+      },
+      scratchFrustumRef.current,
+      scratchMatrixRef.current,
+    );
+
+    statsNotifyAccumulatorRef.current += delta;
+    if (onPerformanceStats && statsNotifyAccumulatorRef.current >= 0.12) {
+      statsNotifyAccumulatorRef.current = 0;
+      onPerformanceStats(
+        {
+          fps,
+          frameTimeMs,
+          totalChunks: cullingStats.totalChunks,
+          visibleChunks: cullingStats.visibleChunks,
+          culledChunks: cullingStats.culledChunks,
+          totalBatches: cullingStats.totalBatches,
+          visibleBatches: cullingStats.visibleBatches,
+          totalInstances: cullingStats.totalInstances,
+          visibleInstances: cullingStats.visibleInstances,
+          totalTriangles: cullingStats.totalTriangles,
+          visibleTriangles: cullingStats.visibleTriangles,
+        },
+        [camera.position.x, camera.position.y, camera.position.z],
+      );
+    }
+
     if (!hasLodAssets) {
       return;
     }
