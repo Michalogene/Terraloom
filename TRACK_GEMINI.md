@@ -50,9 +50,9 @@ Fichiers : `apps/web/src/app/layout.tsx`, `app/page.tsx`, `app/globals.css`, `ap
 - Système visuel (couleurs, typographie, composants de base), navigation : Accueil · Studio · Catalogue · Contribuer · Maps.
 - Page d'accueil expliquant les deux boucles, avec les chiffres de `MOCK_QUEUE_STATS`.
 
-### G2 — Couche de données commutable `[ ] À FAIRE`
+### G2 — Couche de données commutable `[x] TERMINÉ`
 Prérequis : aucun.
-Fichiers : `apps/web/src/lib/data/types.ts`, `data/mock-source.ts`, `data/index.ts`, `apps/web/src/lib/data/data.test.ts`
+Fichiers : `apps/web/src/lib/data/types.ts`, `data/mock-source.ts`, `data/index.ts`, `apps/web/src/lib/data/data.test.ts`, `apps/web/src/app/page.tsx`, `apps/web/src/components/ui/ui.test.tsx`
 - Interface `DataSource` (tâches, types de tâches, catalogue, couverture, classement, statistiques, maps). Implémentation simulée branchée sur les `MOCK_*`. Choix par `NEXT_PUBLIC_DATA_SOURCE`.
 - Terminé quand : tout le site lit ses données par `getDataSource()` et jamais directement les mocks.
 
@@ -147,3 +147,4 @@ _(Vide. Format : date · fichier · besoin · proposition. Ne jamais modifier `p
 |---|---|---|---|
 | 2026-11-16 | Fondation (architecte) | OK — typecheck, lint, 1 test, `next build` | Squelette Next.js créé, contrats et mocks résolus depuis `apps/web`. |
 | 2026-11-17 | G1 — Socle d'interface | OK — typecheck, lint, 2 fichiers de tests (4 tests), `next build` | Système visuel, composants UI, Header/Footer, page d'accueil (2 boucles + `MOCK_QUEUE_STATS`), JSX activé dans `vitest.config.ts`. Rendu visuel non inspecté dans un navigateur. |
+| 2026-11-17 | G2 — Couche de données commutable | OK — contrats gelés, typecheck, lint, 3 fichiers de tests (10 tests) | Interface `DataSource`, `MockDataSource` avec validation Zod `*RowSchema`, sélection par `NEXT_PUBLIC_DATA_SOURCE` (`getDataSource()`), migration de `app/page.tsx` vers `getDataSource()`, test garantissant zéro import direct de `@terraloom/contracts/mocks` dans les pages/composants. Rendu visuel non inspecté dans un navigateur. |

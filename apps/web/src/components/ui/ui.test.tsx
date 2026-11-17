@@ -18,7 +18,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { MOCK_QUEUE_STATS } from "@terraloom/contracts/mocks";
 import HomePage from "@/app/page";
 import { Footer } from "@/components/site/Footer";
 import { Header } from "@/components/site/Header";
@@ -34,6 +33,7 @@ import {
   SectionHeading,
   StatCard,
 } from "@/components/ui";
+import { getDataSource } from "@/lib/data";
 
 describe("socle d'interface G1", () => {
   it("rend les composants UI de base sans erreur", () => {
@@ -79,20 +79,22 @@ describe("socle d'interface G1", () => {
     expect(headerHtml).toContain('href="/maps"');
   });
 
-  it("présente les deux boucles et les statistiques MOCK_QUEUE_STATS sur la page d'accueil", () => {
-    const homeHtml = renderToStaticMarkup(<HomePage />);
+  it("présente les deux boucles et les statistiques de file via getDataSource() sur la page d'accueil", async () => {
+    const homeElement = await HomePage();
+    const homeHtml = renderToStaticMarkup(homeElement);
+    const queueStats = await getDataSource().getQueueStats();
 
     expect(homeHtml).toContain("Boucle de contribution");
     expect(homeHtml).toContain("Boucle de génération");
     expect(homeHtml).toContain("Val de Brume");
 
     const expectedStats = [
-      MOCK_QUEUE_STATS.queued,
-      MOCK_QUEUE_STATS.leased,
-      MOCK_QUEUE_STATS.in_review,
-      MOCK_QUEUE_STATS.accepted_24h,
-      MOCK_QUEUE_STATS.active_contributors_24h,
-      MOCK_QUEUE_STATS.catalog_published,
+      queueStats.queued,
+      queueStats.leased,
+      queueStats.in_review,
+      queueStats.accepted_24h,
+      queueStats.active_contributors_24h,
+      queueStats.catalog_published,
     ];
     for (const value of expectedStats) {
       expect(homeHtml).toContain(String(value));

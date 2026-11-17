@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { countInstances, SOLVER_STAGES } from "@terraloom/contracts";
-import { MOCK_BLUEPRINT, MOCK_CATALOG, MOCK_QUEUE_STATS, MOCK_WORLD_SOLUTION } from "@terraloom/contracts/mocks";
 import {
   Badge,
   Card,
@@ -13,6 +12,7 @@ import {
   StatCard,
   buttonStyles,
 } from "@/components/ui";
+import { getDataSource } from "@/lib/data";
 
 const CONTRIBUTION_STEPS = [
   {
@@ -73,10 +73,14 @@ const GUARANTEES = [
   },
 ] as const;
 
-export default function HomePage() {
-  const world = MOCK_WORLD_SOLUTION;
+export default async function HomePage() {
+  const dataSource = getDataSource();
+  const [{ blueprint, world }, catalog, queueStats] = await Promise.all([
+    dataSource.getDemoWorld(),
+    dataSource.getCatalogSnapshot(),
+    dataSource.getQueueStats(),
+  ]);
   const instanceCount = countInstances(world);
-  const queueStats = MOCK_QUEUE_STATS;
 
   const statItems = [
     {
@@ -112,7 +116,7 @@ export default function HomePage() {
     {
       label: "Entrées au catalogue",
       value: queueStats.catalog_published,
-      detail: `${MOCK_CATALOG.assets.length} assets, ${MOCK_CATALOG.materials.length} matériaux (instantané)`,
+      detail: `${catalog.assets.length} assets, ${catalog.materials.length} matériaux (instantané)`,
       accent: "default" as const,
     },
   ];
@@ -159,10 +163,10 @@ export default function HomePage() {
               <CardHeader className="border-b border-[#223042] pb-4">
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant="amber">Monde de démonstration</Badge>
-                  <span className="font-mono text-xs text-slate-400">seed {MOCK_BLUEPRINT.seed}</span>
+                  <span className="font-mono text-xs text-slate-400">seed {blueprint.seed}</span>
                 </div>
                 <CardTitle className="mt-2 text-lg">{world.title}</CardTitle>
-                <CardDescription className="line-clamp-3">{MOCK_BLUEPRINT.prompt}</CardDescription>
+                <CardDescription className="line-clamp-3">{blueprint.prompt}</CardDescription>
               </CardHeader>
 
               <CardContent className="space-y-4">
