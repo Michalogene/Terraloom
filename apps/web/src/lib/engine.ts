@@ -1,5 +1,10 @@
 import type { EngineBundle } from "@terraloom/contracts";
-import { createMockEngine } from "@terraloom/contracts/mocks";
+import {
+  createMockEngine,
+  mockLlmBlueprintResponse,
+} from "@terraloom/contracts/mocks";
+
+export { mockLlmBlueprintResponse };
 
 /**
  * POINT D'INTÉGRATION UNIQUE entre le site et les moteurs.
