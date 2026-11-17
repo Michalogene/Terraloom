@@ -5,6 +5,7 @@ import { Canvas } from "@react-three/fiber";
 import type { ReactNode } from "react";
 import * as THREE from "three";
 import type { WorldSolution } from "@terraloom/contracts";
+import { InstancedAssets } from "./InstancedAssets";
 import { Terrain } from "./Terrain";
 
 export interface WorldCanvasProps {
@@ -67,6 +68,11 @@ export function WorldCanvas({
         <Terrain
           terrain={terrain}
           materials={palette.materials}
+          wireframe={wireframe}
+        />
+        <InstancedAssets
+          batches={world.instances}
+          assets={palette.assets}
           wireframe={wireframe}
         />
         {children}

@@ -65,9 +65,9 @@ Fichiers : `apps/web/src/features/viewer/WorldCanvas.tsx`, `viewer/Terrain.tsx`,
 - Matériau mélangeant jusqu'à 4 couches par la carte `splat` (couleurs `fallback` des matériaux tant qu'il n'y a pas de textures).
 - Terminé quand : un test vérifie que la hauteur d'un sommet égale `sampleTerrainHeight` au même point.
 
-### G4 — Instances `[ ] À FAIRE`
+### G4 — Instances `[x] TERMINÉ`
 Prérequis : G3.
-Fichiers : `features/viewer/InstancedAssets.tsx`, `viewer/proxy-geometry.ts`, `viewer/instance-matrices.ts`, `viewer/proxy-geometry.test.ts`
+Fichiers : `features/viewer/InstancedAssets.tsx`, `viewer/proxy-geometry.ts`, `viewer/instance-matrices.ts`, `viewer/proxy-geometry.test.ts`, `viewer/WorldCanvas.tsx`
 - `ProxyShape[]` → une géométrie fusionnée avec couleurs par sommet (cinq primitives, voir `src/catalog.ts`).
 - Un `InstancedMesh` par `InstanceBatch` : matrices composées depuis les TRS (pas `count × 10` objets JavaScript), `instanceColor` depuis `tints`, ombres selon `castShadows`.
 - Terminé quand : les 500 instances s'affichent, posées sur le sol, en un nombre de draw calls égal au nombre de lots.
@@ -149,3 +149,4 @@ _(Vide. Format : date · fichier · besoin · proposition. Ne jamais modifier `p
 | 2026-11-17 | G1 — Socle d'interface | OK — typecheck, lint, 2 fichiers de tests (4 tests), `next build` | Système visuel, composants UI, Header/Footer, page d'accueil (2 boucles + `MOCK_QUEUE_STATS`), JSX activé dans `vitest.config.ts`. Rendu visuel non inspecté dans un navigateur. |
 | 2026-11-17 | G2 — Couche de données commutable | OK — contrats gelés, typecheck, lint, 3 fichiers de tests (10 tests) | Interface `DataSource`, `MockDataSource` avec validation Zod `*RowSchema`, sélection par `NEXT_PUBLIC_DATA_SOURCE` (`getDataSource()`), migration de `app/page.tsx` vers `getDataSource()`, test garantissant zéro import direct de `@terraloom/contracts/mocks` dans les pages/composants. Rendu visuel non inspecté dans un navigateur. |
 | 2026-11-17 | G3 — Terrain | OK — contrats gelés, typecheck, lint, 4 fichiers de tests (14 tests) | `BufferGeometry` construite depuis `terrain.heights` (`index = row * resolution + col`, sommets `(x, h, z)`, normales et triangles orientés vers `+Y`), matériau splat mélangeant jusqu'à 4 couches (`fallback` linéaire) via `DataTexture`, composants `Terrain` et `WorldCanvas`, test vérifiant `h === sampleTerrainHeight(terrain, x, z)` sur les 16 641 sommets. Rendu WebGL non inspecté dans un navigateur. |
+| 2026-11-17 | G4 — Instances | OK — contrats gelés, typecheck, lint, 5 fichiers de tests (18 tests) | Construction et fusion des 5 primitives `ProxyShape[]` (`box`, `cylinder`, `cone`, `sphere`, `prism`) avec attribut `color` linéaire (`proxy-geometry.ts`), composition directe des matrices 4×4 TRS et teintes `instanceColor` sans allocations par instance (`instance-matrices.ts`), un `InstancedMesh` par `InstanceBatch` (`InstancedAssets.tsx`) branché dans `WorldCanvas.tsx`, tests vérifiant les 500 instances posées sur le sol en autant de draw calls que de lots. Rendu WebGL non inspecté dans un navigateur. |
