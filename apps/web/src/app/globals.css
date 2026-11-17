@@ -2,9 +2,44 @@
 
 :root {
   color-scheme: dark;
+  --tl-bg: #0b0f14;
+  --tl-surface: #101720;
+  --tl-surface-elevated: #151f2b;
+  --tl-border: #223042;
+  --tl-border-strong: #31445c;
+  --tl-text: #e6edf3;
+  --tl-text-muted: #94a3b8;
+  --tl-emerald: #10b981;
+  --tl-amber: #f59e0b;
+  --tl-sky: #38bdf8;
+  --tl-rose: #f43f5e;
 }
 
 body {
-  background: #0b0f14;
-  color: #e6edf3;
+  background-color: var(--tl-bg);
+  color: var(--tl-text);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.tl-topo-grid {
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(16, 185, 129, 0.09), transparent 36%),
+    radial-gradient(circle at 84% 18%, rgba(245, 158, 11, 0.08), transparent 38%),
+    linear-gradient(to right, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    40px 40px,
+    40px 40px;
+}
+
+.tl-surface {
+  background-color: var(--tl-surface);
+  border-color: var(--tl-border);
+}
+
+.tl-surface-elevated {
+  background-color: var(--tl-surface-elevated);
+  border-color: var(--tl-border-strong);
 }

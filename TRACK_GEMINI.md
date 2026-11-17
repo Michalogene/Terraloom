@@ -44,9 +44,9 @@ import { getEngine } from "@/lib/engine"; // solveur, kit de rédaction, exporte
 
 ## Phase A — Socle
 
-### G1 — Socle d'interface `[ ] À FAIRE`
+### G1 — Socle d'interface `[x] TERMINÉ`
 Prérequis : aucun.
-Fichiers : `apps/web/src/app/layout.tsx`, `app/page.tsx`, `app/globals.css`, `apps/web/src/components/ui/*`, `src/components/site/Header.tsx`, `site/Footer.tsx`
+Fichiers : `apps/web/src/app/layout.tsx`, `app/page.tsx`, `app/globals.css`, `apps/web/src/components/ui/*`, `src/components/site/Header.tsx`, `site/Footer.tsx`, `apps/web/vitest.config.ts`
 - Système visuel (couleurs, typographie, composants de base), navigation : Accueil · Studio · Catalogue · Contribuer · Maps.
 - Page d'accueil expliquant les deux boucles, avec les chiffres de `MOCK_QUEUE_STATS`.
 
@@ -146,3 +146,4 @@ _(Vide. Format : date · fichier · besoin · proposition. Ne jamais modifier `p
 | Date | Jalon | Résultat de `verify:gemini` | Notes |
 |---|---|---|---|
 | 2026-11-16 | Fondation (architecte) | OK — typecheck, lint, 1 test, `next build` | Squelette Next.js créé, contrats et mocks résolus depuis `apps/web`. |
+| 2026-11-17 | G1 — Socle d'interface | OK — typecheck, lint, 2 fichiers de tests (4 tests), `next build` | Système visuel, composants UI, Header/Footer, page d'accueil (2 boucles + `MOCK_QUEUE_STATS`), JSX activé dans `vitest.config.ts`. Rendu visuel non inspecté dans un navigateur. |
