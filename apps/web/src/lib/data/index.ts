@@ -1,13 +1,27 @@
 import { createMockDataSource, MockDataSource } from "./mock-source";
+import {
+  buildCatalogSnapshotFromItems,
+  createSupabaseDataSource,
+  SupabaseDataSource,
+} from "./supabase-source";
 import type { DataSource, DataSourceKind } from "./types";
 
 export * from "./types";
-export { createMockDataSource, MockDataSource };
+export {
+  buildCatalogSnapshotFromItems,
+  createMockDataSource,
+  createSupabaseDataSource,
+  MockDataSource,
+  SupabaseDataSource,
+};
 
 export type DataSourceEnv = Record<string, string | undefined>;
 export type DataSourceFactory = (env: DataSourceEnv) => DataSource;
 
-let supabaseFactory: DataSourceFactory | null = null;
+const defaultSupabaseFactory: DataSourceFactory = (env) =>
+  createSupabaseDataSource(env);
+
+let supabaseFactory: DataSourceFactory | null = defaultSupabaseFactory;
 let cachedSource: DataSource | null = null;
 let cachedSignature: string | null = null;
 
@@ -29,18 +43,24 @@ export function getRequestedDataSourceKind(env: DataSourceEnv = process.env): Da
  * présence des variables Supabase (retombe proprement sur `"mock"` en leur absence).
  */
 export function resolveDataSourceKind(env: DataSourceEnv = process.env): DataSourceKind {
-  if (getRequestedDataSourceKind(env) === "supabase" && hasSupabaseEnv(env) && supabaseFactory !== null) {
+  if (
+    getRequestedDataSourceKind(env) === "supabase" &&
+    hasSupabaseEnv(env) &&
+    supabaseFactory !== null
+  ) {
     return "supabase";
   }
   return "mock";
 }
 
 /**
- * Permet au module `supabase-source.ts` (jalon G12) ou aux tests d'enregistrer
- * la fabrique de `DataSource` Supabase.
+ * Permet aux tests d'enregistrer une fabrique personnalisée de `DataSource` Supabase
+ * ou de restaurer la fabrique `SupabaseDataSource` par défaut (`null`).
  */
-export function registerSupabaseDataSourceFactory(factory: DataSourceFactory | null): void {
-  supabaseFactory = factory;
+export function registerSupabaseDataSourceFactory(
+  factory: DataSourceFactory | null,
+): void {
+  supabaseFactory = factory ?? defaultSupabaseFactory;
   resetDataSourceCache();
 }
 
@@ -52,7 +72,11 @@ export function resetDataSourceCache(): void {
 
 /** Instancie une `DataSource` selon l'environnement fourni. */
 export function createDataSource(env: DataSourceEnv = process.env): DataSource {
-  if (getRequestedDataSourceKind(env) === "supabase" && hasSupabaseEnv(env) && supabaseFactory !== null) {
+  if (
+    getRequestedDataSourceKind(env) === "supabase" &&
+    hasSupabaseEnv(env) &&
+    supabaseFactory !== null
+  ) {
     return supabaseFactory(env);
   }
   return createMockDataSource();
@@ -62,7 +86,8 @@ function computeEnvSignature(env: DataSourceEnv): string {
   const requested = getRequestedDataSourceKind(env);
   const hasSb = hasSupabaseEnv(env) ? "1" : "0";
   const hasFactory = supabaseFactory !== null ? "1" : "0";
-  return `${requested}|${hasSb}|${hasFactory}`;
+  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? "";
+  return `${requested}|${hasSb}|${hasFactory}|${url}`;
 }
 
 /**

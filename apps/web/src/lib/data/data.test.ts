@@ -54,13 +54,7 @@ describe("couche de données commutable (G2)", () => {
     expect(resolveDataSourceKind({ NEXT_PUBLIC_DATA_SOURCE: "supabase" })).toBe("mock");
     expect(getDataSource({ NEXT_PUBLIC_DATA_SOURCE: "supabase" }).kind).toBe("mock");
 
-    // Avec variables Supabase et fabrique enregistrée, bascule sur supabase
-    const fakeSupabaseSource: DataSource = {
-      ...createMockDataSource(),
-      kind: "supabase",
-    };
-    registerSupabaseDataSourceFactory(() => fakeSupabaseSource);
-
+    // Avec variables Supabase et la fabrique SupabaseDataSource par défaut, bascule sur supabase
     const supabaseEnv = {
       NEXT_PUBLIC_DATA_SOURCE: "supabase",
       NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
@@ -70,6 +64,14 @@ describe("couche de données commutable (G2)", () => {
     expect(resolveDataSourceKind(supabaseEnv)).toBe("supabase");
     expect(createDataSource(supabaseEnv).kind).toBe("supabase");
     expect(getDataSource(supabaseEnv).kind).toBe("supabase");
+
+    // Et permet aussi l'injection d'une fabrique personnalisée pour les tests
+    const fakeSupabaseSource: DataSource = {
+      ...createMockDataSource(),
+      kind: "supabase",
+    };
+    registerSupabaseDataSourceFactory(() => fakeSupabaseSource);
+    expect(getDataSource(supabaseEnv)).toBe(fakeSupabaseSource);
   });
 
   it("fournit des statistiques, un classement et des profils validés par les schémas Zod", async () => {

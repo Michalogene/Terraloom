@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { buttonStyles } from "@/components/ui";
+import { AuthButton } from "@/features/auth";
 
 export interface NavItem {
   href: string;
@@ -70,6 +71,9 @@ export function Header() {
         </nav>
 
         <div className="flex items-center gap-2">
+          <div className="hidden sm:block">
+            <AuthButton compact />
+          </div>
           <Link
             href="/studio"
             className={buttonStyles({ variant: "primary", size: "sm", className: "hidden sm:inline-flex" })}
