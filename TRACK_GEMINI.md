@@ -58,9 +58,9 @@ Fichiers : `apps/web/src/lib/data/types.ts`, `data/mock-source.ts`, `data/index.
 
 ## Phase B — Viewer 3D (`apps/web/src/features/viewer`)
 
-### G3 — Terrain `[ ] À FAIRE`
+### G3 — Terrain `[x] TERMINÉ`
 Prérequis : aucun.
-Fichiers : `features/viewer/WorldCanvas.tsx`, `viewer/Terrain.tsx`, `viewer/terrain-geometry.ts`, `viewer/splat-material.ts`, `viewer/terrain-geometry.test.ts`
+Fichiers : `apps/web/src/features/viewer/WorldCanvas.tsx`, `viewer/Terrain.tsx`, `viewer/terrain-geometry.ts`, `viewer/splat-material.ts`, `viewer/terrain-geometry.test.ts`
 - `BufferGeometry` construite depuis `terrain.heights` (sommet `(x, h, z)`, `index = row * resolution + col`), normales calculées, triangles orientés vers +Y.
 - Matériau mélangeant jusqu'à 4 couches par la carte `splat` (couleurs `fallback` des matériaux tant qu'il n'y a pas de textures).
 - Terminé quand : un test vérifie que la hauteur d'un sommet égale `sampleTerrainHeight` au même point.
@@ -148,3 +148,4 @@ _(Vide. Format : date · fichier · besoin · proposition. Ne jamais modifier `p
 | 2026-11-16 | Fondation (architecte) | OK — typecheck, lint, 1 test, `next build` | Squelette Next.js créé, contrats et mocks résolus depuis `apps/web`. |
 | 2026-11-17 | G1 — Socle d'interface | OK — typecheck, lint, 2 fichiers de tests (4 tests), `next build` | Système visuel, composants UI, Header/Footer, page d'accueil (2 boucles + `MOCK_QUEUE_STATS`), JSX activé dans `vitest.config.ts`. Rendu visuel non inspecté dans un navigateur. |
 | 2026-11-17 | G2 — Couche de données commutable | OK — contrats gelés, typecheck, lint, 3 fichiers de tests (10 tests) | Interface `DataSource`, `MockDataSource` avec validation Zod `*RowSchema`, sélection par `NEXT_PUBLIC_DATA_SOURCE` (`getDataSource()`), migration de `app/page.tsx` vers `getDataSource()`, test garantissant zéro import direct de `@terraloom/contracts/mocks` dans les pages/composants. Rendu visuel non inspecté dans un navigateur. |
+| 2026-11-17 | G3 — Terrain | OK — contrats gelés, typecheck, lint, 4 fichiers de tests (14 tests) | `BufferGeometry` construite depuis `terrain.heights` (`index = row * resolution + col`, sommets `(x, h, z)`, normales et triangles orientés vers `+Y`), matériau splat mélangeant jusqu'à 4 couches (`fallback` linéaire) via `DataTexture`, composants `Terrain` et `WorldCanvas`, test vérifiant `h === sampleTerrainHeight(terrain, x, z)` sur les 16 641 sommets. Rendu WebGL non inspecté dans un navigateur. |
