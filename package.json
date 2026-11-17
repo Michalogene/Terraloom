@@ -1,0 +1,26 @@
+{
+  "name": "terraloom",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Terraloom (nom de code) — bibliothèque communautaire d'assets 3D modulaires + solveur de mondes pour Godot, Unity et Unreal.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "setup": "npm run setup:claude && npm run setup:gemini",
+    "setup:claude": "npm --prefix packages install",
+    "setup:gemini": "npm --prefix apps install",
+    "verify:claude": "node scripts/verify.mjs claude",
+    "verify:gemini": "node scripts/verify.mjs gemini",
+    "verify:gemini:full": "node scripts/verify.mjs gemini --full",
+    "verify:db": "npm --prefix supabase/tests install --no-audit --no-fund --silent && node supabase/tests/schema.test.mjs",
+    "contracts:check": "node scripts/contracts-lock.mjs check",
+    "contracts:seal": "node scripts/contracts-lock.mjs seal",
+    "lane:claude": "node scripts/lane.mjs status claude",
+    "lane:gemini": "node scripts/lane.mjs status gemini",
+    "commit:claude": "node scripts/lane.mjs commit claude",
+    "commit:gemini": "node scripts/lane.mjs commit gemini",
+    "dev": "npm --prefix apps run dev"
+  }
+}

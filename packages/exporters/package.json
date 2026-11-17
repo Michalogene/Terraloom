@@ -1,0 +1,12 @@
+{
+  "name": "@terraloom/exporters",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WorldSolution -> World Package, et importeurs légers Godot / Unity / Unreal.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@terraloom/contracts": "*",
+    "fflate": "^0.8.3"
+  }
+}

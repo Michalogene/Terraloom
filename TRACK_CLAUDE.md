@@ -1,0 +1,154 @@
+# TRACK_CLAUDE — feuille de route et journal de Claude Opus 5.5
+
+> **Ce fichier appartient exclusivement à Claude.** Gemini ne le lit pas et ne le modifie pas.
+> Claude ne lit pas et ne modifie pas `TRACK_GEMINI.md`.
+
+**Couloir :** `packages/` (sauf `packages/contracts/`, gelé) et `.github/`.
+**Vérification :** `npm run verify:claude` — **Commit :** `npm run commit:claude -- "message"`.
+
+## Protocole de jalon (obligatoire, dans cet ordre)
+
+1. Choisir le premier jalon `[ ] À FAIRE` dont les prérequis sont `[x] TERMINÉ`.
+2. **Avant toute ligne de code**, remplacer son état par `[⏳ EN COURS]` dans ce fichier et enregistrer.
+3. Ne toucher que les fichiers listés par le jalon. Un fichier supplémentaire nécessaire ? L'ajouter à la liste du jalon d'abord, et seulement s'il est dans le couloir.
+4. Lancer `npm run verify:claude` jusqu'à `RÉSULTAT : OK`.
+5. Passer l'état à `[x] TERMINÉ`, ajouter une ligne au journal, puis `npm run commit:claude -- "feat(<paquet>): <jalon>"`.
+
+États autorisés, à l'exclusion de tout autre : `[ ] À FAIRE` · `[⏳ EN COURS]` · `[x] TERMINÉ`
+
+## Règles de code propres à ce couloir
+
+- **Déterminisme absolu** dans `world-solver` : PRNG `createRng` / `deriveSeed` des contrats uniquement ; jamais `Math.random`, jamais `Date.now()` dans un calcul, jamais d'itération sur un `Map`/`Set` dont l'ordre dépend de l'exécution ; aucune E/S.
+- Le solveur doit tourner **dans un Web Worker et dans Node** : pas d'API Node (`fs`, `path`, `Buffer`) dans `world-solver` ni dans la partie écriture de `exporters`.
+- Les sorties sont validées contre les schémas Zod des contrats dans les tests, jamais dans le chemin chaud.
+- `z` s'importe depuis `@terraloom/contracts`. Les types viennent de `z.infer`, pas de redéclarations.
+- Ajouter une dépendance : `npm --prefix packages install <paquet> -w <workspace>` — jamais à la racine, jamais dans `apps/`.
+- Aucune clé d'IA n'est écrite sur disque ni envoyée ailleurs que chez le fournisseur : le CLI la lit dans l'environnement.
+
+---
+
+## Phase A — WorldSolver (`packages/world-solver`)
+
+### C1 — Socle numérique `[ ] À FAIRE`
+Prérequis : aucun.
+Fichiers : `packages/world-solver/src/core/field.ts`, `core/occupancy.ts`, `core/hash.ts`, `core/noise.ts`, `core/geometry.ts`, `packages/world-solver/test/core.test.ts`
+- `Field2D` (grille flottante : échantillonnage bilinéaire, gradient, pente), bruit de valeur/gradient déterministe, fBm, bruit à crêtes, déformation de domaine.
+- `OccupancyIndex` : hachage spatial d'emprises (disque et rectangle orienté), `tryInsert`, `query`, masques (routes, eau, parcelles).
+- `hashBlueprint` : JSON canonique (clés triées) + SHA-256 synchrone en TypeScript pur.
+- Terminé quand : tests de propriétés (aucune paire insérée ne s'intersecte sur 10 000 tirages ; hash stable quel que soit l'ordre des clés).
+
+### C2 — Terrain et hydrologie `[ ] À FAIRE`
+Prérequis : C1.
+Fichiers : `packages/world-solver/src/stages/terrain.ts`, `stages/hydrology.ts`, `packages/world-solver/test/terrain.test.ts`
+- Un masque par `TerrainArchetype`, placement des `features` selon leur ancre cardinale et leur magnitude, respect de `elevationRangeM`, érosion par gouttes pilotée par `erosion`.
+- Comblement des dépressions (priority-flood), accumulation D8, rivières et lacs en sortie `Water`, lit creusé.
+- Terminé quand : hauteurs dans les bornes, déterminisme vérifié, les rivières descendent strictement, 513² en moins de 2 s sous Node.
+
+### C3 — Biomes et sols `[ ] À FAIRE`
+Prérequis : C2.
+Fichiers : `packages/world-solver/src/stages/biomes.ts`, `packages/world-solver/test/biomes.test.ts`
+- Champs température et humidité, attribution par niche climatique (`BiomeRule.climate`) pondérée par `climate.biomes`, transitions adoucies.
+- Carte de mélange des sols depuis `terrainLayers` (pente, altitude, rôle). Sorties : `biomeMap`, `splat`, `layers`.
+- Terminé quand : la somme des poids vaut 255 ± 1 par texel ; chaque biome demandé couvre une surface non nulle.
+
+### C4 — Sites et réseau routier `[ ] À FAIRE`
+Prérequis : C3.
+Fichiers : `packages/world-solver/src/stages/sites.ts`, `stages/roads.ts`, `core/pathfinding.ts`, `packages/world-solver/test/roads.test.ts`
+- Champs d'aptitude par `SiteHint`, candidats espacés, résolution des `relations` par recuit simulé déterministe.
+- Graphe routier (arbre couvrant + bouclages + `externalConnections`), plus court chemin anisotrope pénalisant la pente, ponts, lissage, terrassement.
+- Terminé quand : invariants `roads_connected` et `road_grade` tenus sur 50 graines ; les relations `higher_than` et `near` du blueprint simulé sont satisfaites.
+
+### C5 — Urbanisme et grammaire de bâtiments `[ ] À FAIRE`
+Prérequis : C4.
+Fichiers : `packages/world-solver/src/stages/urban.ts`, `urban/streets.ts`, `urban/parcels.ts`, `urban/building-grammar.ts`, `packages/world-solver/test/urban.test.ts`
+- Rues selon `layout`, îlots, parcelles, puis bâtiments : préfabriqués du kit (`StyleKit.prefabs`) ou assemblage de modules par sockets sur la grille `moduleWidthM`.
+- Façade orientée vers la rue, terrain aplani sous l'emprise, mobilier du kit (`props`).
+- Terminé quand : aucun bâtiment sur une route, toute porte est à moins de 12 m d'une rue, les modules assemblés ont leurs sockets appariés.
+
+### C6 — Dispersion, éclairage, validation, assemblage `[ ] À FAIRE`
+Prérequis : C5.
+Fichiers : `packages/world-solver/src/stages/scatter.ts`, `stages/lighting.ts`, `stages/validate.ts`, `src/solver.ts`, `src/index.ts`, `packages/world-solver/test/solver.test.ts`
+- Dispersion par couches écologiques (disque de Poisson à rayon variable, priorité, regroupement), découpage en lots par chunk.
+- Position solaire astronomique, `LightingRig` en unités physiques, lumières locales depuis les sockets `light.*`.
+- `createWorldSolver(): WorldSolverEngine` avec progression et annulation. `validate` remplit `SolveReport.invariants`.
+- Terminé quand : `WorldSolutionSchema.parse` passe ; deux exécutions donnent des tampons identiques ; `MOCK_BLUEPRINT` + `MOCK_CATALOG` se résolvent en moins de 5 s ; tous les invariants passent sur 30 graines.
+
+### C7 — Kit de rédaction du blueprint `[ ] À FAIRE`
+Prérequis : aucun (parallélisable avec C1 à C6).
+Fichiers : `packages/world-solver/src/authoring/prompt.ts`, `authoring/parse.ts`, `authoring/repair.ts`, `authoring/index.ts`, `packages/world-solver/test/authoring.test.ts`
+- `createAuthoringKit(): BlueprintAuthoringKit` : prompt système + résumé compact du catalogue + JSON Schema de `MapBlueprintSchema` ; analyse tolérante (JSON entouré de texte) ; message de réparation listant les `ContractIssue`.
+- Terminé quand : `mockLlmBlueprintResponse` est accepté ; dix réponses volontairement cassées produisent des problèmes lisibles.
+
+## Phase B — Blender (`packages/blender-sdk`)
+
+### C8 — Runtime Python : interpréteur de recettes `[ ] À FAIRE`
+Prérequis : aucun.
+Fichiers : `packages/blender-sdk/python/terraloom_blender/runtime.py`, `ops/*.py`, `generators/shape_program.py`, `generators/registry.py`, `packages/blender-sdk/python/tests/test_ops.py`
+- Point d'entrée `blender --background --python … -- recette.json sortie/`. Opérations sûres du programme de formes, budget d'opérations, aucune évaluation de code venant de la recette.
+- Terminé quand : les parties pures se testent avec `python -m unittest` sans Blender ; le test d'intégration Blender est ignoré proprement si Blender est absent.
+
+### C9 — Normalisation, validation, LOD, export `[ ] À FAIRE`
+Prérequis : C8.
+Fichiers : `packages/blender-sdk/python/terraloom_blender/normalize.py`, `validate.py`, `lods.py`, `thumbnails.py`, `export.py`, `metrics.py`, `packages/blender-sdk/python/tests/test_metrics.py`
+- Les dix étapes du pipeline (ARCHITECTURE.md §2.2), les contrôles de la porte G1, `metricsHash` canonique.
+- Terminé quand : le rapport produit valide `AssetValidationReportSchema` ; le même `metricsHash` sort deux fois de suite.
+
+### C10 — Pont TypeScript et générateurs fondateurs `[ ] À FAIRE`
+Prérequis : C9.
+Fichiers : `packages/blender-sdk/src/locate.ts`, `src/run.ts`, `src/index.ts`, `packages/blender-sdk/python/terraloom_blender/generators/tree_broadleaf.py`, `generators/rock.py`, `packages/blender-sdk/test/bridge.test.ts`
+- Localiser Blender (variable d'environnement, chemins usuels par OS), lancer, délai maximal, relire manifeste et rapport, erreurs typées.
+- Asset de **calibration** asymétrique (flèche en L) pour valider les axes des importeurs.
+
+## Phase C — Export (`packages/exporters`)
+
+### C11 — Écriture du World Package `[ ] À FAIRE`
+Prérequis : aucun (testable avec `MOCK_WORLD_SOLUTION`).
+Fichiers : `packages/exporters/src/package-writer.ts`, `src/r16.ts`, `src/png.ts`, `src/zip.ts`, `src/index.ts`, `packages/exporters/test/package.test.ts`
+- `createExporter(target): WorldExporter` → fichiers conformes à `WorldPackageManifestSchema` ; relecture aller-retour sans perte.
+- Terminé quand : le monde simulé s'exporte, se relit, et les 500 transforms sont identiques au bit près.
+
+### C12 — Importeur Godot `[ ] À FAIRE`
+Prérequis : C11. Fichiers : `packages/exporters/importers/godot/addons/terraloom/**`, `packages/exporters/importers/godot/README.md`
+
+### C13 — Importeur Unity `[ ] À FAIRE`
+Prérequis : C11. Fichiers : `packages/exporters/importers/unity/com.terraloom.importer/**`, `packages/exporters/importers/unity/README.md`
+
+### C14 — Importeur Unreal `[ ] À FAIRE`
+Prérequis : C11. Fichiers : `packages/exporters/importers/unreal/**`, `packages/exporters/importers/unreal/README.md`
+
+Pour C12 à C14 : terrain, lots instanciés, matériaux, soleil, ciel, brouillard, points d'apparition. Chaque README décrit la procédure de validation manuelle avec le monde de calibration. Ces importeurs ne peuvent pas être exécutés par `verify:claude` : le noter comme « non vérifié en moteur » dans le journal tant que l'humain ne l'a pas confirmé.
+
+## Phase D — Outil du contributeur (`packages/contributor-cli`)
+
+### C15 — Connexion et boucle de tâches `[ ] À FAIRE`
+Prérequis : aucun.
+Fichiers : `packages/contributor-cli/src/main.ts`, `src/config.ts`, `src/supabase.ts`, `src/loop.ts`, `src/index.ts`, `packages/contributor-cli/test/loop.test.ts`
+- Commandes `login`, `run`, `status`, `doctor`. Boucle : `claim_task` → exécuter → `heartbeat_task` périodique → `submit_task` ou `release_task`. Arrêt propre sur Ctrl+C (relâche le bail).
+- Terminé quand : la boucle est testée contre un faux client Supabase ; à noter au journal : la concurrence réelle reste à éprouver avec deux CLI sur un vrai projet.
+
+### C16 — Fournisseurs d'IA du contributeur `[ ] À FAIRE`
+Prérequis : C15.
+Fichiers : `packages/contributor-cli/src/providers/index.ts`, `providers/anthropic.ts`, `providers/openai.ts`, `providers/google.ts`, `providers/ollama.ts`, `packages/contributor-cli/test/providers.test.ts`
+- Interface commune (texte, sortie JSON structurée, vision). Clé lue dans l'environnement uniquement, jamais journalisée, jamais transmise à Supabase. Plafond de dépense par session.
+
+### C17 — Exécuteurs par type de tâche `[ ] À FAIRE`
+Prérequis : C10, C16.
+Fichiers : `packages/contributor-cli/src/executors/*.ts`, `packages/contributor-cli/test/executors.test.ts`
+- Un exécuteur par `TaskTypeId` : charge utile validée par `TASK_PAYLOAD_SCHEMAS`, résultat validé par `TASK_RESULT_SCHEMAS` **avant** l'envoi, boucle de réparation bornée.
+
+### C18 — Publisher `[ ] À FAIRE`
+Prérequis : C10, C11.
+Fichiers : `.github/workflows/publish.yml`, `packages/contributor-cli/src/publisher/*.ts`
+- Reconstruction de confiance des assets acceptés, mise en ligne, instantané statique du catalogue (`CatalogSnapshot`), purge du bucket de transit, archivage, battement de cœur.
+
+---
+
+## Demandes de changement de contrat
+
+_(Vide. Format : date · fichier · besoin · proposition. Ne jamais modifier `packages/contracts/` ou `supabase/` soi-même.)_
+
+## Journal d'état
+
+| Date | Jalon | Résultat de `verify:claude` | Notes |
+|---|---|---|---|
+| 2026-11-16 | Fondation (architecte) | OK — 5 fichiers de test, 19 tests | Squelettes des quatre paquets créés, contrats scellés. |

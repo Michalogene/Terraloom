@@ -1,0 +1,13 @@
+{
+  "name": "terraloom-apps",
+  "private": true,
+  "description": "COULOIR GEMINI — racine npm indépendante (son propre lockfile et node_modules).",
+  "workspaces": ["web"],
+  "scripts": {
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "typecheck": "npm run typecheck -w web",
+    "lint": "npm run lint -w web",
+    "test": "npm run test -w web"
+  }
+}

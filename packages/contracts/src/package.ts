@@ -1,0 +1,136 @@
+/**
+ * WORLD PACKAGE — format universel d'export sur disque (dossier ou zip `.tlw`).
+ * Un petit manifeste JSON + des tampons binaires bruts. Les importeurs moteur lisent
+ * les tampons d'un seul bloc (aucun parsing par objet) => import en secondes.
+ *
+ *   world.json                 ce manifeste
+ *   terrain/height.r16         hauteurs uint16 little-endian, resolution², normalisées [minHeightM, maxHeightM]
+ *   terrain/splat_0.png        poids des couches 0..3 (RGBA), splat_1.png pour 4..7
+ *   instances/chunk_X_Z.bin    transforms float32 LE (TRS_F32_10) de tous les lots du chunk, puis teintes
+ *   assets/<id>/lodN.glb       maillages (ou URL distantes mises en cache par sha256)
+ *   materials/<id>/*.png       textures PBR (baseColor, normal, orm)
+ *
+ * Fichier GELÉ (voir ARCHITECTURE.md §9).
+ */
+import { z } from "zod";
+import { AabbSchema, SeedSchema, Sha256Schema, SlugSchema, Vec3Schema } from "./core";
+import { CollisionSchema, MaterialDefSchema } from "./catalog";
+import {
+  INSTANCE_LAYOUT,
+  InstanceLayerSchema,
+  LightingRigSchema,
+  ResolvedPoiSchema,
+  ResolvedSettlementSchema,
+  RoadNetworkSchema,
+  WaterSchema,
+} from "./world";
+
+export const WORLD_PACKAGE_FORMAT = "terraloom.world" as const;
+export const WORLD_PACKAGE_FORMAT_VERSION = "1.0" as const;
+export const WORLD_PACKAGE_MANIFEST_NAME = "world.json" as const;
+
+export const ExportTargetSchema = z.enum(["godot", "unity", "unreal", "generic"]);
+export type ExportTarget = z.infer<typeof ExportTargetSchema>;
+
+export const PackageBufferSchema = z.object({
+  id: SlugSchema,
+  /** Chemin relatif au manifeste. */
+  uri: z.string().min(1),
+  byteLength: z.number().int().nonnegative(),
+  sha256: Sha256Schema.nullable(),
+});
+export type PackageBuffer = z.infer<typeof PackageBufferSchema>;
+
+export const PackageAssetSchema = z.object({
+  id: SlugSchema,
+  lods: z.array(
+    z.object({
+      level: z.number().int().min(0),
+      /** Chemin relatif OU URL absolue (alors mise en cache par l'importeur). */
+      uri: z.string().min(1),
+      triangles: z.number().int().nonnegative(),
+      minScreenHeight: z.number().min(0).max(1),
+      sha256: Sha256Schema.nullable(),
+    }),
+  ),
+  collision: CollisionSchema,
+  bounds: AabbSchema,
+  /** Liaison définitive emplacement -> matériau (résolue par le solveur selon style/biome). */
+  materialBindings: z.array(z.object({ slot: SlugSchema, materialId: SlugSchema })),
+  castShadows: z.boolean(),
+});
+export type PackageAsset = z.infer<typeof PackageAssetSchema>;
+
+export const PackageInstanceBatchSchema = z.object({
+  /** Index dans `assets`. */
+  assetIndex: z.number().int().nonnegative(),
+  chunk: z.tuple([z.number().int(), z.number().int()]),
+  layer: InstanceLayerSchema,
+  count: z.number().int().positive(),
+  layout: z.literal(INSTANCE_LAYOUT),
+  buffer: SlugSchema,
+  byteOffset: z.number().int().nonnegative(),
+  /** Teintes RGBA8 optionnelles (count × 4 octets) dans le même tampon. */
+  tintsByteOffset: z.number().int().nonnegative().nullable(),
+  /** Boîte englobante monde du lot (culling par chunk). */
+  bounds: AabbSchema,
+  castShadows: z.boolean(),
+  collision: z.boolean(),
+});
+export type PackageInstanceBatch = z.infer<typeof PackageInstanceBatchSchema>;
+
+export const WorldPackageManifestSchema = z.object({
+  format: z.literal(WORLD_PACKAGE_FORMAT),
+  formatVersion: z.literal(WORLD_PACKAGE_FORMAT_VERSION),
+  contractsVersion: z.string(),
+  generator: z.object({ name: z.string(), version: z.string() }),
+  /** Rappel de l'espace canonique : les importeurs convertissent DEPUIS cet espace. */
+  space: z.object({
+    handedness: z.literal("right"),
+    up: z.literal("+Y"),
+    north: z.literal("-Z"),
+    unit: z.literal("meter"),
+  }),
+  world: z.object({
+    id: SlugSchema,
+    title: z.string(),
+    seed: SeedSchema,
+    sizeM: z.number().positive(),
+    chunkSizeM: z.number().positive(),
+    minY: z.number(),
+    maxY: z.number(),
+    totalInstances: z.number().int().nonnegative(),
+  }),
+  buffers: z.array(PackageBufferSchema),
+  terrain: z.object({
+    resolution: z.number().int().min(3),
+    sizeM: z.number().positive(),
+    minHeightM: z.number(),
+    maxHeightM: z.number(),
+    seaLevelM: z.number().nullable(),
+    heightmap: z.object({ uri: z.string(), encoding: z.literal("r16-le") }),
+    layers: z.array(z.object({ materialId: SlugSchema, tilingM: z.number().positive() })),
+    splatResolution: z.number().int().min(2),
+    /** Une image RGBA par groupe de 4 couches. */
+    splatmaps: z.array(z.object({ uri: z.string(), layerIndices: z.array(z.number().int().nonnegative()).max(4) })),
+  }),
+  assets: z.array(PackageAssetSchema),
+  materials: z.array(MaterialDefSchema),
+  instanceBatches: z.array(PackageInstanceBatchSchema),
+  roads: RoadNetworkSchema,
+  water: WaterSchema,
+  settlements: z.array(ResolvedSettlementSchema),
+  pois: z.array(ResolvedPoiSchema),
+  lighting: LightingRigSchema,
+  gameplay: z.object({
+    spawnPoints: z.array(z.object({ id: SlugSchema, position: Vec3Schema, yawDeg: z.number() })),
+    objectives: z.array(z.object({ id: SlugSchema, title: z.string(), position: Vec3Schema })),
+  }),
+});
+export type WorldPackageManifest = z.infer<typeof WorldPackageManifestSchema>;
+
+/** Fichier produit par un exporteur (chemin relatif à la racine du paquet). */
+export interface ExportedFile {
+  path: string;
+  data: Uint8Array;
+}

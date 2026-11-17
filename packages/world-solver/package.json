@@ -1,0 +1,11 @@
+{
+  "name": "@terraloom/world-solver",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Moteur déterministe : MapBlueprint + catalogue -> WorldSolution. Pur TypeScript, tourne dans un Web Worker.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@terraloom/contracts": "*"
+  }
+}

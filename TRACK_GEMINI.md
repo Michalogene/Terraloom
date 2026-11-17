@@ -1,0 +1,148 @@
+# TRACK_GEMINI — feuille de route et journal de Gemini Argon
+
+> **Ce fichier appartient exclusivement à Gemini.** Claude ne le lit pas et ne le modifie pas.
+> Gemini ne lit pas et ne modifie pas `TRACK_CLAUDE.md`.
+
+**Couloir :** `apps/` uniquement.
+**Vérification :** `npm run verify:gemini` (ajouter `:full` pour inclure `next build`) — **Commit :** `npm run commit:gemini -- "message"`.
+
+## Protocole de jalon (obligatoire, dans cet ordre)
+
+1. Choisir le premier jalon `[ ] À FAIRE` dont les prérequis sont `[x] TERMINÉ`.
+2. **Avant toute ligne de code**, remplacer son état par `[⏳ EN COURS]` dans ce fichier et enregistrer.
+3. Ne toucher que les fichiers listés par le jalon. Un fichier supplémentaire nécessaire ? L'ajouter à la liste du jalon d'abord, et seulement s'il est sous `apps/`.
+4. Lancer `npm run verify:gemini` jusqu'à `RÉSULTAT : OK`.
+5. Passer l'état à `[x] TERMINÉ`, ajouter une ligne au journal, puis `npm run commit:gemini -- "feat(web): <jalon>"`.
+
+États autorisés, à l'exclusion de tout autre : `[ ] À FAIRE` · `[⏳ EN COURS]` · `[x] TERMINÉ`
+
+## Ce qui est disponible dès maintenant
+
+```ts
+import { WorldSolutionSchema, sampleTerrainHeight, readInstance, type WorldSolution } from "@terraloom/contracts";
+import { MOCK_WORLD_SOLUTION, MOCK_BLUEPRINT, MOCK_CATALOG, MOCK_TASKS, MOCK_LEADERBOARD,
+         MOCK_QUEUE_STATS, MOCK_CATALOG_COVERAGE, createMockEngine } from "@terraloom/contracts/mocks";
+import { getEngine } from "@/lib/engine"; // solveur, kit de rédaction, exporteurs, catalogue (simulés)
+```
+
+- Le monde simulé : 1024 m, terrain 129², **500 instances** en lots par chunk, 3 tronçons de route, un lac, 12 lanternes, éclairage d'heure dorée.
+- Les assets simulés n'ont **aucun fichier GLB** (`lods: []`) : il faut les dessiner avec leur `proxy` (primitives colorées).
+- Lire les conventions dans `packages/contracts/src/core.ts` (espace monde) et `src/world.ts` (disposition des tampons).
+
+## Règles de code propres à ce couloir
+
+- `apps/` n'importe **que** `@terraloom/contracts` et `@terraloom/contracts/mocks`. Jamais un chemin vers `packages/` (ESLint le refuse).
+- `z` s'importe depuis `@terraloom/contracts`, pas depuis `zod`.
+- Les moteurs s'obtiennent **uniquement** par `getEngine()`. Ne pas appeler `createMockEngine()` ailleurs que dans `src/lib/engine.ts`.
+- Toute donnée venant de Supabase est validée par le schéma `*RowSchema` correspondant avant usage.
+- Le solveur s'exécute dans un **Web Worker** : l'interface ne doit jamais se figer.
+- Aucune clé d'IA ne passe par un serveur : elle reste dans le navigateur de l'utilisateur (`localStorage`) et l'appel part directement chez le fournisseur ; proposer toujours le mode copier-coller sans clé.
+- Ajouter une dépendance : `npm --prefix apps install <paquet> -w web` — jamais à la racine, jamais dans `packages/`.
+- Repères Three.js : l'espace monde des contrats **est** celui de Three.js (Y haut, mètres). Aucune conversion d'axes.
+
+---
+
+## Phase A — Socle
+
+### G1 — Socle d'interface `[ ] À FAIRE`
+Prérequis : aucun.
+Fichiers : `apps/web/src/app/layout.tsx`, `app/page.tsx`, `app/globals.css`, `apps/web/src/components/ui/*`, `src/components/site/Header.tsx`, `site/Footer.tsx`
+- Système visuel (couleurs, typographie, composants de base), navigation : Accueil · Studio · Catalogue · Contribuer · Maps.
+- Page d'accueil expliquant les deux boucles, avec les chiffres de `MOCK_QUEUE_STATS`.
+
+### G2 — Couche de données commutable `[ ] À FAIRE`
+Prérequis : aucun.
+Fichiers : `apps/web/src/lib/data/types.ts`, `data/mock-source.ts`, `data/index.ts`, `apps/web/src/lib/data/data.test.ts`
+- Interface `DataSource` (tâches, types de tâches, catalogue, couverture, classement, statistiques, maps). Implémentation simulée branchée sur les `MOCK_*`. Choix par `NEXT_PUBLIC_DATA_SOURCE`.
+- Terminé quand : tout le site lit ses données par `getDataSource()` et jamais directement les mocks.
+
+## Phase B — Viewer 3D (`apps/web/src/features/viewer`)
+
+### G3 — Terrain `[ ] À FAIRE`
+Prérequis : aucun.
+Fichiers : `features/viewer/WorldCanvas.tsx`, `viewer/Terrain.tsx`, `viewer/terrain-geometry.ts`, `viewer/splat-material.ts`, `viewer/terrain-geometry.test.ts`
+- `BufferGeometry` construite depuis `terrain.heights` (sommet `(x, h, z)`, `index = row * resolution + col`), normales calculées, triangles orientés vers +Y.
+- Matériau mélangeant jusqu'à 4 couches par la carte `splat` (couleurs `fallback` des matériaux tant qu'il n'y a pas de textures).
+- Terminé quand : un test vérifie que la hauteur d'un sommet égale `sampleTerrainHeight` au même point.
+
+### G4 — Instances `[ ] À FAIRE`
+Prérequis : G3.
+Fichiers : `features/viewer/InstancedAssets.tsx`, `viewer/proxy-geometry.ts`, `viewer/instance-matrices.ts`, `viewer/proxy-geometry.test.ts`
+- `ProxyShape[]` → une géométrie fusionnée avec couleurs par sommet (cinq primitives, voir `src/catalog.ts`).
+- Un `InstancedMesh` par `InstanceBatch` : matrices composées depuis les TRS (pas `count × 10` objets JavaScript), `instanceColor` depuis `tints`, ombres selon `castShadows`.
+- Terminé quand : les 500 instances s'affichent, posées sur le sol, en un nombre de draw calls égal au nombre de lots.
+
+### G5 — Routes, eau, éclairage, caméra `[ ] À FAIRE`
+Prérequis : G4.
+Fichiers : `features/viewer/Roads.tsx`, `viewer/Water.tsx`, `viewer/Lighting.tsx`, `viewer/CameraRig.tsx`, `viewer/road-ribbon.ts`
+- Rubans de route plaqués sur le terrain, plan d'eau des lacs.
+- `LightingRig` : direction du soleil (`sun.direction` pointe **vers** le soleil), couleur, ciel, brouillard exponentiel, tone mapping ACES, lumières ponctuelles locales, ombres en cascade.
+- Exposition physique : `toneMappingExposure = 1 / (1.2 × 2^ev100)` avec des intensités en lux, ou une normalisation équivalente documentée dans le fichier.
+- Caméras : orbite, survol, marche au sol (collée au terrain, part de `gameplay.spawnPoints[0]`).
+
+### G6 — Vrais assets GLB, LOD, matériaux PBR `[ ] À FAIRE`
+Prérequis : G4.
+Fichiers : `features/viewer/asset-loader.ts`, `viewer/lod.ts`, `viewer/pbr-materials.ts`
+- Si `asset.lods` n'est pas vide : charger le GLB depuis `palette.baseUrl + uri`, remplacer le proxy à l'arrivée, changer de LOD selon `minScreenHeight`. Lier les textures par emplacement (`materialSlots` → `MaterialDef.maps`, ORM = R occlusion, G rugosité, B métal).
+- Terminé quand : le comportement sans fichier (proxy) reste intact ; testable avec un GLB local placé sous `apps/web/public/`.
+
+### G7 — Performance et outils du viewer `[ ] À FAIRE`
+Prérequis : G5.
+Fichiers : `features/viewer/chunk-culling.ts`, `viewer/Minimap.tsx`, `viewer/DebugOverlay.tsx`, `viewer/stress.ts`
+- Élimination par chunk, panneau de statistiques (instances, lots, triangles, images par seconde), minimap (routes, lieux, eau), calques d'affichage (biomes, pente, emprises).
+- Test de charge : monde synthétique de 50 000 instances fabriqué localement en dupliquant les lots simulés.
+
+## Phase C — Studio (`apps/web/src/features/studio`)
+
+### G8 — Du prompt au monde `[ ] À FAIRE`
+Prérequis : G5.
+Fichiers : `apps/web/src/app/studio/page.tsx`, `features/studio/StudioShell.tsx`, `studio/PromptPanel.tsx`, `studio/solver.worker.ts`, `studio/use-solver.ts`, `studio/store.ts`
+- Saisie (prompt, taille, graine) → `authoring.buildPrompt` → réponse de l'IA → `authoring.parseResponse` → `solver.solve` dans un Worker avec barre de progression par étape et annulation → viewer.
+- Deux modes pour l'IA : clé personnelle dans le navigateur, ou copier le prompt / coller la réponse. En développement, `mockLlmBlueprintResponse` simule la réponse.
+
+### G9 — Éditeur de blueprint et export `[ ] À FAIRE`
+Prérequis : G8.
+Fichiers : `features/studio/BlueprintEditor.tsx`, `studio/IssueList.tsx`, `studio/ExportPanel.tsx`, `studio/download.ts`
+- Édition du blueprint (formulaire + JSON), affichage des `ContractIssue`, relance avec une nouvelle graine, rapport du solveur (`report.invariants`, avertissements).
+- Export Godot / Unity / Unreal par `getEngine().exporters[cible]` puis téléchargement d'un zip.
+
+## Phase D — Communauté
+
+### G10 — Catalogue `[ ] À FAIRE`
+Prérequis : G2, G4.
+Fichiers : `apps/web/src/app/catalog/page.tsx`, `app/catalog/[kind]/[slug]/page.tsx`, `features/catalog/*`
+- Parcours filtrable (genre, catégorie, biome, tags, statut), fiche détaillée avec aperçu 3D du proxy, sockets, emplacements matériau, auteur.
+- Matrice de couverture (catégorie × biome) depuis `catalog_coverage`.
+
+### G11 — Contribuer `[ ] À FAIRE`
+Prérequis : G2.
+Fichiers : `apps/web/src/app/contribute/page.tsx`, `app/contribute/tasks/page.tsx`, `app/leaderboard/page.tsx`, `features/contribute/*`
+- Explication du fonctionnement (les clés ne quittent jamais la machine), installation du CLI, file de tâches en direct, détail d'une tâche et de ses revues, classement, profil.
+
+### G12 — Supabase réel `[ ] À FAIRE`
+Prérequis : G2.
+Fichiers : `apps/web/src/lib/supabase/client.ts`, `supabase/server.ts`, `apps/web/src/lib/data/supabase-source.ts`, `apps/web/src/app/auth/callback/route.ts`, `features/auth/*`
+- Connexion GitHub, `DataSource` réelle (tables et vues de `supabase/schema.sql`, en lecture seule), validation Zod de chaque ligne.
+- Terminé quand : `NEXT_PUBLIC_DATA_SOURCE=supabase` fonctionne sans autre changement de code ; sans variables d'environnement, le site retombe proprement sur les données simulées.
+
+### G13 — Galerie de maps `[ ] À FAIRE`
+Prérequis : G8, G12.
+Fichiers : `apps/web/src/app/maps/page.tsx`, `app/maps/[id]/page.tsx`, `features/maps/*`
+- Enregistrer une map (le blueprint seul), la rendre publique, lien de partage qui recalcule le monde à l'identique, « j'aime » par la RPC `toggle_map_like`.
+
+### G14 — Finitions `[ ] À FAIRE`
+Prérequis : tous les précédents.
+Fichiers : à lister au démarrage du jalon (uniquement sous `apps/web/`).
+- Mobile, accessibilité, états vides et d'erreur, limites d'erreur autour du canvas, métadonnées de partage, `npm run verify:gemini:full` au vert.
+
+---
+
+## Demandes de changement de contrat
+
+_(Vide. Format : date · fichier · besoin · proposition. Ne jamais modifier `packages/contracts/` ou `supabase/` soi-même.)_
+
+## Journal d'état
+
+| Date | Jalon | Résultat de `verify:gemini` | Notes |
+|---|---|---|---|
+| 2026-11-16 | Fondation (architecte) | OK — typecheck, lint, 1 test, `next build` | Squelette Next.js créé, contrats et mocks résolus depuis `apps/web`. |

@@ -1,0 +1,11 @@
+{
+  "name": "@terraloom/blender-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pont Blender headless : interprète les recettes, normalise, valide et exporte les assets.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@terraloom/contracts": "*"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "terraloom-db-tests",
+  "private": true,
+  "type": "module",
+  "description": "Test hors ligne de supabase/schema.sql (racine npm indépendante, gelée).",
+  "scripts": {
+    "test": "node schema.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.16"
+  }
+}

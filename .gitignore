@@ -1,0 +1,36 @@
+# dépendances (une installation par couloir : packages/ et apps/)
+node_modules/
+
+# builds & caches
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.turbo/
+.vercel/
+.vite/
+
+# secrets — aucune clé ne doit jamais être commitée
+.env
+.env.*
+!.env.example
+
+# Python / Blender
+__pycache__/
+*.pyc
+.venv/
+*.blend1
+
+# cache local du contributor-cli (artefacts générés, sessions)
+.terraloom/
+
+# OS / éditeurs
+.DS_Store
+Thumbs.db
+.idea/
+*.log
+
+# généré par Next.js
+next-env.d.ts

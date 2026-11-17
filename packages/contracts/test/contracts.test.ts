@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import {
+  CATALOG_DATA_SCHEMAS,
+  CatalogCoverageRowSchema,
+  CatalogItemRowSchema,
+  CatalogSnapshotSchema,
+  INSTANCE_STRIDE,
+  LeaderboardRowSchema,
+  MapBlueprintSchema,
+  MapRowSchema,
+  ProfileRowSchema,
+  QueueStatsRowSchema,
+  ReviewRowSchema,
+  SubmissionRowSchema,
+  TASK_PAYLOAD_SCHEMAS,
+  TASK_TYPE_IDS,
+  TaskRowSchema,
+  TaskTypeRowSchema,
+  WorldSolutionSchema,
+  countInstances,
+  readInstance,
+  sampleTerrainHeight,
+  sunDirection,
+  validateBlueprintReferences,
+  worldToChunk,
+} from "../index";
+import {
+  MOCK_BLUEPRINT,
+  MOCK_CATALOG,
+  MOCK_CATALOG_COVERAGE,
+  MOCK_CATALOG_ITEMS,
+  MOCK_LEADERBOARD,
+  MOCK_MAPS,
+  MOCK_PROFILES,
+  MOCK_QUEUE_STATS,
+  MOCK_REVIEWS,
+  MOCK_SUBMISSIONS,
+  MOCK_TASKS,
+  MOCK_TASK_TYPES,
+  MOCK_WORLD_SOLUTION,
+  createMockEngine,
+  createMockSolver,
+  createMockWorldSolution,
+  mockFootprintRadius,
+  mockLlmBlueprintResponse,
+} from "../mocks";
+
+describe("mocks : validité contre les schémas", () => {
+  it("catalogue", () => {
+    expect(() => CatalogSnapshotSchema.parse(MOCK_CATALOG)).not.toThrow();
+    expect(new Set(MOCK_CATALOG.assets.map((a) => a.id)).size).toBe(MOCK_CATALOG.assets.length);
+  });
+
+  it("chaque asset respecte le standard : pivot à la base, emplacements liés à un matériau existant", () => {
+    const materials = new Set(MOCK_CATALOG.materials.map((m) => m.id));
+    for (const a of MOCK_CATALOG.assets) {
+      expect(a.bounds.min[1], a.id).toBe(0);
+      for (const s of a.materialSlots) expect(materials.has(s.defaultMaterialId as string), `${a.id}/${s.slot}`).toBe(true);
+    }
+  });
+
+  it("blueprint, références comprises", () => {
+    expect(() => MapBlueprintSchema.parse(MOCK_BLUEPRINT)).not.toThrow();
+    expect(validateBlueprintReferences(MOCK_BLUEPRINT, MOCK_CATALOG)).toEqual([]);
+  });
+
+  it("le blueprint ne contient aucune coordonnée", () => {
+    const json = JSON.stringify(MOCK_BLUEPRINT);
+    expect(json).not.toMatch(/"(position|x|y|z|center|points)"\s*:/);
+  });
+
+  it("solution de monde", () => {
+    expect(() => WorldSolutionSchema.parse(MOCK_WORLD_SOLUTION)).not.toThrow();
+  });
+
+  it("lignes de base de données", () => {
+    for (const t of MOCK_TASK_TYPES) expect(() => TaskTypeRowSchema.parse(t)).not.toThrow();
+    expect(MOCK_TASK_TYPES.map((t) => t.id).sort()).toEqual([...TASK_TYPE_IDS].sort());
+    for (const t of MOCK_TASKS) {
+      expect(() => TaskRowSchema.parse(t), t.title).not.toThrow();
+      expect(() => TASK_PAYLOAD_SCHEMAS[t.type_id].parse(t.payload), `payload de « ${t.title} »`).not.toThrow();
+    }
+    for (const s of MOCK_SUBMISSIONS) expect(() => SubmissionRowSchema.parse(s)).not.toThrow();
+    for (const r of MOCK_REVIEWS) expect(() => ReviewRowSchema.parse(r)).not.toThrow();
+    for (const p of MOCK_PROFILES) expect(() => ProfileRowSchema.parse(p)).not.toThrow();
+    for (const l of MOCK_LEADERBOARD) expect(() => LeaderboardRowSchema.parse(l)).not.toThrow();
+    for (const c of MOCK_CATALOG_COVERAGE) expect(() => CatalogCoverageRowSchema.parse(c)).not.toThrow();
+    for (const c of MOCK_CATALOG_ITEMS) {
+      expect(() => CatalogItemRowSchema.parse(c)).not.toThrow();
+      expect(() => CATALOG_DATA_SCHEMAS[c.kind].parse(c.data), c.slug).not.toThrow();
+    }
+    for (const m of MOCK_MAPS) {
+      expect(() => MapRowSchema.parse(m)).not.toThrow();
+      expect(() => MapBlueprintSchema.parse(m.blueprint)).not.toThrow();
+    }
+    expect(() => QueueStatsRowSchema.parse(MOCK_QUEUE_STATS)).not.toThrow();
+  });
+});
+
+describe("monde simulé : invariants spatiaux", () => {
+  const world = MOCK_WORLD_SOLUTION;
+  const all = world.instances.flatMap((b) =>
+    Array.from({ length: b.count }, (_, i) => ({ batch: b, ...readInstance(b, i) })),
+  );
+
+  it("contient exactement 500 instances", () => {
+    expect(countInstances(world)).toBe(500);
+    expect(world.report.totalInstances).toBe(500);
+    expect(all).toHaveLength(500);
+  });
+
+  it("zéro chevauchement des emprises au sol", () => {
+    const discs = all.map((i) => ({
+      x: i.position[0],
+      z: i.position[2],
+      r: mockFootprintRadius(world.palette.assets[i.batch.assetId]!) * i.scale[0],
+    }));
+    let overlaps = 0;
+    for (let a = 0; a < discs.length; a++)
+      for (let b = a + 1; b < discs.length; b++)
+        if (Math.hypot(discs[a]!.x - discs[b]!.x, discs[a]!.z - discs[b]!.z) < discs[a]!.r + discs[b]!.r - 1e-3) overlaps++;
+    expect(overlaps).toBe(0);
+  });
+
+  it("chaque instance est posée sur le terrain, dans la carte, dans le bon chunk", () => {
+    const half = world.bounds.sizeM / 2;
+    for (const i of all) {
+      const asset = world.palette.assets[i.batch.assetId]!;
+      const ground = sampleTerrainHeight(world.terrain, i.position[0], i.position[2]);
+      expect(Math.abs(i.position[1] - (ground - asset.placement.sinkDepthM * i.scale[0]))).toBeLessThan(0.02);
+      expect(Math.abs(i.position[0])).toBeLessThan(half);
+      expect(Math.abs(i.position[2])).toBeLessThan(half);
+      expect(worldToChunk(i.position[0], i.position[2], world.bounds.sizeM, world.bounds.chunkSizeM)).toEqual(i.batch.chunk);
+      const q = i.rotation;
+      expect(Math.hypot(q[0], q[1], q[2], q[3])).toBeCloseTo(1, 5);
+    }
+  });
+
+  it("les lots sont cohérents (stride, palette)", () => {
+    for (const b of world.instances) {
+      expect(b.transforms.length).toBe(b.count * INSTANCE_STRIDE);
+      expect(world.palette.assets[b.assetId], b.assetId).toBeDefined();
+    }
+  });
+
+  it("le terrain respecte ses bornes et les routes le suivent", () => {
+    let min = Infinity, max = -Infinity;
+    for (const h of world.terrain.heights) {
+      if (h < min) min = h;
+      if (h > max) max = h;
+    }
+    expect(min).toBeCloseTo(world.terrain.minHeightM, 3);
+    expect(max).toBeCloseTo(world.terrain.maxHeightM, 3);
+    for (const s of world.roads.segments)
+      for (const p of s.points) expect(Math.abs(p[1] - sampleTerrainHeight(world.terrain, p[0], p[2]) - 0.06)).toBeLessThan(0.01);
+  });
+
+  it("le soleil est unitaire, au-dessus de l'horizon et cohérent avec ses angles", () => {
+    const { direction, azimuthDeg, elevationDeg } = world.lighting.sun;
+    expect(Math.hypot(...direction)).toBeCloseTo(1, 6);
+    expect(direction[1]).toBeGreaterThan(0);
+    expect(direction).toEqual(sunDirection(azimuthDeg, elevationDeg));
+    expect(world.lighting.localLights.length).toBe(12);
+  });
+
+  it("est déterministe, et garde 500 instances pour une autre graine", () => {
+    const a = createMockWorldSolution();
+    expect(a.instances.length).toBe(world.instances.length);
+    a.instances.forEach((b, i) => expect(Array.from(b.transforms)).toEqual(Array.from(world.instances[i]!.transforms)));
+    for (const seed of [1, 987654321]) {
+      const other = createMockWorldSolution({ seed });
+      expect(countInstances(other)).toBe(500);
+      expect(() => WorldSolutionSchema.parse(other)).not.toThrow();
+    }
+  });
+});
+
+describe("moteurs simulés", () => {
+  it("le faux solveur émet une progression et renvoie un monde valide", async () => {
+    const stages: string[] = [];
+    const world = await createMockSolver(0).solve(MOCK_BLUEPRINT, MOCK_CATALOG, { onProgress: (p) => stages.push(p.stage) });
+    expect(stages.length).toBeGreaterThanOrEqual(9);
+    expect(world.seed).toBe(MOCK_BLUEPRINT.seed);
+    expect(countInstances(world)).toBe(500);
+  });
+
+  it("le kit de rédaction valide une réponse de LLM et rejette le JSON invalide", async () => {
+    const engine = createMockEngine();
+    const catalog = await engine.loadCatalog();
+    const request = { prompt: "Un hameau de montagne", sizeM: 1024, seed: 7 };
+    expect(engine.authoring.buildPrompt(request, catalog).user).toContain("temperate_forest");
+    const ok = engine.authoring.parseResponse("Voici :\n" + mockLlmBlueprintResponse(request), request, catalog);
+    expect(ok.ok).toBe(true);
+    expect(ok.blueprint?.seed).toBe(7);
+    expect(engine.authoring.parseResponse("pas du json", request, catalog).ok).toBe(false);
+    const files = await engine.exporters.godot.export(MOCK_WORLD_SOLUTION, { embedAssets: false });
+    expect(files.length).toBeGreaterThan(0);
+  });
+});
