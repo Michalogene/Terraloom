@@ -365,7 +365,8 @@ describe("sites — vocabulaire et briques", () => {
     for (let i = 0; i < pts.length; i++)
       for (let j = i + 1; j < pts.length; j++) expect(Math.hypot(pts[i]![0] - pts[j]![0], pts[i]![1] - pts[j]![1])).toBeGreaterThanOrEqual(25 - 1e-9);
     expect(poissonDisk(1024, 25, 20, createRng(4))).toEqual(pts);
-  });
+    // ≈ 250 000 assertions : 3 s seul, davantage quand les autres fichiers tournent en parallèle
+  }, 30_000);
 
   it("distanceToGeometry : disque, polygone (0 dedans), polyligne", () => {
     expect(distanceToGeometry({ type: "disc", center: [0, 0], radiusM: 5 }, 8, 0)).toBeCloseTo(3, 12);
