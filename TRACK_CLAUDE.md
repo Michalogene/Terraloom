@@ -29,7 +29,7 @@
 
 ## Phase A — WorldSolver (`packages/world-solver`)
 
-### C1 — Socle numérique `[ ] À FAIRE`
+### C1 — Socle numérique `[x] TERMINÉ`
 Prérequis : aucun.
 Fichiers : `packages/world-solver/src/core/field.ts`, `core/occupancy.ts`, `core/hash.ts`, `core/noise.ts`, `core/geometry.ts`, `packages/world-solver/test/core.test.ts`
 - `Field2D` (grille flottante : échantillonnage bilinéaire, gradient, pente), bruit de valeur/gradient déterministe, fBm, bruit à crêtes, déformation de domaine.
@@ -152,3 +152,4 @@ _(Vide. Format : date · fichier · besoin · proposition. Ne jamais modifier `p
 | Date | Jalon | Résultat de `verify:claude` | Notes |
 |---|---|---|---|
 | 2026-11-16 | Fondation (architecte) | OK — 5 fichiers de test, 19 tests | Squelettes des quatre paquets créés, contrats scellés. |
+| 2026-11-18 | C1 — Socle numérique | OK — 6 fichiers de test, 75 tests (dont 56 dans `core.test.ts`) | `Field2D` bit à bit identique à `sampleTerrainHeight` / `sampleTerrainSlopeDeg` ; bruits valeur/gradient, fBm, crêtes, déformation de domaine (tables tirées de `createRng`, sans fonction transcendante dans le chemin chaud) ; `OccupancyIndex` (formes convexes arrondies : disque, rectangle orienté, capsule, polygone ; masques route/eau/parcelle/réservé ; `rasterize`) ; 10 000 tirages concordant avec un oracle indépendant (axes séparateurs, Cyrus–Beck), aucune paire posée qui se chevauche ; `hashBlueprint` = SHA-256 pur TS du JSON canonique, vérifié contre FIPS 180-4 et `node:crypto`, stable sur 200 permutations de clés. Non vérifié : le déterminisme entre moteurs JS (V8 seul testé) ; `src/index.ts` n'exporte pas encore `core/` (fichier du jalon C6). |
