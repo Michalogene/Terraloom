@@ -1,5 +1,40 @@
 /**
  * @terraloom/world-solver — COULOIR CLAUDE.
- * Point d'entrée à implémenter : `createWorldSolver(): WorldSolverEngine` (voir TRACK_CLAUDE.md, jalons C2 à C6).
+ * MapBlueprint + catalogue -> WorldSolution, pur et déterministe (Web Worker ou Node).
+ *
+ *   import { createWorldSolver } from "@terraloom/world-solver";
+ *   const world = await createWorldSolver().solve(blueprint, catalog, { onProgress, signal });
+ *
+ * Les étapes et les briques numériques sont exportées pour les outils et les tests ; l'unique
+ * point d'entrée du site reste `createWorldSolver()` (interface `WorldSolverEngine` des contrats).
  */
-export const WORLD_SOLVER_VERSION = "0.0.0";
+
+// ---- moteur
+export {
+  BlueprintValidationError,
+  DEFAULT_TERRAIN_RESOLUTION,
+  MAX_REPLAYS,
+  WORLD_SOLVER_NAME,
+  WORLD_SOLVER_VERSION,
+  createWorldSolver,
+  type SolveTrace,
+  type WorldSolverConfig,
+} from "./solver";
+
+// ---- briques numériques
+export { Field2D, type Field2DPlacement } from "./core/field";
+export { OCCUPANCY_LAYERS, OccupancyIndex, layerBits, type OccupancyEntry, type OccupancyLayer } from "./core/occupancy";
+export { canonicalJson, hashBlueprint, hashCanonical, sha256Hex } from "./core/hash";
+export { createDomainWarp, createFbm, createGradientNoise, createRidged, createValueNoise, createWarp, type Noise2D } from "./core/noise";
+export { capsule, convexPolygon, disk, footprintShape, orientedRect, shapesIntersect, type Shape2D } from "./core/geometry";
+
+// ---- étapes
+export { solveTerrain, type TerrainStageResult } from "./stages/terrain";
+export { solveHydrology, type HydrologyResult } from "./stages/hydrology";
+export { solveBiomes, type BiomeStageResult } from "./stages/biomes";
+export { solveSites, type SitesResult } from "./stages/sites";
+export { checkRoadGrade, checkRoadsConnected, solveRoads, type RoadStageResult } from "./stages/roads";
+export { solveUrban, type UrbanStageResult } from "./stages/urban";
+export { buildInstanceBatches, chunkSizeFor, solveScatter, type PlacedInstance, type ScatterStageResult } from "./stages/scatter";
+export { airMass, cctToLinearRgb, solarPosition, solveLighting, type LightingStageResult, type SolarPosition } from "./stages/lighting";
+export { checkInstancesOnGround, checkNoOverlap, checkSpawnReachable, validateWorld, type InvariantResult, type ValidationResult } from "./stages/validate";
