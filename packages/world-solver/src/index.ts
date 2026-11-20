@@ -21,6 +21,26 @@ export {
   type WorldSolverConfig,
 } from "./solver";
 
+// ---- rédaction du blueprint par l'IA de l'utilisateur (interface `BlueprintAuthoringKit`)
+export {
+  AUTHORING_KIT_VERSION,
+  AUTHORING_WARNING_CODES,
+  authorBlueprint,
+  buildRepairMessage,
+  buildRepairPrompt,
+  buildResponseJsonSchema,
+  createAuthoringKit,
+  isBlockingIssue,
+  parseBlueprintResponse,
+  summarizeCatalog,
+  type AuthorBlueprintOptions,
+  type AuthorBlueprintResult,
+  type AuthoringOptions,
+  type LlmComplete,
+  type LlmTurn,
+  type TerraloomAuthoringKit,
+} from "./authoring";
+
 // ---- briques numériques
 export { Field2D, type Field2DPlacement } from "./core/field";
 export { OCCUPANCY_LAYERS, OccupancyIndex, layerBits, type OccupancyEntry, type OccupancyLayer } from "./core/occupancy";
