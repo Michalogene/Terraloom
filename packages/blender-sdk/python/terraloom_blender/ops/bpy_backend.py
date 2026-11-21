@@ -273,6 +273,66 @@ def build_scene(mesh: Mesh, materials: Sequence[str], sockets: Sequence[Dict[str
     return obj
 
 
+def build_normalized_scene(asset: Any, meta: Dict[str, Any]) -> Any:
+    """Matérialise l'asset NORMALISÉ (C9) : triangles, emplacements, lissage, couche UV « UVMap »
+    et un repère vide par socket. Repère Blender Z-up, pivot au centre de la base en Z = 0,
+    objet sans aucune transformation (échelle et rotation appliquées au maillage)."""
+    scene = bpy.context.scene
+    mesh = asset.mesh
+    mats = []
+    for slot in asset.materials:
+        mat = bpy.data.materials.new(slot)
+        if mat.name != slot:
+            raise BackendError(f"le matériau « {slot} » existe déjà dans la scène (nommé « {mat.name} »).", code="backend.scene")
+        mats.append(mat)
+    me = bpy.data.meshes.new("asset")
+    me.from_pydata([to_blender(p) for p in mesh.positions], [], [list(t) for t in mesh.tris])
+    if mesh.tris:
+        me.polygons.foreach_set("material_index", list(mesh.mats))
+        me.polygons.foreach_set("use_smooth", [bool(s) for s in mesh.smooth])
+        layer = me.uv_layers.new(name="UVMap")
+        if layer is None:
+            raise BackendError("Blender refuse la création de la couche UV.", code="backend.scene")
+        flat: List[float] = []
+        for tri_uv in asset.uv.uvs:
+            for u, v in tri_uv:
+                flat.extend((u, v))
+        layer.data.foreach_set("uv", flat)
+    me.update()
+    for mat in mats:
+        me.materials.append(mat)
+    obj = bpy.data.objects.new("asset", me)
+    scene.collection.objects.link(obj)
+    obj["terraloom"] = json.dumps(meta, sort_keys=True, ensure_ascii=False)
+    for s in asset.sockets:
+        empty = bpy.data.objects.new(f"socket.{s['id']}", None)
+        if "ARROWS" in _enum_items(empty, "empty_display_type"):
+            empty.empty_display_type = "ARROWS"
+        empty.empty_display_size = 0.15
+        empty.location = to_blender(s["position"])
+        q = _quat_mul(Q_ASSET_TO_BLENDER, s["rotation"])
+        empty.rotation_mode = "QUATERNION"
+        empty.rotation_quaternion = (q[3], q[0], q[1], q[2])
+        empty["terraloom_socket"] = json.dumps(s, sort_keys=True, ensure_ascii=False)
+        scene.collection.objects.link(empty)
+        empty.parent = obj
+    bpy.context.view_layer.update()
+    return obj
+
+
+def scene_facts(obj: Any) -> Any:
+    """Faits relus pour la porte G1 : échelle d'unité de la scène, écart de la matrice monde de
+    l'objet à l'identité (échelle et rotation appliquées), relus dans Blender après construction."""
+    from ..validate import SceneFacts
+
+    m = obj.matrix_world
+    deviation = 0.0
+    for i in range(4):
+        for j in range(4):
+            deviation = max(deviation, abs(m[i][j] - (1.0 if i == j else 0.0)))
+    return SceneFacts(unit_scale=float(bpy.context.scene.unit_settings.scale_length), transform_deviation=deviation, source="blender")
+
+
 def scene_summary() -> Dict[str, Any]:
     """Relecture de la scène construite (contrôle d'intégration, en repère Blender Z-up)."""
     out: Dict[str, Any] = {"objects": []}

@@ -843,7 +843,7 @@ class TestRuntime(unittest.TestCase):
     def dry(self, content: Any):
         r = self.write("recipe.json", content)
         out = self.tmp / "out"
-        code, stdout, _ = self.run_main("--dry-run", str(r), str(out))
+        code, stdout, _ = self.run_main("--dry-run", "--build-only", str(r), str(out))  # interpréteur seul (le pipeline : test_metrics.py)
         report = json.loads((out / "build.json").read_text(encoding="utf-8"))
         self.assertEqual(report["exitCode"], code)
         self.assertEqual([p.name for p in out.iterdir()], ["build.json"])  # aucun .tmp résiduel
@@ -1097,7 +1097,7 @@ class TestBlenderIntegration(SolidAssertions):
         rp = cls.tmp / f"{name}.json"
         rp.write_text(json.dumps(content), encoding="utf-8")
         out = cls.tmp / name
-        cmd = [BLENDER, "--background", "--factory-startup", "--python-exit-code", "5", "--python", str(RUNTIME), "--", str(rp), str(out), *flags]
+        cmd = [BLENDER, "--background", "--factory-startup", "--python-exit-code", "5", "--python", str(RUNTIME), "--", str(rp), str(out), "--build-only", *flags]
         p = subprocess.run(cmd, capture_output=True, timeout=600)
         report = json.loads((out / "build.json").read_text(encoding="utf-8")) if (out / "build.json").exists() else None
         return {"code": p.returncode, "report": report, "out": out, "stderr": p.stderr.decode("utf-8", "replace"), "stdout": p.stdout.decode("utf-8", "replace")}

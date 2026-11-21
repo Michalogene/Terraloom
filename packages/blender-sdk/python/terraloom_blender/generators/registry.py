@@ -17,13 +17,15 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from ..ops.core import LIMITS, Issue
+from ..validate import STANDARD
 from ..ops.schema import SLUG_RE, did_you_mean, is_number, show
 from . import shape_program
 
 #: Version de Blender épinglée (``ASSET_STANDARD.blenderVersion`` = « 4.5 LTS » ; test croisé TS).
 PINNED_BLENDER = "4.5"
-#: Version de ce runtime Python (``AssetValidationReport.sdkVersion`` à partir de C9).
-SDK_VERSION = "0.1.0"
+#: Version de ce runtime Python (``AssetValidationReport.sdkVersion``). 0.2.0 : pipeline de
+#: normalisation, porte G1, LOD, vignettes et export (C9).
+SDK_VERSION = "0.2.0"
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,7 @@ def describe() -> Dict[str, Any]:
         "sdkVersion": SDK_VERSION,
         "pinnedBlenderVersion": PINNED_BLENDER,
         "limits": dict(LIMITS),
+        "standard": STANDARD,
         "generators": [g.spec() for g in REGISTRY],
         "references": {g.id: g.reference() for g in REGISTRY},
     }

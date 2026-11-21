@@ -1,17 +1,21 @@
 /**
- * Runtime Python du blender-sdk (jalon C8), vu depuis `verify:claude`.
+ * Runtime Python du blender-sdk (jalons C8 et C9), vu depuis `verify:claude`.
  *
  *  1. lance `python -m unittest discover -s tests` dans `blender-sdk/python` (tests purs, plus
  *     l'intégration Blender si un Blender est trouvé — sinon elle est ignorée proprement) ;
  *  2. confronte ce que produit le Python aux schémas Zod des contrats : description des
  *     générateurs (`GeneratorSpecSchema`, `MOCK_GENERATORS`, `ASSET_STANDARD`), bilan d'une
- *     construction (`SocketSchema`, `AabbSchema`, `SlugSchema`), recette de rejeu simulée.
+ *     construction (`SocketSchema`, `AabbSchema`, `SlugSchema`), recette de rejeu simulée ;
+ *  3. (C9) pipeline complet : `report.json` contre `AssetValidationReportSchema`, `manifest.json`
+ *     contre `AssetManifestSchema`, résultat de tâche contre `TASK_RESULT_SCHEMAS["asset.create"]`,
+ *     GLB relus (en-tête, blocs, matériaux, sockets, SHA-256 annoncés), `metricsHash` reproduit.
  *
  * Python est cherché dans TERRALOOM_PYTHON, puis `python`, `python3`, `py -3` (≥ 3.10, pas de
  * dépendance pip). Absent : la suite est ignorée avec un avertissement, jamais en échec muet.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,11 +23,15 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   AabbSchema,
   ASSET_STANDARD,
+  AssetCategorySchema,
+  AssetManifestSchema,
   AssetRecipeSchema,
+  AssetValidationReportSchema,
   GeneratorSpecSchema,
   SlugSchema,
   SocketSchema,
   TASK_PAYLOAD_SCHEMAS,
+  TASK_RESULT_SCHEMAS,
   z,
 } from "@terraloom/contracts";
 import { MOCK_GENERATORS, MOCK_TASKS } from "@terraloom/contracts/mocks";
@@ -87,7 +95,7 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 const BuildReportSchema = z.object({
   format: z.literal("terraloom.build"),
   formatVersion: z.literal(1),
-  status: z.enum(["ok", "invalid", "failed", "error"]),
+  status: z.enum(["ok", "invalid", "failed", "error", "rejected"]),
   exitCode: z.number().int(),
   sdkVersion: z.string().min(1),
   recipe: z.object({ generatorId: SlugSchema, generatorVersion: z.number().int().positive(), seed: z.number().int() }).nullable(),
@@ -125,14 +133,57 @@ const BENCH_RECIPE = {
   },
 };
 
-function dryRun(name: string, recipe: unknown) {
+function dryRun(name: string, recipe: unknown, descriptor?: unknown) {
   const recipePath = join(tmp, `${name}.json`);
   const outDir = join(tmp, name);
   writeFileSync(recipePath, JSON.stringify(recipe), "utf8");
-  const r = runPython(["-m", "terraloom_blender.runtime", "--dry-run", recipePath, outDir]);
+  const args = ["-m", "terraloom_blender.runtime", "--dry-run", recipePath, outDir, "--thumbnail-size", "64"];
+  if (descriptor !== undefined) {
+    const descriptorPath = join(tmp, `${name}.asset.json`);
+    writeFileSync(descriptorPath, JSON.stringify(descriptor), "utf8");
+    args.push("--asset", descriptorPath);
+  }
+  const r = runPython(args);
   const report = BuildReportSchema.parse(JSON.parse(readFileSync(join(outDir, "build.json"), "utf8")));
-  return { status: r.status, report };
+  return { status: r.status, report, outDir, stderr: r.stderr };
 }
+
+const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
+const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+/** En-tête GLB 2.0 et bloc JSON (relecture indépendante de l'écrivain Python). */
+function readGlb(data: Buffer) {
+  expect(data.readUInt32LE(0)).toBe(0x46546c67);
+  expect(data.readUInt32LE(4)).toBe(2);
+  expect(data.readUInt32LE(8)).toBe(data.length);
+  const jsonLength = data.readUInt32LE(12);
+  expect(data.readUInt32LE(16)).toBe(0x4e4f534a);
+  const doc = JSON.parse(data.subarray(20, 20 + jsonLength).toString("utf8")) as {
+    asset: { version: string };
+    nodes: Array<{ name: string; children?: number[]; translation?: number[]; rotation?: number[] }>;
+    materials: Array<{ name: string }>;
+    meshes: Array<{ primitives: Array<{ material: number; indices: number }> }>;
+    accessors: Array<{ count: number; componentType: number }>;
+    buffers: Array<{ byteLength: number }>;
+  };
+  const binOffset = 20 + jsonLength;
+  expect(binOffset % 4).toBe(0);
+  expect(data.readUInt32LE(binOffset + 4)).toBe(0x004e4942);
+  expect(data.readUInt32LE(binOffset)).toBe(doc.buffers[0]?.byteLength);
+  return doc;
+}
+
+const DESCRIPTOR = {
+  id: "prop.bench.oak_ts",
+  title: "Banc de chêne",
+  description: "Banc de place, deux places assises.",
+  category: "prop",
+  tags: ["bench"],
+  biomes: [],
+  styleIds: [],
+  license: "CC0-1.0",
+  author: "verify-claude",
+};
 
 describe.skipIf(!PYTHON)("runtime Python du blender-sdk (C8)", () => {
   it("passe sa suite unittest (tests purs + intégration Blender si disponible)", () => {
@@ -153,7 +204,12 @@ describe.skipIf(!PYTHON)("runtime Python du blender-sdk (C8)", () => {
       limits: Record<string, number>;
       generators: unknown[];
       references: Record<string, string>;
+      standard: { maxTriangles: Record<string, number> };
     };
+    // miroir Python d'ASSET_STANDARD (porte G1) : identique au contrat, une entrée par catégorie
+    // (--describe trie les clés : on compare les ensembles)
+    expect(d.standard).toEqual(ASSET_STANDARD);
+    expect(Object.keys(d.standard.maxTriangles).sort()).toEqual([...AssetCategorySchema.options].sort());
     const specs = d.generators.map((g) => GeneratorSpecSchema.parse(g));
     const shape = specs.find((g) => g.id === "core.shape_program");
     const mock = MOCK_GENERATORS.find((g) => g.id === "core.shape_program");
@@ -209,5 +265,87 @@ describe.skipIf(!PYTHON)("runtime Python du blender-sdk (C8)", () => {
       ["params.ops[1].size[1]", "field.range"],
     ]);
     expect(report.issues[0]?.message).toContain("« cylinder »");
+  });
+
+  it("(C9) produit un rapport, un manifeste et un résultat de tâche conformes aux contrats", () => {
+    const { status, report: build, outDir, stderr } = dryRun("asset", BENCH_RECIPE, DESCRIPTOR);
+    expect(status, stderr).toBe(0);
+    expect(build.status).toBe("ok");
+    const report = AssetValidationReportSchema.parse(readJson(join(outDir, "report.json")));
+    const manifest = AssetManifestSchema.parse(readJson(join(outDir, "manifest.json")));
+    const recipe = AssetRecipeSchema.parse(BENCH_RECIPE);
+    // ce que le CLI (C17) soumettra pour une tâche asset.create
+    const result = TASK_RESULT_SCHEMAS["asset.create"].parse({ item: manifest, recipe, report });
+    expect(result.item.recipe).toEqual(recipe);
+
+    expect(report.passed).toBe(true);
+    expect(report.checks.every((c) => c.passed)).toBe(true);
+    expect(report.checks.map((c) => c.id)).toEqual(
+      expect.arrayContaining(["scale.applied", "pivot.base_center", "tri.budget", "mesh.manifold", "uv.present", "sockets.in_bounds", "material.slots"]),
+    );
+    expect(report.metrics.triangles).toBeLessThanOrEqual(ASSET_STANDARD.maxTriangles.prop);
+    expect(report.metrics.materialSlots).toBe(2);
+    expect(report.metrics.uvCoverage).toBeGreaterThanOrEqual(0.99);
+    expect(report.metrics.bounds.min[1]).toBe(0); // pivot à la base
+    expect(report.metrics.bounds.min[0]).toBeCloseTo(-report.metrics.bounds.max[0], 9);
+
+    expect(manifest.id).toBe(DESCRIPTOR.id);
+    expect(manifest.bounds).toEqual(report.metrics.bounds);
+    expect(manifest.materialSlots.map((s) => s.slot)).toEqual(["wood.planks", "metal.iron"]);
+    expect(manifest.sockets.map((s) => s.id)).toEqual(["seat_left", "seat_right"]);
+    expect(manifest.sockets[1]?.payload).toEqual({ pose: "sit" });
+    expect(manifest.lods.map((l) => l.level)).toEqual([0, 1, 2, 3]);
+    expect(manifest.lods.map((l) => l.minScreenHeight)).toEqual([...ASSET_STANDARD.lodScreenHeights]);
+    expect(manifest.lods[0]?.triangles).toBe(report.metrics.triangles);
+    for (let i = 1; i < manifest.lods.length; i++) {
+      expect(manifest.lods[i]?.triangles).toBeLessThanOrEqual(manifest.lods[i - 1]?.triangles ?? 0);
+    }
+    for (const lod of manifest.lods) {
+      expect(lod.uri).toBe(`assets/${DESCRIPTOR.id}/v1/lod${lod.level}.glb`);
+      const data = readFileSync(join(outDir, `lod${lod.level}.glb`));
+      expect(lod.bytes).toBe(data.length);
+      expect(lod.sha256).toBe(sha256(data));
+      const doc = readGlb(data);
+      expect(doc.asset.version).toBe("2.0");
+      expect(doc.materials.map((m) => m.name)).toEqual(manifest.materialSlots.map((s) => s.slot));
+      const root = doc.nodes[0];
+      expect(root?.name).toBe("asset");
+      expect((root?.children ?? []).map((i) => doc.nodes[i]?.name)).toEqual(["socket.seat_left", "socket.seat_right"]);
+      const sockets = (root?.children ?? []).map((i) => doc.nodes[i]);
+      expect(sockets.map((n) => n?.translation)).toEqual(manifest.sockets.map((s) => s.position));
+      expect(sockets.map((n) => n?.rotation)).toEqual(manifest.sockets.map((s) => s.rotation));
+      const tris = doc.meshes[0]?.primitives.reduce((sum, p) => sum + (doc.accessors[p.indices]?.count ?? 0) / 3, 0);
+      expect(tris).toBe(lod.triangles);
+    }
+    if (manifest.collision.uri) {
+      const file = manifest.collision.uri.split("/").pop() ?? "";
+      expect(existsSync(join(outDir, file))).toBe(true);
+      expect(readGlb(readFileSync(join(outDir, file))).nodes[0]?.name).toBe("collision");
+    }
+    expect(report.thumbnails).toHaveLength(4);
+    for (const thumb of report.thumbnails) {
+      expect(readFileSync(join(outDir, thumb)).subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    }
+    // rejeu (porte G2) : même recette -> même metricsHash, même rapport
+    const again = dryRun("asset-again", BENCH_RECIPE, DESCRIPTOR);
+    expect(AssetValidationReportSchema.parse(readJson(join(again.outDir, "report.json")))).toEqual(report);
+  });
+
+  it("(C9) refuse à la porte G1 une surface ouverte hors végétation, rapport toujours conforme", () => {
+    const leaf = {
+      ...BENCH_RECIPE,
+      params: { ops: [{ op: "plane", id: "leaf", size: [0.4, 0.6], material: "foliage.leaves" }] },
+    };
+    const { status, report: build, outDir } = dryRun("open", leaf);
+    expect(status).toBe(6);
+    expect(build.status).toBe("rejected");
+    const report = AssetValidationReportSchema.parse(readJson(join(outDir, "report.json")));
+    expect(report.passed).toBe(false);
+    expect(report.checks.filter((c) => !c.passed).map((c) => c.id)).toEqual(["mesh.closed"]);
+    expect(report.metrics.nonManifoldEdges).toBeGreaterThan(0);
+    AssetManifestSchema.parse(readJson(join(outDir, "manifest.json")));
+    const veg = dryRun("open-veg", leaf, { id: "veg.leaf.card", title: "Feuille", category: "vegetation_ground" });
+    expect(veg.status).toBe(0);
+    expect(AssetValidationReportSchema.parse(readJson(join(veg.outDir, "report.json"))).passed).toBe(true);
   });
 });

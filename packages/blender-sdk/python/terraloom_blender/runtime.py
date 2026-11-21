@@ -2,22 +2,36 @@
 
 Dans Blender (usage normal, mode sans interface) :
 
-    blender --background --factory-startup --python runtime.py -- recette.json sortie/ [--save-blend] [--scene-report]
+    blender --background --factory-startup --python runtime.py -- recette.json sortie/ [options]
 
-    --save-blend    enregistre aussi sortie/asset.blend
-    --scene-report  ajoute à build.json le relevé de la scène construite (objets, matériaux, sockets)
+    --asset <descripteur.json>  champs descriptifs du manifeste (id, titre, catégorie, tags…) ;
+                                sans lui : identifiant local, catégorie du générateur
+    --build-only                s'arrête à la scène construite (interpréteur seul, comportement C8)
+    --no-thumbnails             n'écrit pas les vignettes
+    --thumbnail-size <px>       côté des vignettes (32 à 2048, 512 par défaut)
+    --save-blend                enregistre aussi sortie/asset.blend
+    --scene-report              ajoute à build.json le relevé de la scène construite
+
+Sans --build-only, le pipeline de normalisation suit la construction (ARCHITECTURE.md §2.2) et
+écrit dans sortie/ : lod0.glb … lod3.glb, collision.glb (enveloppe convexe ou maillage, si la
+collision en demande un), thumb_front.png, thumb_three_quarter.png, thumb_top.png,
+thumb_silhouette.png, manifest.json (``AssetManifest``) et report.json
+(``AssetValidationReport`` : porte G1 et ``metricsHash``).
 
 Hors de Blender (Python seul, aucune dépendance) :
 
     python -m terraloom_blender.runtime --describe [fichier.json]   description des générateurs
     python -m terraloom_blender.runtime --validate recette.json     contrôle sans exécution
-    python -m terraloom_blender.runtime --dry-run recette.json sortie/
-        exécution par le noyau pur (refusée si la recette utilise biseau ou booléen)
+    python -m terraloom_blender.runtime --dry-run recette.json sortie/ [options]
+        exécution par le noyau pur (refusée si la recette utilise biseau ou booléen), pipeline
+        compris : mêmes fichiers et même ``metricsHash`` que dans Blender pour un programme pur
 
 Le runtime écrit TOUJOURS ``sortie/build.json`` (sauf erreur d'usage), même en cas d'échec :
 statut, problèmes lisibles, bilan du maillage. Codes de sortie :
 
-    0 OK · 2 usage · 3 recette invalide · 4 construction impossible · 5 erreur interne
+    0 OK · 2 usage · 3 recette ou descripteur invalide · 4 construction impossible
+    5 erreur interne · 6 asset construit mais refusé par la porte G1 (fichiers écrits quand même :
+      le rapport dit quoi corriger, les vignettes montrent le résultat)
 
 Sécurité : la recette est une DONNÉE. Elle est lue comme JSON strict (ni NaN, ni Infinity,
 ni clé en double, 1 Mio au plus), son générateur est choisi dans une table figée, et ses
@@ -38,6 +52,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 if not globals().get("__package__"):  # lancé par « blender --python runtime.py » : le paquet n'est pas importé
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from terraloom_blender import pipeline as pipeline_mod  # noqa: E402
+from terraloom_blender import thumbnails  # noqa: E402
+from terraloom_blender.export import validate_descriptor  # noqa: E402
 from terraloom_blender.generators.registry import (  # noqa: E402
     PINNED_BLENDER,
     SDK_VERSION,
@@ -59,8 +76,9 @@ EXIT_USAGE = 2
 EXIT_INVALID = 3
 EXIT_BUILD = 4
 EXIT_INTERNAL = 5
+EXIT_REJECTED = 6
 
-STATUS_BY_EXIT = {EXIT_OK: "ok", EXIT_INVALID: "invalid", EXIT_BUILD: "failed", EXIT_INTERNAL: "error"}
+STATUS_BY_EXIT = {EXIT_OK: "ok", EXIT_INVALID: "invalid", EXIT_BUILD: "failed", EXIT_INTERNAL: "error", EXIT_REJECTED: "rejected"}
 
 #: Taille maximale d'un fichier de recette.
 MAX_RECIPE_BYTES = 1 << 20
@@ -69,8 +87,10 @@ BLEND_FILE = "asset.blend"
 
 USAGE = """\
 usage :
-  blender --background --factory-startup --python runtime.py -- <recette.json> <sortie/> [--save-blend] [--scene-report]
-  python -m terraloom_blender.runtime --dry-run <recette.json> <sortie/>
+  blender --background --factory-startup --python runtime.py -- <recette.json> <sortie/> [--asset <descripteur.json>]
+          [--build-only] [--no-thumbnails] [--thumbnail-size <px>] [--save-blend] [--scene-report]
+  python -m terraloom_blender.runtime --dry-run <recette.json> <sortie/> [--asset <descripteur.json>]
+          [--build-only] [--no-thumbnails] [--thumbnail-size <px>]
   python -m terraloom_blender.runtime --validate <recette.json>
   python -m terraloom_blender.runtime --describe [<fichier.json>]"""
 
@@ -109,39 +129,46 @@ def _no_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
     return out
 
 
-def parse_recipe_text(text: str) -> Tuple[Any, List[Issue]]:
+#: Nature du fichier lu -> (chemin et préfixe des codes, nom en français).
+_FILE_KINDS = {"recipe": ("recipe", "recette"), "asset": ("asset", "descripteur d'asset")}
+
+
+def parse_recipe_text(text: str, kind: str = "recipe") -> Tuple[Any, List[Issue]]:
     """JSON strict : renvoie (objet, []) ou (None, [problème lisible])."""
+    where, label = _FILE_KINDS[kind]
     try:
         return json.loads(text, parse_constant=_reject_constant, object_pairs_hook=_no_duplicates), []
     except _RecipeJsonError as e:
-        return None, [Issue("recipe", "recipe.json", f"recette : {e}.")]
+        return None, [Issue(where, f"{where}.json", f"{label} : {e}.")]
     except json.JSONDecodeError as e:
         msg = e.msg
         for en, fr in _JSON_MESSAGES:
             if msg.startswith(en):
                 msg = fr
                 break
-        return None, [Issue("recipe", "recipe.json", f"recette : JSON invalide ligne {e.lineno}, colonne {e.colno} : {msg}.")]
+        return None, [Issue(where, f"{where}.json", f"{label} : JSON invalide ligne {e.lineno}, colonne {e.colno} : {msg}.")]
     except RecursionError:
-        return None, [Issue("recipe", "recipe.json", "recette : JSON trop profondément imbriqué.")]
+        return None, [Issue(where, f"{where}.json", f"{label} : JSON trop profondément imbriqué.")]
 
 
-def read_recipe_file(path: Path) -> Tuple[Any, List[Issue]]:
+def read_recipe_file(path: Path, kind: str = "recipe") -> Tuple[Any, List[Issue]]:
+    """Lecture stricte d'un fichier JSON d'entrée (recette ou descripteur d'asset)."""
+    where, label = _FILE_KINDS[kind]
     try:
         size = path.stat().st_size
     except OSError as e:
-        return None, [Issue("recipe", "recipe.unreadable", f"recette illisible ({path.name}) : {e.strerror or e}.")]
+        return None, [Issue(where, f"{where}.unreadable", f"{label} illisible ({path.name}) : {e.strerror or e}.")]
     if size > MAX_RECIPE_BYTES:
-        return None, [Issue("recipe", "recipe.too_large", f"recette de {size} octets (maximum {MAX_RECIPE_BYTES}).")]
+        return None, [Issue(where, f"{where}.too_large", f"{label} de {size} octets (maximum {MAX_RECIPE_BYTES}).")]
     try:
         data = path.read_bytes()
     except OSError as e:
-        return None, [Issue("recipe", "recipe.unreadable", f"recette illisible ({path.name}) : {e.strerror or e}.")]
+        return None, [Issue(where, f"{where}.unreadable", f"{label} illisible ({path.name}) : {e.strerror or e}.")]
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return None, [Issue("recipe", "recipe.encoding", "recette : le fichier doit être encodé en UTF-8.")]
-    return parse_recipe_text(text)
+        return None, [Issue(where, f"{where}.encoding", f"{label} : le fichier doit être encodé en UTF-8.")]
+    return parse_recipe_text(text, kind)
 
 
 # =====================================================================================
@@ -191,32 +218,42 @@ def _build_summary(result: Any) -> Dict[str, Any]:
     }
 
 
+def _empty_report(backend: str) -> Dict[str, Any]:
+    return {
+        "format": "terraloom.build",
+        "formatVersion": 1,
+        "sdkVersion": SDK_VERSION,
+        "runtime": _runtime_info(backend, None),
+        "recipe": None,
+        "issues": [],
+        "build": None,
+        "pipeline": None,
+        "outputs": {"blend": None, "files": []},
+    }
+
+
 def run_recipe(
     recipe_obj: Any,
     *,
     use_blender: bool,
     save_blend: Optional[Path] = None,
     scene_report: bool = False,
-) -> Tuple[int, Dict[str, Any]]:
-    """Valide et construit une recette déjà lue. Renvoie (code de sortie, contenu de build.json)."""
+    descriptor: Optional[Dict[str, Any]] = None,
+    pipeline: Optional["pipeline_mod.PipelineOptions"] = None,
+) -> Tuple[int, Dict[str, Any], Dict[str, bytes]]:
+    """Valide, construit puis (sauf ``pipeline=None``) normalise, contrôle et exporte une recette
+    déjà lue. Renvoie (code de sortie, contenu de build.json, fichiers à écrire)."""
     blender_ver: Optional[str] = None
     issues: List[Issue] = []
-    report: Dict[str, Any] = {
-        "format": "terraloom.build",
-        "formatVersion": 1,
-        "sdkVersion": SDK_VERSION,
-        "runtime": _runtime_info("blender" if use_blender else "pure", None),
-        "recipe": None,
-        "issues": [],
-        "build": None,
-        "outputs": {"blend": None},
-    }
+    files: Dict[str, bytes] = {}
+    report = _empty_report("blender" if use_blender else "pure")
 
-    def finish(code: int) -> Tuple[int, Dict[str, Any]]:
+    def finish(code: int) -> Tuple[int, Dict[str, Any], Dict[str, bytes]]:
         report["status"] = STATUS_BY_EXIT[code]
         report["exitCode"] = code
         report["issues"] = [i.to_json() for i in cap_issues(issues)]
-        return code, report
+        report["outputs"]["files"] = sorted(files)
+        return code, report, files
 
     recipe, recipe_issues = validate_recipe(recipe_obj)
     issues.extend(recipe_issues)
@@ -269,16 +306,46 @@ def run_recipe(
 
     issues.extend(w for w in result.warnings if w not in issues)
     report["build"] = _build_summary(result)
-    if bpy_backend is not None:
-        meta = {
-            "sdkVersion": SDK_VERSION,
-            "generatorId": recipe["generatorId"],
-            "generatorVersion": recipe["generatorVersion"],
-            "seed": recipe["seed"],
-            "materialSlots": list(result.materials),
-        }
+    meta = {
+        "sdkVersion": SDK_VERSION,
+        "generatorId": recipe["generatorId"],
+        "generatorVersion": recipe["generatorVersion"],
+        "seed": recipe["seed"],
+        "materialSlots": list(result.materials),
+    }
+
+    code = EXIT_OK
+    if pipeline is not None:
+        hook = None
+        if bpy_backend is not None:
+
+            def hook(asset: Any) -> Any:
+                obj = bpy_backend.build_normalized_scene(asset, dict(meta, materialSlots=list(asset.materials)))
+                return bpy_backend.scene_facts(obj)
+
         try:
-            bpy_backend.build_scene(result.mesh, result.materials, result.sockets, meta)
+            outcome = pipeline_mod.run(
+                result,
+                recipe,
+                descriptor,
+                generator_category=generator.category,
+                sdk_version=SDK_VERSION,
+                blender_version=blender_ver,
+                options=pipeline,
+                scene_hook=hook,
+            )
+        except TerraloomError as e:
+            issues.append(e.to_issue())
+            return finish(EXIT_BUILD)
+        issues.extend(outcome.issues)
+        files.update(outcome.files)
+        report["pipeline"] = outcome.summary
+        if not outcome.passed:
+            code = EXIT_REJECTED
+    if bpy_backend is not None:
+        try:
+            if pipeline is None:
+                bpy_backend.build_scene(result.mesh, result.materials, result.sockets, meta)
             if scene_report:
                 report["scene"] = bpy_backend.scene_summary()
             if save_blend is not None:
@@ -287,7 +354,7 @@ def run_recipe(
         except TerraloomError as e:
             issues.append(e.to_issue())
             return finish(EXIT_BUILD)
-    return finish(EXIT_OK)
+    return finish(code)
 
 
 def write_json(path: Path, data: Any) -> None:
@@ -297,9 +364,20 @@ def write_json(path: Path, data: Any) -> None:
     os.replace(tmp, path)
 
 
+def write_bytes(path: Path, data: bytes) -> None:
+    """Écriture atomique d'un fichier binaire."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
 # =====================================================================================
 # ligne de commande
 # =====================================================================================
+
+#: Options qui prennent une valeur (« --opt valeur » ou « --opt=valeur »).
+VALUE_OPTIONS = ("--asset", "--thumbnail-size")
+FLAG_OPTIONS = ("--describe", "--validate", "--dry-run", "--save-blend", "--scene-report", "--help", "--build-only", "--no-thumbnails")
 
 
 def script_argv(argv: Sequence[str]) -> List[str]:
@@ -308,6 +386,38 @@ def script_argv(argv: Sequence[str]) -> List[str]:
     if "--" in args:
         return args[args.index("--") + 1 :]
     return args[1:]
+
+
+def parse_args(args: Sequence[str]) -> Tuple[set, Dict[str, str], List[str], List[str]]:
+    """(drapeaux, options à valeur, arguments positionnels, erreurs)."""
+    flags: set = set()
+    values: Dict[str, str] = {}
+    positional: List[str] = []
+    errors: List[str] = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a.startswith("--"):
+            name, eq, val = a.partition("=")
+            if name in VALUE_OPTIONS:
+                if not eq:
+                    if i + 1 >= len(args) or args[i + 1].startswith("--"):
+                        errors.append(f"{name} attend une valeur")
+                        i += 1
+                        continue
+                    val = args[i + 1]
+                    i += 1
+                if name in values:
+                    errors.append(f"{name} donné deux fois")
+                values[name] = val
+            elif a in FLAG_OPTIONS:
+                flags.add(a)
+            else:
+                errors.append(f"option inconnue : {a}")
+        else:
+            positional.append(a)
+        i += 1
+    return flags, values, positional, errors
 
 
 def _usage(message: str) -> int:
@@ -320,21 +430,11 @@ def _internal_error_report(out_dir: Optional[Path], error: BaseException) -> Non
     if out_dir is None:
         return
     try:
-        write_json(
-            out_dir / BUILD_FILE,
-            {
-                "format": "terraloom.build",
-                "formatVersion": 1,
-                "sdkVersion": SDK_VERSION,
-                "runtime": _runtime_info("unknown", None),
-                "recipe": None,
-                "issues": [Issue("runtime", "runtime.internal", f"erreur interne du runtime : {type(error).__name__}.").to_json()],
-                "build": None,
-                "outputs": {"blend": None},
-                "status": STATUS_BY_EXIT[EXIT_INTERNAL],
-                "exitCode": EXIT_INTERNAL,
-            },
-        )
+        report = _empty_report("unknown")
+        report["issues"] = [Issue("runtime", "runtime.internal", f"erreur interne du runtime : {type(error).__name__}.").to_json()]
+        report["status"] = STATUS_BY_EXIT[EXIT_INTERNAL]
+        report["exitCode"] = EXIT_INTERNAL
+        write_json(out_dir / BUILD_FILE, report)
     except OSError:
         pass
 
@@ -350,16 +450,20 @@ def _utf8_streams() -> None:
                 pass
 
 
+def _rejected_input_report(backend: str, issues: List[Issue]) -> Dict[str, Any]:
+    report = _empty_report(backend)
+    report["issues"] = [i.to_json() for i in cap_issues(list(issues))]
+    report["status"] = STATUS_BY_EXIT[EXIT_INVALID]
+    report["exitCode"] = EXIT_INVALID
+    return report
+
+
 def main(argv: Sequence[str]) -> int:
     _utf8_streams()
-    args = list(argv)
     out_dir: Optional[Path] = None
-    flags = {a for a in args if a.startswith("--")}
-    positional = [a for a in args if not a.startswith("--")]
-    known = {"--describe", "--validate", "--dry-run", "--save-blend", "--scene-report", "--help"}
-    unknown = flags - known
-    if unknown:
-        return _usage(f"option inconnue : {', '.join(sorted(unknown))}")
+    flags, values, positional, errors = parse_args(argv)
+    if errors:
+        return _usage(" ; ".join(errors))
     if "--help" in flags:
         sys.stdout.write(USAGE + "\n")
         return EXIT_OK
@@ -396,32 +500,51 @@ def main(argv: Sequence[str]) -> int:
             return _usage("Blender est requis pour construire un asset (ou --dry-run pour le noyau pur)")
         if dry and ({"--save-blend", "--scene-report"} & flags):
             return _usage("--save-blend et --scene-report demandent une scène Blender (incompatibles avec --dry-run)")
+        build_only = "--build-only" in flags
+        if build_only and (("--no-thumbnails" in flags) or values.keys() & {"--asset", "--thumbnail-size"}):
+            return _usage("--build-only exclut --asset, --no-thumbnails et --thumbnail-size (aucun pipeline)")
+        size = thumbnails.DEFAULT_SIZE
+        if "--thumbnail-size" in values:
+            raw = values["--thumbnail-size"]
+            if not raw.isdigit() or not (thumbnails.MIN_SIZE <= int(raw) <= thumbnails.MAX_SIZE):
+                return _usage(f"--thumbnail-size : entier de {thumbnails.MIN_SIZE} à {thumbnails.MAX_SIZE} attendu (reçu : {raw})")
+            size = int(raw)
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             return _usage(f"dossier de sortie inutilisable : {e}")
-        obj, read_issues = read_recipe_file(recipe_path)
-        if read_issues:
+        backend_name = "blender" if blender and not dry else "pure"
+        files: Dict[str, bytes] = {}
+        descriptor: Optional[Dict[str, Any]] = None
+        input_issues: List[Issue] = []
+        if "--asset" in values:
+            obj, input_issues = read_recipe_file(Path(values["--asset"]), "asset")
+            if not input_issues:
+                descriptor, input_issues = validate_descriptor(obj)
+        if not input_issues:
+            obj, input_issues = read_recipe_file(recipe_path)
+        if input_issues:
             code = EXIT_INVALID
-            report: Dict[str, Any] = {
-                "format": "terraloom.build",
-                "formatVersion": 1,
-                "sdkVersion": SDK_VERSION,
-                "runtime": _runtime_info("blender" if blender and not dry else "pure", None),
-                "recipe": None,
-                "issues": [i.to_json() for i in read_issues],
-                "build": None,
-                "outputs": {"blend": None},
-                "status": STATUS_BY_EXIT[code],
-                "exitCode": code,
-            }
+            report = _rejected_input_report(backend_name, input_issues)
         else:
             save = out_dir / BLEND_FILE if "--save-blend" in flags else None
-            code, report = run_recipe(obj, use_blender=blender and not dry, save_blend=save, scene_report="--scene-report" in flags)
+            options = None if build_only else pipeline_mod.PipelineOptions(thumbnails="--no-thumbnails" not in flags, thumbnail_size=size)
+            code, report, files = run_recipe(
+                obj,
+                use_blender=blender and not dry,
+                save_blend=save,
+                scene_report="--scene-report" in flags,
+                descriptor=descriptor,
+                pipeline=options,
+            )
+        for name, data in files.items():
+            write_bytes(out_dir / name, data)
         write_json(out_dir / BUILD_FILE, report)
         build = report.get("build") or {}
+        pipe = report.get("pipeline") or {}
+        extra = f", metricsHash {pipe['metricsHash'][:12]}…" if pipe.get("metricsHash") else ""
         sys.stdout.write(
-            f"terraloom : {report['status']} — {build.get('triangles', 0)} triangles, "
+            f"terraloom : {report['status']} — {build.get('triangles', 0)} triangles{extra}, "
             f"{len(report['issues'])} problème(s) -> {out_dir / BUILD_FILE}\n"
         )
         return code
