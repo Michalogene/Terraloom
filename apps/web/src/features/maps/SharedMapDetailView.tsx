@@ -254,7 +254,7 @@ export function SharedMapDetailView({
       {/* Viewer 3D du monde recalculé */}
       {disableWebGLCanvas ? (
         <div
-          className="flex h-[580px] w-full flex-col items-center justify-center rounded-2xl border border-[#223042] bg-[#0b0f14] p-6 text-center"
+          className="flex h-[60vh] min-h-[360px] w-full flex-col items-center justify-center rounded-2xl border border-[#223042] bg-[#0b0f14] p-6 text-center sm:h-[580px]"
           data-testid="shared-map-viewer-placeholder"
           data-world-title={activeWorld.title}
           data-world-seed={activeWorld.seed}
@@ -274,7 +274,7 @@ export function SharedMapDetailView({
       ) : (
         <WorldCanvas
           world={activeWorld}
-          className="relative h-[640px] w-full overflow-hidden rounded-2xl border border-[#223042] bg-[#0b0f14]"
+          className="relative h-[60vh] min-h-[360px] w-full overflow-hidden rounded-2xl border border-[#223042] bg-[#0b0f14] sm:h-[640px]"
         />
       )}
 

@@ -21,7 +21,7 @@ import {
   buttonStyles,
 } from "@/components/ui";
 import { CliSetupGuide } from "./CliSetupGuide";
-import { trustLevelBadgeVariant } from "./LeaderboardView";
+import { trustLevelBadgeVariant } from "./contribute-utils";
 import { taskStatusBadgeVariant } from "./TaskDetailPanel";
 import {
   CAPABILITY_SHORT_LABELS,

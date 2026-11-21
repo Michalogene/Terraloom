@@ -1,8 +1,9 @@
 "use client";
 
 import { Canvas } from "@react-three/fiber";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { countInstances, type WorldSolution } from "@terraloom/contracts";
+import { CanvasGuard } from "./CanvasErrorBoundary";
 import {
   CAMERA_MODES,
   CameraRig,
@@ -88,10 +89,44 @@ export function computeInitialPerformanceStats(
 }
 
 /**
+ * Classes par défaut du conteneur : hauteur fluide sur mobile, fixe à partir de `sm`.
+ */
+export const WORLD_CANVAS_DEFAULT_CLASS =
+  "relative h-[60vh] min-h-[360px] w-full overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 sm:h-[600px]";
+
+/**
+ * Alternative textuelle d'un monde 3D, pour les lecteurs d'écran et le repli
+ * affiché quand WebGL est indisponible ou que la scène a échoué.
+ */
+export function describeWorldForAccessibility(world: WorldSolution): {
+  label: string;
+  summary: string;
+} {
+  const totalInstances = countInstances(world);
+  const settlementTitles = world.settlements.map((s) => s.title).filter(Boolean);
+  const parts = [
+    `Terrain de ${world.bounds.sizeM} m de côté (grille ${world.terrain.resolution}²)`,
+    `${totalInstances} objets en ${world.instances.length} lots`,
+    `${world.roads.segments.length} tronçon${world.roads.segments.length > 1 ? "s" : ""} de route`,
+    `${world.water.lakes.length} lac${world.water.lakes.length > 1 ? "s" : ""}`,
+  ];
+  if (settlementTitles.length > 0) {
+    parts.push(`lieux : ${settlementTitles.join(", ")}`);
+  }
+  return {
+    label: `Viewer 3D : ${world.title} (seed ${world.seed})`,
+    summary: `${parts.join(" · ")}.`,
+  };
+}
+
+/**
  * Canevas 3D principal du viewer Terraloom.
  *
  * Repère monde canonique : main droite, +Y vers le haut, 1 unité = 1 mètre, Nord = -Z.
  * Aucune conversion d'axes n'est appliquée entre les contrats et Three.js.
+ *
+ * Le `<Canvas>` est entouré d'une `CanvasGuard` : WebGL indisponible, exception
+ * de rendu ou perte du contexte GPU affichent un repli au lieu de casser la page.
  */
 export function WorldCanvas({
   world,
@@ -106,9 +141,12 @@ export function WorldCanvas({
   onStressModeChange,
   showMinimap = true,
   showDebugOverlay = true,
-  className = "relative h-[600px] w-full overflow-hidden rounded-2xl border border-slate-800 bg-slate-950",
+  className = WORLD_CANVAS_DEFAULT_CLASS,
   children,
 }: WorldCanvasProps) {
+  const descriptionId = useId();
+  const toolsPanelId = useId();
+  const [toolsOpen, setToolsOpen] = useState<boolean>(false);
   const [internalMode, setInternalMode] = useState<CameraMode>("orbit");
   const [internalWireframe, setInternalWireframe] = useState<boolean>(false);
   const [internalDisplayLayer, setInternalDisplayLayer] =
@@ -217,9 +255,17 @@ export function WorldCanvas({
   const toneMapping = resolveToneMapping(lighting.postprocess.tonemapper);
   const toneMappingExposure = computePhysicalExposure(lighting.exposure.ev100);
 
+  const accessibility = useMemo(
+    () => describeWorldForAccessibility(activeWorld),
+    [activeWorld],
+  );
+
   return (
     <div
       className={className}
+      role="region"
+      aria-label={accessibility.label}
+      aria-describedby={descriptionId}
       data-testid="world-canvas"
       data-world-id={activeWorld.id}
       data-terrain-resolution={terrain.resolution}
@@ -227,6 +273,12 @@ export function WorldCanvas({
       data-display-layer={activeDisplayLayer}
       data-stress-mode={activeStress ? "on" : "off"}
     >
+      <p id={descriptionId} className="sr-only">
+        {accessibility.summary} Faites glisser pour orienter la caméra, pincez ou
+        utilisez la molette pour zoomer. Le mode de caméra se choisit avec les
+        boutons en haut à droite.
+      </p>
+
       {/* Sélecteur de caméra (haut droite) */}
       <div
         className="pointer-events-auto absolute top-3 right-3 z-10 flex items-center gap-1 rounded-xl border border-slate-800/80 bg-slate-950/85 p-1 backdrop-blur"
@@ -241,7 +293,7 @@ export function WorldCanvas({
               type="button"
               onClick={() => handleModeSelect(mode)}
               aria-pressed={isActive}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
                 isActive
                   ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                   : "text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent"
@@ -253,9 +305,28 @@ export function WorldCanvas({
         })}
       </div>
 
+      {/* Bouton d'outils (mobile uniquement : le panneau masquerait la scène) */}
+      {showDebugOverlay ? (
+        <button
+          type="button"
+          onClick={() => setToolsOpen((open) => !open)}
+          aria-expanded={toolsOpen}
+          aria-controls={toolsPanelId}
+          data-testid="world-canvas-tools-toggle"
+          className="pointer-events-auto absolute top-3 left-3 z-10 min-h-8 rounded-xl border border-slate-800/80 bg-slate-950/85 px-3 py-1 text-xs font-medium text-slate-200 backdrop-blur focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 sm:hidden"
+        >
+          {toolsOpen ? "Masquer les outils" : "Outils"}
+        </button>
+      ) : null}
+
       {/* Panneau de statistiques et calques (haut gauche) */}
       {showDebugOverlay ? (
-        <div className="pointer-events-none absolute top-3 left-3 z-10">
+        <div
+          id={toolsPanelId}
+          className={`pointer-events-none absolute top-14 left-3 z-10 max-w-[calc(100%-1.5rem)] sm:top-3 sm:block ${
+            toolsOpen ? "block" : "hidden"
+          }`}
+        >
           <DebugOverlay
             stats={effectiveStats}
             displayLayer={activeDisplayLayer}
@@ -275,9 +346,9 @@ export function WorldCanvas({
         </div>
       ) : null}
 
-      {/* Minimap (bas droite) */}
+      {/* Minimap (bas droite, masquée sur les très petits écrans) */}
       {showMinimap ? (
-        <div className="pointer-events-none absolute right-3 bottom-3 z-10">
+        <div className="pointer-events-none absolute right-3 bottom-3 z-10 hidden sm:block">
           <Minimap
             world={activeWorld}
             cameraPosition={
@@ -287,57 +358,67 @@ export function WorldCanvas({
         </div>
       ) : null}
 
-      <Canvas
-        shadows
-        dpr={[1, 2]}
-        gl={{
-          toneMapping,
-          toneMappingExposure,
-        }}
-        camera={{
-          position: [0, initialCameraY, initialCameraZ],
-          fov: 50,
-          near: 0.5,
-          far: bounds.sizeM * 4,
-        }}
+      <CanvasGuard
+        label={accessibility.label}
+        summary={accessibility.summary}
+        resetKeys={[activeWorld]}
       >
-        <Lighting lighting={lighting} worldSizeM={bounds.sizeM} />
-        <Terrain
-          terrain={terrain}
-          materials={palette.materials}
-          wireframe={activeWireframe}
-          displayLayer={activeDisplayLayer}
-          footprintsContext={footprintsContext}
-        />
-        <Water
-          water={water}
-          sizeM={bounds.sizeM}
-          wireframe={activeWireframe}
-        />
-        <Roads
-          roads={roads}
-          terrain={terrain}
-          materials={palette.materials}
-          wireframe={activeWireframe}
-        />
-        <InstancedAssets
-          batches={activeWorld.instances}
-          assets={palette.assets}
-          materials={palette.materials}
-          baseUrl={palette.baseUrl}
-          bounds={bounds}
-          chunkCullingEnabled={activeCulling}
-          baseTriangles={baseTriangles}
-          onPerformanceStats={handlePerformanceStats}
-          wireframe={activeWireframe}
-        />
-        <FootprintsGizmo
-          world={activeWorld}
-          visible={activeDisplayLayer === "footprints"}
-        />
-        {children}
-        <CameraRig world={activeWorld} mode={activeCameraMode} />
-      </Canvas>
+        {({ onCreated }) => (
+          <Canvas
+            shadows
+            dpr={[1, 2]}
+            onCreated={onCreated}
+            aria-hidden="true"
+            gl={{
+              toneMapping,
+              toneMappingExposure,
+            }}
+            camera={{
+              position: [0, initialCameraY, initialCameraZ],
+              fov: 50,
+              near: 0.5,
+              far: bounds.sizeM * 4,
+            }}
+          >
+            <Lighting lighting={lighting} worldSizeM={bounds.sizeM} />
+            <Terrain
+              terrain={terrain}
+              materials={palette.materials}
+              wireframe={activeWireframe}
+              displayLayer={activeDisplayLayer}
+              footprintsContext={footprintsContext}
+            />
+            <Water
+              water={water}
+              sizeM={bounds.sizeM}
+              wireframe={activeWireframe}
+            />
+            <Roads
+              roads={roads}
+              terrain={terrain}
+              materials={palette.materials}
+              wireframe={activeWireframe}
+            />
+            <InstancedAssets
+              batches={activeWorld.instances}
+              assets={palette.assets}
+              materials={palette.materials}
+              baseUrl={palette.baseUrl}
+              bounds={bounds}
+              chunkCullingEnabled={activeCulling}
+              baseTriangles={baseTriangles}
+              onPerformanceStats={handlePerformanceStats}
+              wireframe={activeWireframe}
+            />
+            <FootprintsGizmo
+              world={activeWorld}
+              visible={activeDisplayLayer === "footprints"}
+            />
+            {children}
+            <CameraRig world={activeWorld} mode={activeCameraMode} />
+          </Canvas>
+        )}
+      </CanvasGuard>
     </div>
   );
 }

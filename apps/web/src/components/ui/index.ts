@@ -9,5 +9,7 @@ export {
   CardTitle,
   type CardProps,
 } from "./Card";
+export { EmptyState, type EmptyStateProps } from "./EmptyState";
+export { ErrorState, type ErrorStateProps } from "./ErrorState";
 export { SectionHeading, type SectionHeadingProps } from "./SectionHeading";
 export { StatCard, type StatAccent, type StatCardProps } from "./StatCard";

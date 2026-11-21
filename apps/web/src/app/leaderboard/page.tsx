@@ -4,12 +4,14 @@ import {
   loadContributeWorkspaceData,
 } from "@/features/contribute";
 import { getDataSource } from "@/lib/data";
+import { buildPageMetadata } from "@/lib/site-metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Classement & Profils des Contributeurs",
   description:
     "Consultez le classement communautaire Terraloom, les niveaux de confiance N0 à N3 et l'historique détaillé des soumissions et revues de chaque contributeur.",
-};
+  path: "/leaderboard",
+});
 
 export interface LeaderboardPageProps {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;

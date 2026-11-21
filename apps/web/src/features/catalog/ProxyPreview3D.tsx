@@ -6,7 +6,9 @@ import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import type { AssetManifest, Socket } from "@terraloom/contracts";
 import { Badge } from "@/components/ui";
+import { CanvasGuard } from "@/features/viewer/CanvasErrorBoundary";
 import { buildAssetProxyGeometry } from "@/features/viewer/proxy-geometry";
+import { useWebGLSupport } from "@/features/viewer/webgl-support";
 import {
   computeAssetDimensionsM,
   linearColorToCssRgb,
@@ -178,6 +180,9 @@ export function ProxyPreview3D({
   const [wireframe, setWireframe] = useState<boolean>(initialWireframe);
   const [showBounds, setShowBounds] = useState<boolean>(true);
   const [showSockets, setShowSockets] = useState<boolean>(true);
+  // Sans WebGL, l'élévation 2D remplace automatiquement l'aperçu 3D.
+  const webglSupport = useWebGLSupport();
+  const canRender3D = !disableWebGLCanvas && webglSupport !== "unsupported";
 
   const metrics = useMemo(() => computeProxyPreviewMetrics(asset), [asset]);
   const [dx, dy, dz] = metrics.dimensionsM;
@@ -282,30 +287,50 @@ export function ProxyPreview3D({
       </div>
 
       {/* Zone de visualisation 3D / 2D */}
-      <div className="relative h-80 w-full overflow-hidden rounded-xl border border-[#223042] bg-[#070b10]">
-        {viewMode === "3d" && !disableWebGLCanvas ? (
-          <Canvas
-            shadows
-            dpr={[1, 2]}
-            camera={{
-              position: [cameraDist * 0.85, centerY + cameraDist * 0.55, -cameraDist * 0.95],
-              fov: 45,
-              near: 0.1,
-              far: maxSpan * 20,
-            }}
+      <div className="relative h-72 w-full overflow-hidden rounded-xl border border-[#223042] bg-[#070b10] sm:h-80">
+        {viewMode === "3d" && canRender3D ? (
+          <CanvasGuard
+            label={`Aperçu 3D du proxy ${asset.title}`}
+            summary={`${asset.proxy.length} primitive${asset.proxy.length > 1 ? "s" : ""}, ${metrics.triangleCount} triangles, ${dx}×${dy}×${dz} m. L'élévation 2D reste disponible.`}
+            resetKeys={[asset.id]}
           >
-            <ProxySceneContent
-              asset={asset}
-              wireframe={wireframe}
-              showBounds={showBounds}
-              showSockets={showSockets}
-            />
-          </Canvas>
+            {({ onCreated }) => (
+              <Canvas
+                shadows
+                dpr={[1, 2]}
+                onCreated={onCreated}
+                aria-label={`Aperçu 3D interactif du proxy ${asset.title}`}
+                role="img"
+                camera={{
+                  position: [cameraDist * 0.85, centerY + cameraDist * 0.55, -cameraDist * 0.95],
+                  fov: 45,
+                  near: 0.1,
+                  far: maxSpan * 20,
+                }}
+              >
+                <ProxySceneContent
+                  asset={asset}
+                  wireframe={wireframe}
+                  showBounds={showBounds}
+                  showSockets={showSockets}
+                />
+              </Canvas>
+            )}
+          </CanvasGuard>
         ) : (
           <div
             className="flex h-full w-full flex-col items-center justify-center p-4"
             data-testid="proxy-elevation-svg"
           >
+            {viewMode === "3d" && webglSupport === "unsupported" ? (
+              <p
+                role="status"
+                className="mb-2 text-center text-xs text-amber-300"
+                data-testid="proxy-webgl-unsupported"
+              >
+                WebGL indisponible sur cet appareil : l&apos;élévation 2D remplace l&apos;aperçu 3D.
+              </p>
+            ) : null}
             <svg
               viewBox={`0 0 ${svgW} ${svgH}`}
               className="h-full max-h-64 w-full max-w-md"

@@ -12,14 +12,15 @@ import type {
 } from "@terraloom/contracts";
 import {
   Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
+  EmptyState,
   SectionHeading,
   buttonStyles,
-  type BadgeVariant,
 } from "@/components/ui";
 import {
   REVIEW_VERDICT_LABELS,
@@ -27,6 +28,7 @@ import {
   TRUST_LEVEL_SPECS,
   buildContributorProfileSummary,
   getTrustLevelSpec,
+  trustLevelBadgeVariant,
   type ContributorProfileSummary,
 } from "./contribute-utils";
 import {
@@ -43,13 +45,6 @@ export interface LeaderboardViewProps {
   catalogItems: readonly CatalogItemRow[];
   initialSelectedHandle?: string;
   initialSelectedContributorId?: string;
-}
-
-export function trustLevelBadgeVariant(level: number): BadgeVariant {
-  if (level >= 3) return "emerald";
-  if (level === 2) return "sky";
-  if (level === 1) return "amber";
-  return "outline";
 }
 
 /**
@@ -539,6 +534,7 @@ export function LeaderboardView({
             <div className="grid gap-2 sm:grid-cols-2">
               <input
                 type="search"
+                aria-label="Rechercher un contributeur par pseudo"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Rechercher un pseudo (@handle)…"
@@ -547,6 +543,7 @@ export function LeaderboardView({
               />
 
               <select
+                aria-label="Filtrer par niveau de confiance"
                 value={trustFilter ?? ""}
                 onChange={(e) =>
                   setTrustFilter(
@@ -567,6 +564,39 @@ export function LeaderboardView({
           </CardHeader>
 
           <CardContent className="pt-4">
+            {filteredLeaderboard.length === 0 ? (
+              <EmptyState
+                compact
+                data-testid="leaderboard-empty-state"
+                badge={leaderboard.length === 0 ? "Classement vide" : "Aucun contributeur correspondant"}
+                badgeVariant={leaderboard.length === 0 ? "sky" : "amber"}
+                title={
+                  leaderboard.length === 0
+                    ? "Aucun contributeur n'est encore classé"
+                    : "Aucun contributeur ne correspond à ces filtres"
+                }
+                description={
+                  leaderboard.length === 0
+                    ? "Le classement se remplit dès que les premières soumissions sont acceptées au quorum."
+                    : "Essayez un autre pseudo ou réinitialisez le niveau de confiance."
+                }
+                action={
+                  leaderboard.length === 0 ? undefined : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setTrustFilter(undefined);
+                      }}
+                    >
+                      Afficher tout le classement
+                    </Button>
+                  )
+                }
+              />
+            ) : (
             <div className="overflow-x-auto">
               <table
                 className="w-full text-left text-xs"
@@ -605,7 +635,17 @@ export function LeaderboardView({
                           #{row.rank}
                         </td>
                         <td className="py-3 px-2 font-mono font-semibold text-slate-100">
-                          @{row.handle}
+                          <button
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedProfileId(row.contributor_id);
+                            }}
+                            className="text-left hover:text-emerald-300 hover:underline"
+                          >
+                            @{row.handle}
+                          </button>
                         </td>
                         <td className="py-3 px-2">
                           <Badge
@@ -629,6 +669,7 @@ export function LeaderboardView({
                 </tbody>
               </table>
             </div>
+            )}
           </CardContent>
         </Card>
 

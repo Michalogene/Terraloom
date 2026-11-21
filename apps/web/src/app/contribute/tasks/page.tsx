@@ -13,12 +13,14 @@ import {
   type ExtendedTaskFilter,
 } from "@/features/contribute";
 import { getDataSource } from "@/lib/data";
+import { buildPageMetadata } from "@/lib/site-metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "File de Micro-Tâches en Direct & Revues",
   description:
     "Explorez la file de tâches Terraloom (claim_task SKIP LOCKED), inspectez les charges utiles, les soumissions des contributeurs et les revues par les pairs.",
-};
+  path: "/contribute/tasks",
+});
 
 export interface ContributeTasksPageProps {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;

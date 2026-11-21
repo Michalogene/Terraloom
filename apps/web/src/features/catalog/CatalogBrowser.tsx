@@ -19,6 +19,7 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
+  EmptyState,
   SectionHeading,
   buttonStyles,
   type BadgeVariant,
@@ -413,26 +414,28 @@ export function CatalogBrowser({
 
       {/* Grille des résultats */}
       {filteredItems.length === 0 ? (
-        <Card data-testid="catalog-empty-state">
-          <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <Badge variant="amber">Aucune entrée correspondante</Badge>
-            <h3 className="mt-3 text-lg font-semibold text-slate-100">
-              Aucun élément du catalogue ne correspond à ces filtres
-            </h3>
-            <p className="mt-1 max-w-md text-sm text-slate-400">
-              Essayez d&apos;élargir le genre, la catégorie, le biome ou le statut sélectionné.
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="mt-4"
-              onClick={resetAllFilters}
-            >
-              Afficher tout le catalogue
-            </Button>
-          </CardContent>
-        </Card>
+        <EmptyState
+          data-testid="catalog-empty-state"
+          badge={unifiedItems.length === 0 ? "Catalogue vide" : "Aucune entrée correspondante"}
+          badgeVariant={unifiedItems.length === 0 ? "sky" : "amber"}
+          title={
+            unifiedItems.length === 0
+              ? "Le catalogue ne contient encore aucune entrée"
+              : "Aucun élément du catalogue ne correspond à ces filtres"
+          }
+          description={
+            unifiedItems.length === 0
+              ? "Les premières entrées apparaîtront dès que les contributions auront été acceptées par les revues des pairs."
+              : "Essayez d'élargir le genre, la catégorie, le biome ou le statut sélectionné."
+          }
+          action={
+            unifiedItems.length === 0 ? undefined : (
+              <Button type="button" variant="outline" size="sm" onClick={resetAllFilters}>
+                Afficher tout le catalogue
+              </Button>
+            )
+          }
+        />
       ) : (
         <div
           className="grid gap-5 md:grid-cols-2 lg:grid-cols-3"

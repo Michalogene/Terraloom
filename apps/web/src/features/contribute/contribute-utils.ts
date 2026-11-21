@@ -28,6 +28,7 @@ import {
   type TaskTypeId,
   type TaskTypeRow,
 } from "@terraloom/contracts";
+import type { BadgeVariant } from "@/components/ui";
 import type { DataSource, TaskFilter } from "@/lib/data";
 
 export const ALL_TASK_STATUSES: readonly TaskStatus[] = TaskStatusSchema.options;
@@ -879,4 +880,15 @@ export async function loadContributeWorkspaceData(dataSource: DataSource) {
     profiles,
     catalogItems,
   };
+}
+
+/**
+ * Variante de pastille d'un niveau de confiance (N0 à N3).
+ * Fonction pure hors module client : utilisable aussi depuis les composants serveur.
+ */
+export function trustLevelBadgeVariant(level: number): BadgeVariant {
+  if (level >= 3) return "emerald";
+  if (level === 2) return "sky";
+  if (level === 1) return "amber";
+  return "outline";
 }

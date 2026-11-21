@@ -5,6 +5,7 @@ import {
   reconstructWorldFromMap,
 } from "@/features/maps";
 import { getDataSource } from "@/lib/data";
+import { buildPageMetadata } from "@/lib/site-metadata";
 
 export interface SharedMapPageParams {
   id: string;
@@ -29,15 +30,23 @@ export async function generateMetadata({
   const mapRow = await getDataSource().getMapById(id);
 
   if (!mapRow) {
-    return { title: "Map introuvable · Terraloom" };
+    return {
+      title: "Map introuvable",
+      robots: { index: false, follow: true },
+    };
   }
 
-  return {
-    title: `${mapRow.title} (seed ${mapRow.seed}) · Maps Terraloom`,
+  return buildPageMetadata({
+    title: `${mapRow.title} (seed ${mapRow.seed})`,
     description:
       mapRow.description ||
       `Monde 3D déterministe recalculé à l'identique depuis son MapBlueprint (seed ${mapRow.seed}).`,
-  };
+    path: `/maps/${encodeURIComponent(mapRow.id)}`,
+    type: "article",
+    imageAlt: `Map Terraloom « ${mapRow.title} », recalculée à l'identique depuis son blueprint`,
+    // Une map privée reste accessible par son lien mais n'est pas indexée.
+    noIndex: !mapRow.is_public,
+  });
 }
 
 export default async function SharedMapPage({

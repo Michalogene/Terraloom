@@ -22,6 +22,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  EmptyState,
   SectionHeading,
   StatCard,
   buttonStyles,
@@ -449,23 +450,29 @@ export function TaskQueueBrowser({
           data-testid="task-queue-list"
         >
           {filteredTasks.length === 0 ? (
-            <Card data-testid="task-queue-empty">
-              <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-                <Badge variant="amber">Aucune tâche correspondante</Badge>
-                <p className="mt-2 text-xs text-slate-400">
-                  Aucune micro-tâche ne correspond aux filtres sélectionnés.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="mt-3"
-                  onClick={resetAllFilters}
-                >
-                  Afficher toute la file
-                </Button>
-              </CardContent>
-            </Card>
+            <EmptyState
+              compact
+              data-testid="task-queue-empty"
+              badge={tasks.length === 0 ? "File vide" : "Aucune tâche correspondante"}
+              badgeVariant={tasks.length === 0 ? "sky" : "amber"}
+              title={
+                tasks.length === 0
+                  ? "La file de micro-tâches est vide"
+                  : "Aucune micro-tâche ne correspond aux filtres sélectionnés."
+              }
+              description={
+                tasks.length === 0
+                  ? "Sous le seuil queue_low_watermark, la base crée elle-même une méta-tâche d'analyse des manques : de nouvelles tâches arriveront."
+                  : undefined
+              }
+              action={
+                tasks.length === 0 ? undefined : (
+                  <Button type="button" variant="outline" size="sm" onClick={resetAllFilters}>
+                    Afficher toute la file
+                  </Button>
+                )
+              }
+            />
           ) : (
             filteredTasks.map((task) => {
               const tt = taskTypeById.get(task.type_id);

@@ -1,11 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import {
-  createSupabaseBrowserClient,
-  getSupabasePublicConfig,
-  type EnvRecord,
-} from "./client";
+import { getSupabasePublicConfig, type EnvRecord } from "./client";
 
 /** Interface minimale d'un magasin de cookies serveur (compatible Next.js `cookies()`). */
 export interface ServerCookieStore {
@@ -66,25 +62,5 @@ export async function createSupabaseServerClient(
   });
 }
 
-/**
- * Crée un client Supabase universel (navigateur avec cookies SSR ou client léger sans état).
- * Utilisé par `SupabaseDataSource` lorsqu'aucun client explicite ne lui est injecté.
- */
-export function createSupabaseUniversalClient(
-  env: EnvRecord = process.env,
-): SupabaseClient | null {
-  if (typeof window !== "undefined") {
-    return createSupabaseBrowserClient(env);
-  }
-  const config = getSupabasePublicConfig(env);
-  if (!config) {
-    return null;
-  }
-  return createClient(config.url, config.anonKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
-  });
-}
+/** Ré-export : le client universel vit dans ./universal (sans next/headers). */
+export { createSupabaseUniversalClient } from "./universal";

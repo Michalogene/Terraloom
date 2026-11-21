@@ -4,12 +4,14 @@ import {
   loadContributeWorkspaceData,
 } from "@/features/contribute";
 import { getDataSource } from "@/lib/data";
+import { buildPageMetadata } from "@/lib/site-metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Contribuer au Catalogue 3D & Protocole CLI",
   description:
     "Découvrez le fonctionnement sans serveur d'IA de Terraloom, installez le contributor-cli avec vos clés locales ou Blender seul, et explorez les micro-tâches.",
-};
+  path: "/contribute",
+});
 
 export default async function ContributePage() {
   const dataSource = getDataSource();

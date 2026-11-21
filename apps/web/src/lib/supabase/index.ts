@@ -6,9 +6,10 @@ export {
   type SupabasePublicConfig,
 } from "./client";
 
+export { createSupabaseUniversalClient } from "./universal";
+
 export {
   createSupabaseServerClient,
-  createSupabaseUniversalClient,
   type CreateServerSupabaseOptions,
   type ServerCookieStore,
 } from "./server";

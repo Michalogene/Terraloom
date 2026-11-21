@@ -9,7 +9,6 @@ export {
 export {
   ContributorProfileCard,
   LeaderboardView,
-  trustLevelBadgeVariant,
   type LeaderboardViewProps,
 } from "./LeaderboardView";
 export {
@@ -50,6 +49,7 @@ export {
   isZeroAiTask,
   loadContributeWorkspaceData,
   parseTaskPayload,
+  trustLevelBadgeVariant,
   type BlenderFreedomLevel,
   type CliCommandOptions,
   type CliProviderOption,

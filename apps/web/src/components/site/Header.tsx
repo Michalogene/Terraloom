@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buttonStyles } from "@/components/ui";
 import { AuthButton } from "@/features/auth";
 
@@ -19,7 +19,7 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
   { href: "/maps", label: "Maps" },
 ];
 
-function isNavItemActive(pathname: string, href: string): boolean {
+export function isNavItemActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -28,6 +28,20 @@ function isNavItemActive(pathname: string, href: string): boolean {
 export function Header() {
   const pathname = usePathname() ?? "/";
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // Accessibilité : la touche Échap ferme le menu mobile et rend le focus au bouton.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileOpen]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#223042] bg-[#0b0f14]/90 backdrop-blur-md">
@@ -81,14 +95,15 @@ export function Header() {
             Ouvrir le Studio
           </Link>
           <button
+            ref={menuButtonRef}
             type="button"
             aria-expanded={mobileOpen}
             aria-controls="mobile-primary-nav"
             aria-label={mobileOpen ? "Fermer le menu" : "Ouvrir le menu"}
             onClick={() => setMobileOpen((open) => !open)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#223042] bg-[#101720] text-slate-200 hover:border-[#31445c] hover:text-white md:hidden"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#223042] bg-[#101720] text-slate-200 hover:border-[#31445c] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 md:hidden"
           >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2}>
               {mobileOpen ? (
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
               ) : (
@@ -125,6 +140,9 @@ export function Header() {
                 </Link>
               );
             })}
+            <div className="pt-2 sm:hidden">
+              <AuthButton compact />
+            </div>
             <Link
               href="/studio"
               onClick={() => setMobileOpen(false)}

@@ -18,6 +18,7 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
+  EmptyState,
   SectionHeading,
   StatCard,
   buttonStyles,
@@ -319,11 +320,41 @@ export function MapsGalleryView({
 
       {/* Grille des maps */}
       {filteredEntries.length === 0 ? (
-        <Card data-testid="maps-empty-state">
-          <CardContent className="py-12 text-center text-sm text-slate-400">
-            Aucune map ne correspond à ces critères de filtrage.
-          </CardContent>
-        </Card>
+        maps.length === 0 ? (
+          <EmptyState
+            data-testid="maps-empty-state"
+            badge="Galerie vide"
+            badgeVariant="sky"
+            title="Aucune map n'a encore été enregistrée"
+            description="Générez un monde dans le Studio puis enregistrez son blueprint : il apparaîtra ici et pourra être partagé par un simple lien."
+            action={
+              <Link href="/studio" className={buttonStyles({ variant: "primary", size: "sm" })}>
+                Créer une map dans le Studio
+              </Link>
+            }
+          />
+        ) : (
+          <EmptyState
+            data-testid="maps-empty-state"
+            badge="Aucune map correspondante"
+            title="Aucune map ne correspond à ces critères de filtrage."
+            description="Élargissez la recherche, l'archétype, le biome ou la visibilité sélectionnés."
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearch("");
+                  setArchetype("all");
+                  setBiomeId("all");
+                  setVisibility("all");
+                }}
+              >
+                Afficher toutes les maps
+              </Button>
+            }
+          />
+        )
       ) : (
         <div
           className="grid grid-cols-1 gap-6 md:grid-cols-2"

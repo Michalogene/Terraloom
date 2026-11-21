@@ -13,12 +13,52 @@
   --tl-amber: #f59e0b;
   --tl-sky: #38bdf8;
   --tl-rose: #f43f5e;
+  --tl-focus: #38bdf8;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: 5rem;
 }
 
 body {
   background-color: var(--tl-bg);
   color: var(--tl-text);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Focus clavier toujours visible, même sur les éléments sans style dédié. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--tl-focus);
+  outline-offset: 2px;
+}
+
+/* Lien d'évitement : invisible jusqu'à ce qu'il reçoive le focus clavier. */
+.tl-skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -100px;
+  z-index: 100;
+  border-radius: 0.5rem;
+  background-color: var(--tl-emerald);
+  color: #020617;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: top 0.15s ease-out;
+}
+
+.tl-skip-link:focus,
+.tl-skip-link:focus-visible {
+  top: 0.75rem;
+}
+
+/* Les canvas 3D gèrent eux-mêmes les gestes tactiles (orbite, pincement). */
+[data-testid="world-canvas"] canvas,
+[data-testid="proxy-preview-3d"] canvas {
+  touch-action: none;
 }
 
 .tl-topo-grid {
@@ -42,4 +82,29 @@ body {
 .tl-surface-elevated {
   background-color: var(--tl-surface-elevated);
   border-color: var(--tl-border-strong);
+}
+
+/* Préférence système « réduire les animations ». */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Contraste renforcé à la demande du système. */
+@media (prefers-contrast: more) {
+  :root {
+    --tl-border: #4b6382;
+    --tl-border-strong: #6b84a3;
+    --tl-text-muted: #cbd5e1;
+  }
 }

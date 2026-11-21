@@ -6,12 +6,14 @@ import {
   type MapGalleryFilter,
 } from "@/features/maps";
 import { getDataSource } from "@/lib/data";
+import { buildPageMetadata } from "@/lib/site-metadata";
 
-export const metadata: Metadata = {
-  title: "Galerie de maps · Terraloom",
+export const metadata: Metadata = buildPageMetadata({
+  title: "Galerie de maps",
   description:
     "Explorez, aimez et partagez des maps 3D déterministes. Seul le MapBlueprint (quelques Ko) est stocké ; le monde est recalculé à l'identique dans votre navigateur.",
-};
+  path: "/maps",
+});
 
 export interface MapsPageSearchParams {
   q?: string;

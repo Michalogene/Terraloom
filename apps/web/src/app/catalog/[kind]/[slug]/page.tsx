@@ -7,6 +7,7 @@ import {
   resolveCatalogEntry,
 } from "@/features/catalog";
 import { getDataSource } from "@/lib/data";
+import { buildPageMetadata } from "@/lib/site-metadata";
 
 export interface CatalogItemPageParams {
   kind: string;
@@ -23,7 +24,7 @@ export async function generateMetadata({
   const resolvedParams = await Promise.resolve(params);
   const parsedKind = CatalogKindSchema.safeParse(resolvedParams.kind);
   if (!parsedKind.success) {
-    return { title: "Entrée introuvable · Catalogue" };
+    return { title: "Entrée introuvable · Catalogue", robots: { index: false, follow: true } };
   }
 
   const slug = decodeURIComponent(resolvedParams.slug);
@@ -33,13 +34,18 @@ export async function generateMetadata({
     slug,
   );
   if (!resolved) {
-    return { title: "Entrée introuvable · Catalogue" };
+    return { title: "Entrée introuvable · Catalogue", robots: { index: false, follow: true } };
   }
 
-  return {
-    title: `${resolved.item.title} (${CATALOG_KIND_LABELS[resolved.item.kind]})`,
-    description: `Fiche détaillée de ${resolved.item.title} (${resolved.item.slug}) dans le catalogue Terraloom.`,
-  };
+  const kindLabel = CATALOG_KIND_LABELS[resolved.item.kind];
+  return buildPageMetadata({
+    title: `${resolved.item.title} (${kindLabel})`,
+    description: `Fiche détaillée de ${resolved.item.title} (${resolved.item.slug}) dans le catalogue Terraloom : aperçu 3D, sockets, emplacements matériau et auteur.`,
+    path: `/catalog/${resolved.item.kind}/${encodeURIComponent(resolved.item.slug)}`,
+    type: "article",
+    imageAlt: `${kindLabel} « ${resolved.item.title} » du catalogue Terraloom`,
+    noIndex: resolved.item.status !== "published",
+  });
 }
 
 export default async function CatalogItemPage({

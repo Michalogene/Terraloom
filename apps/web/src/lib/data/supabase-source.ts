@@ -41,10 +41,8 @@ import {
   type TaskTypeRow,
 } from "@terraloom/contracts";
 import { getEngine } from "@/lib/engine";
-import {
-  createSupabaseUniversalClient,
-  type EnvRecord,
-} from "@/lib/supabase";
+import type { EnvRecord } from "@/lib/supabase/client";
+import { createSupabaseUniversalClient } from "@/lib/supabase/universal";
 import { createMockDataSource } from "./mock-source";
 import type {
   CatalogItemFilter,

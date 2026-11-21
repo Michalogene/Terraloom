@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { CatalogKindSchema, CatalogStatusSchema } from "@terraloom/contracts";
 import { CatalogBrowser } from "@/features/catalog";
 import { getDataSource, type CatalogItemFilter } from "@/lib/data";
+import { buildPageMetadata } from "@/lib/site-metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Catalogue 3D & Couverture",
   description:
     "Explorez les assets 3D modulaires, matériaux PBR, règles de biomes, kits architecturaux et la matrice de couverture du catalogue Terraloom.",
-};
+  path: "/catalog",
+});
 
 export interface CatalogPageProps {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
