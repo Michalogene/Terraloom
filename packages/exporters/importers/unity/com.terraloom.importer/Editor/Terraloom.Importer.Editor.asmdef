@@ -1,0 +1,19 @@
+{
+    "name": "Terraloom.Importer.Editor",
+    "rootNamespace": "Terraloom.Importer.EditorTools",
+    "references": [
+        "Terraloom.Importer",
+        "Terraloom.Importer.Core"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

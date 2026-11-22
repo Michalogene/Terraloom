@@ -1,0 +1,13 @@
+{
+  "name": "com.terraloom.importer",
+  "version": "0.1.0",
+  "displayName": "Terraloom World Importer",
+  "description": "Importe un World Package Terraloom (format terraloom.world 1.0, dossier ou archive .tlw) : terrain (TerrainData, TerrainLayer), lots d'instances (Graphics.RenderMeshInstanced ou LODGroup), matériaux PBR, soleil, ciel, brouillard, lumières, eau, ponts, routes et marqueurs de gameplay. Aucune dépendance.",
+  "unity": "2022.3",
+  "documentationUrl": "",
+  "keywords": ["terraloom", "terrain", "world", "import", "procedural"],
+  "author": {
+    "name": "Terraloom"
+  },
+  "dependencies": {}
+}
