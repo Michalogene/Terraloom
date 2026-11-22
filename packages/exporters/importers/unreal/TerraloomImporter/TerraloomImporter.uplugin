@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Terraloom Importer",
+	"Description": "Importe un World Package Terraloom (.tlw ou dossier) : terrain, instances HISM, matériaux PBR, soleil, ciel, brouillard, eau, routes, points d'apparition.",
+	"Category": "Importers",
+	"CreatedBy": "Terraloom",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Plugins": [
+		{ "Name": "PythonScriptPlugin", "Enabled": true },
+		{ "Name": "EditorScriptingUtilities", "Enabled": true }
+	]
+}
