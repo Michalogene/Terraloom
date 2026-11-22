@@ -1,6 +1,16 @@
 /**
  * @terraloom/contributor-cli — COULOIR CLAUDE.
- * Boucle : claim_task -> prompt -> IA du contributeur (SA clé, en local) -> Blender -> validation -> submit_task.
- * Voir TRACK_CLAUDE.md, jalons C14 à C17.
+ *
+ * Outil local du contributeur : `login`, `logout`, `status`, `doctor`, `run`.
+ * Boucle : claim_task -> exécuteur (SON IA avec SA clé, SON Blender, en local) -> submit_task,
+ * avec heartbeat_task pendant l'exécution et release_task sur échec ou Ctrl+C (C15).
+ * Fournisseurs d'IA : jalon C16. Exécuteurs par type de tâche : jalon C17. Publisher : C18.
  */
-export const CLI_VERSION = "0.0.0";
+export const CLI_VERSION = "0.1.0";
+
+export * from "./config";
+export * from "./secrets";
+export * from "./supabase";
+export * from "./login";
+export * from "./loop";
+export * from "./commands";
