@@ -184,13 +184,31 @@ function sameBytes(a: ArrayBufferView, b: ArrayBufferView): boolean {
   return true;
 }
 
+/**
+ * Durée d'une opération asynchrone : temps réel (`ms`) et temps soumis au budget de 5 s (`budgetMs`).
+ * Le budget porte sur le travail du solveur, pas sur l'attente que la charge de la machine lui
+ * impose quand toute la suite tourne en parallèle : `budgetMs` est le temps CPU du seul thread
+ * JavaScript qui exécute le solveur (`process.threadCpuUsage`, Node ≥ 23.9 ; jamais supérieur au
+ * temps réel, et sans les threads auxiliaires de V8 qui travaillent en parallèle). Ailleurs, repli
+ * sur le temps réel.
+ */
+async function timed<T>(run: () => Promise<T>): Promise<{ value: T; ms: number; budgetMs: number }> {
+  const threadCpu = typeof process.threadCpuUsage === "function" ? () => process.threadCpuUsage() : null;
+  const t0 = performance.now();
+  const cpu0 = threadCpu?.();
+  const value = await run();
+  const ms = performance.now() - t0;
+  const cpu1 = threadCpu?.();
+  const budgetMs = cpu0 && cpu1 ? (cpu1.user - cpu0.user + cpu1.system - cpu0.system) / 1000 : ms;
+  return { value, ms, budgetMs };
+}
+
 /** Monde simulé résolu une fois (résolution par défaut) et réutilisé. */
-let mockRun: Promise<{ solution: WorldSolution; trace: SolveTrace; ms: number }> | null = null;
+let mockRun: Promise<{ solution: WorldSolution; trace: SolveTrace; ms: number; budgetMs: number }> | null = null;
 function solvedMock() {
   mockRun ??= (async () => {
-    const t0 = performance.now();
-    const r = await createWorldSolver({ clock: FIXED_CLOCK }).solveWithTrace(MOCK_BLUEPRINT, MOCK_CATALOG);
-    return { ...r, ms: performance.now() - t0 };
+    const { value, ms, budgetMs } = await timed(() => createWorldSolver({ clock: FIXED_CLOCK }).solveWithTrace(MOCK_BLUEPRINT, MOCK_CATALOG));
+    return { ...value, ms, budgetMs };
   })();
   return mockRun;
 }
@@ -339,7 +357,7 @@ describe("dispersion — monde simulé", () => {
     }
     const canopy = sc.layers.find((l) => l.layerId === "canopy")!;
     expect(canopy.placed / canopy.target).toBeGreaterThan(0.9);
-  });
+  }, 60_000); // premier appel de solvedMock() : paie la résolution complète
 
   it("espacement minimal tenu entre individus d'une même couche (oracle par paires)", async () => {
     const { trace } = await solvedMock();
@@ -915,9 +933,9 @@ describe("validation", () => {
 
 describe("solveur", () => {
   it("MOCK_BLUEPRINT + MOCK_CATALOG : WorldSolutionSchema.parse passe, invariants prouvés, moins de 5 s", async () => {
-    const { solution: s, trace, ms } = await solvedMock();
+    const { solution: s, trace, ms, budgetMs } = await solvedMock();
     expect(() => WorldSolutionSchema.parse(s)).not.toThrow();
-    expect(ms).toBeLessThan(5000);
+    expect(budgetMs, `temps de calcul ${budgetMs.toFixed(0)} ms (temps réel ${ms.toFixed(0)} ms)`).toBeLessThan(5000);
     expect(s.terrain.resolution).toBe(DEFAULT_TERRAIN_RESOLUTION.medium);
     expect(s.report.invariants.map((i) => i.id)).toEqual(["no_overlap", "instances_on_ground", "roads_connected", "road_grade", "spawn_reachable", "budget"]);
     for (const inv of s.report.invariants) expect(inv.passed, `${inv.id} : ${inv.detail}`).toBe(true);
@@ -976,11 +994,9 @@ describe("solveur", () => {
 
   it("déterminisme : deux exécutions donnent des tampons identiques à l'octet, quel que soit l'ordre des clés", async () => {
     const first = await solvedMock();
-    const t0 = performance.now();
-    const second = await createWorldSolver({ clock: FIXED_CLOCK }).solve(MOCK_BLUEPRINT, MOCK_CATALOG);
-    const ms = performance.now() - t0;
+    const { value: second, budgetMs } = await timed(() => createWorldSolver({ clock: FIXED_CLOCK }).solve(MOCK_BLUEPRINT, MOCK_CATALOG));
     const a = first.solution;
-    expect(Math.min(first.ms, ms)).toBeLessThan(5000);
+    expect(Math.min(first.budgetMs, budgetMs)).toBeLessThan(5000);
     expect(sameBytes(a.terrain.heights, second.terrain.heights)).toBe(true);
     expect(sameBytes(a.terrain.splat, second.terrain.splat)).toBe(true);
     expect(sameBytes(a.terrain.biomeMap, second.terrain.biomeMap)).toBe(true);

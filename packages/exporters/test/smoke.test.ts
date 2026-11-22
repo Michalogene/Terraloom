@@ -5,6 +5,6 @@ import { EXPORTERS_VERSION } from "../src/index";
 describe("exporters (squelette)", () => {
   it("connaît le format de paquet", () => {
     expect(WORLD_PACKAGE_FORMAT).toBe("terraloom.world");
-    expect(EXPORTERS_VERSION).toBe("0.0.0");
+    expect(EXPORTERS_VERSION).toBe("0.1.0");
   });
 });
