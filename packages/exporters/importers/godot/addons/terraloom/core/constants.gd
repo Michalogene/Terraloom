@@ -1,0 +1,37 @@
+@tool
+extends RefCounted
+## Constantes du format World Package (miroir de packages/contracts/src/package.ts et world.ts).
+## Vérifiées contre les contrats par packages/exporters/test/godot.test.ts.
+
+const IMPORTER_NAME := "terraloom-godot-importer"
+const IMPORTER_VERSION := "0.1.0"
+
+const FORMAT := "terraloom.world"
+const FORMAT_VERSION := "1.0"
+const MANIFEST_NAME := "world.json"
+## Version majeure des contrats acceptée (CONTRACTS_VERSION "1.x.y").
+const CONTRACTS_MAJOR := 1
+
+const INSTANCE_LAYOUT := "TRS_F32_10"
+## Flottants par instance : position(3) + quaternion xyzw(4) + échelle(3).
+const INSTANCE_STRIDE := 10
+const INSTANCE_LAYERS: Array[String] = ["building", "vegetation", "rock", "prop", "infrastructure"]
+const COLLISION_TYPES: Array[String] = ["none", "box", "capsule", "convex", "trimesh"]
+const HEIGHTMAP_ENCODING := "r16-le"
+const R16_MAX := 65535
+const MAX_TERRAIN_LAYERS := 8
+const MATERIAL_MAPS: Array[String] = ["baseColor", "normal", "orm", "height", "emissive"]
+
+const SKY_MODELS: Array[String] = ["physical", "gradient"]
+const TONEMAPPERS: Array[String] = ["aces", "agx", "neutral"]
+const LOCAL_LIGHT_TYPES: Array[String] = ["point", "spot"]
+const ROAD_NODE_KINDS: Array[String] = ["junction", "settlement", "poi", "map_edge"]
+
+## SHA-256 du contenu vide (HashingContext refuse un tampon vide).
+const SHA256_EMPTY := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+## Groupes posés sur les nœuds de gameplay (persistants dans la scène).
+const GROUP_SPAWN := "terraloom_spawn_point"
+const GROUP_OBJECTIVE := "terraloom_objective"
+const GROUP_POI := "terraloom_poi"
+const GROUP_SETTLEMENT := "terraloom_settlement"

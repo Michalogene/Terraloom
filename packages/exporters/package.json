@@ -4,10 +4,15 @@
   "private": true,
   "type": "module",
   "description": "WorldSolution -> World Package, et importeurs légers Godot / Unity / Unreal.",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
     "@terraloom/contracts": "*",
     "@terraloom/world-solver": "*",
     "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "@terraloom/blender-sdk": "*"
   }
 }

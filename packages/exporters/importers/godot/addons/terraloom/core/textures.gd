@@ -1,0 +1,108 @@
+@tool
+extends RefCounted
+## Décodage des images du paquet et création des textures Godot.
+##
+## Les cartes de mélange (poids) et les ORM sont des DONNÉES : jamais de conversion sRGB, jamais
+## de compression avec perte pour les poids. Les couleurs de base et d'émission sont sRGB
+## (convention de MaterialDef) : Godot les linéarise à l'échantillonnage (`source_color`).
+## Les cartes normales suivent la convention OpenGL (+Y), celle de Godot.
+
+## Rôle d'une image : choisit la source de compression et interdit la compression des poids.
+enum Kind { COLOR, NORMAL, DATA, WEIGHTS }
+
+var ctx
+var compress := true
+var _warned_compress := false
+
+
+func _init(p_ctx) -> void:
+	ctx = p_ctx
+	compress = bool(ctx.opt("materiaux/compression_vram"))
+
+
+## Format reconnu par sa signature (pas par l'extension, qu'un CDN peut omettre).
+static func sniff(bytes: PackedByteArray) -> String:
+	if bytes.size() >= 8 and bytes[0] == 0x89 and bytes[1] == 0x50 and bytes[2] == 0x4E and bytes[3] == 0x47:
+		return "png"
+	if bytes.size() >= 3 and bytes[0] == 0xFF and bytes[1] == 0xD8 and bytes[2] == 0xFF:
+		return "jpg"
+	if bytes.size() >= 12 and bytes.slice(0, 4).get_string_from_ascii() == "RIFF" and bytes.slice(8, 12).get_string_from_ascii() == "WEBP":
+		return "webp"
+	if bytes.size() >= 12 and bytes[0] == 0xAB and bytes[1] == 0x4B and bytes[2] == 0x54 and bytes[3] == 0x58:
+		return "ktx"
+	if bytes.size() >= 4 and bytes.slice(0, 4).get_string_from_ascii() == "DDS ":
+		return "dds"
+	if bytes.size() >= 2 and bytes[0] == 0x42 and bytes[1] == 0x4D:
+		return "bmp"
+	return ""
+
+
+## Image décodée, ou null (raison dans l'avertissement renvoyé par `last_error`).
+var last_error := ""
+
+
+func decode(bytes: PackedByteArray, what: String) -> Image:
+	last_error = ""
+	var img := Image.new()
+	var err := ERR_FILE_UNRECOGNIZED
+	match sniff(bytes):
+		"png":
+			err = img.load_png_from_buffer(bytes)
+		"jpg":
+			err = img.load_jpg_from_buffer(bytes)
+		"webp":
+			err = img.load_webp_from_buffer(bytes)
+		"ktx":
+			err = img.load_ktx_from_buffer(bytes)
+		"dds":
+			err = img.load_dds_from_buffer(bytes)
+		"bmp":
+			err = img.load_bmp_from_buffer(bytes)
+	if err != OK or img.is_empty():
+		last_error = "%s : image illisible (%s)" % [what, error_string(err)]
+		return null
+	return img
+
+
+## Texture prête pour un matériau : mipmaps, puis compression VRAM si demandée (jamais pour
+## les poids). Une compression impossible (plateforme, format) laisse l'image non compressée.
+func make_texture(img: Image, kind: int) -> Texture2D:
+	var image := img.duplicate() as Image
+	if image.is_compressed():
+		image.decompress()
+	if kind == Kind.WEIGHTS:
+		if image.get_format() != Image.FORMAT_RGBA8:
+			image.convert(Image.FORMAT_RGBA8)
+		return ImageTexture.create_from_image(image)
+	if image.get_format() != Image.FORMAT_RGBA8 and image.get_format() != Image.FORMAT_RGB8:
+		image.convert(Image.FORMAT_RGBA8)
+	image.generate_mipmaps(kind == Kind.NORMAL)
+	if compress:
+		_compress(image, kind)
+	return ImageTexture.create_from_image(image)
+
+
+func _compress(image: Image, kind: int) -> void:
+	var mode: Image.CompressMode = Image.COMPRESS_S3TC
+	if bool(ProjectSettings.get_setting("rendering/textures/vram_compression/import_s3tc_bptc", true)):
+		mode = Image.COMPRESS_S3TC
+	elif bool(ProjectSettings.get_setting("rendering/textures/vram_compression/import_etc2_astc", false)):
+		mode = Image.COMPRESS_ETC2
+	else:
+		return
+	var source := Image.COMPRESS_SOURCE_GENERIC
+	if kind == Kind.COLOR:
+		source = Image.COMPRESS_SOURCE_SRGB
+	elif kind == Kind.NORMAL:
+		source = Image.COMPRESS_SOURCE_NORMAL
+	var err := image.compress(mode, source)
+	if err != OK and not _warned_compress:
+		_warned_compress = true
+		ctx.warn("texture.uncompressed", "compression VRAM impossible (%s) : textures gardées non compressées" % error_string(err))
+
+
+## Image unie (repli d'une couche de terrain sans carte), au format et à la taille donnés.
+static func solid(size: int, color: Color) -> Image:
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(color)
+	return img
