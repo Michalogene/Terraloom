@@ -2,7 +2,8 @@
 
 La recette ne choisit un générateur que par la clé (``generatorId``, ``generatorVersion``)
 de cette table : aucun import dynamique, aucun nom de module tiré de la recette. Ajouter un
-générateur (C10 : ``veg.tree_broadleaf``, ``rock``…) = ajouter une entrée ci-dessous.
+générateur = ajouter une entrée ci-dessous. Générateurs fondateurs (C10) : ``veg.tree_broadleaf``
+(arbre feuillu) et ``geo.rock`` (rocher), de niveau A (paramètres seuls, Python pur).
 
 Le module fournit aussi un validateur JSON Schema minimal (sous-ensemble portable, celui
 qu'utilisent les ``paramsSchema`` du catalogue) : les générateurs simples s'en servent
@@ -19,13 +20,14 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from ..ops.core import LIMITS, Issue
 from ..validate import STANDARD
 from ..ops.schema import SLUG_RE, did_you_mean, is_number, show
-from . import shape_program
+from . import rock, shape_program, tree_broadleaf
 
 #: Version de Blender épinglée (``ASSET_STANDARD.blenderVersion`` = « 4.5 LTS » ; test croisé TS).
 PINNED_BLENDER = "4.5"
 #: Version de ce runtime Python (``AssetValidationReport.sdkVersion``). 0.2.0 : pipeline de
-#: normalisation, porte G1, LOD, vignettes et export (C9).
-SDK_VERSION = "0.2.0"
+#: normalisation, porte G1, LOD, vignettes et export (C9). 0.3.0 : générateurs fondateurs
+#: ``veg.tree_broadleaf`` et ``geo.rock`` (C10) ; même valeur que ``BLENDER_SDK_VERSION`` du pont TS.
+SDK_VERSION = "0.3.0"
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,32 @@ REGISTRY: Tuple[Generator, ...] = (
         validate=shape_program.validate,
         build=shape_program.build,
         reference=shape_program.reference_text,
+    ),
+    Generator(
+        id=tree_broadleaf.GENERATOR_ID,
+        version=tree_broadleaf.GENERATOR_VERSION,
+        title=tree_broadleaf.TITLE,
+        description=tree_broadleaf.DESCRIPTION,
+        category=tree_broadleaf.CATEGORY,
+        entrypoint="generators.tree_broadleaf",
+        determinism="metric",
+        params_schema=tree_broadleaf.params_schema,
+        validate=tree_broadleaf.validate,
+        build=tree_broadleaf.build,
+        reference=tree_broadleaf.reference_text,
+    ),
+    Generator(
+        id=rock.GENERATOR_ID,
+        version=rock.GENERATOR_VERSION,
+        title=rock.TITLE,
+        description=rock.DESCRIPTION,
+        category=rock.CATEGORY,
+        entrypoint="generators.rock",
+        determinism="metric",
+        params_schema=rock.params_schema,
+        validate=rock.validate,
+        build=rock.build,
+        reference=rock.reference_text,
     ),
 )
 

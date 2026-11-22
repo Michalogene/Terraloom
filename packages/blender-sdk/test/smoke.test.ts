@@ -5,6 +5,6 @@ import { BLENDER_SDK_VERSION } from "../src/index";
 describe("blender-sdk (squelette)", () => {
   it("connaît le standard d'asset", () => {
     expect(ASSET_STANDARD.unitMeters).toBe(1);
-    expect(BLENDER_SDK_VERSION).toBe("0.0.0");
+    expect(BLENDER_SDK_VERSION).toBe("0.3.0");
   });
 });
