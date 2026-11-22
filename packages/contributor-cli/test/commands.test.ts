@@ -151,7 +151,7 @@ describe("ligne de commande", () => {
     const h = harness();
     expect(await h.cli("--version")).toBe(EXIT.ok);
     expect(h.out).toContain(CLI_VERSION);
-    expect(CLI_VERSION).toBe("0.1.0");
+    expect(CLI_VERSION).toBe("0.2.0");
     expect(await h.cli("--help")).toBe(EXIT.ok);
     expect(h.printed()).toMatch(/login[\s\S]*logout[\s\S]*status[\s\S]*doctor[\s\S]*run/);
     expect(await h.cli("inventer")).toBe(EXIT.usage);

@@ -1,14 +1,17 @@
 {
   "name": "@terraloom/contributor-cli",
-  "version": "0.0.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Outil local du contributeur : réclame des micro-tâches, appelle SON IA avec SA clé, lance Blender, soumet.",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
-    "@terraloom/contracts": "*",
+    "@anthropic-ai/sdk": "^1.12.0",
     "@supabase/supabase-js": "^2.119.0",
     "@terraloom/blender-sdk": "*",
+    "@terraloom/contracts": "*",
     "ajv": "^8.20.0",
     "commander": "^15.1.0"
   }

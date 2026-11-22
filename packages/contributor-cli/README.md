@@ -5,9 +5,10 @@ sur **votre** machine avec **votre** IA (votre clé, dans votre environnement) e
 puis soumet le résultat à la revue des pairs. Aucun serveur de calcul, aucune clé d'IA transmise
 à Terraloom.
 
-> État (jalon C15) : connexion, configuration, diagnostic et boucle de tâches complète
-> (réclamation, battements de cœur, soumission, relâche). Les fournisseurs d'IA arrivent au
-> jalon C16 et les exécuteurs par type de tâche au jalon C17 : d'ici là, `run` ne réclame rien.
+> État (jalon C16) : connexion, configuration, diagnostic, boucle de tâches complète
+> (réclamation, battements de cœur, soumission, relâche) et fournisseurs d'IA (Anthropic,
+> OpenAI, Google Gemini, Ollama) avec plafond de dépense par session. Les exécuteurs par type de
+> tâche arrivent au jalon C17 : d'ici là, `run` ne réclame rien.
 
 ## Lancer le CLI
 
@@ -80,6 +81,54 @@ terraloom run --types material.define,logic.review -n 5  # types précis, 5 tâc
 | 5 | aucun exécuteur disponible pour les types demandés |
 | 130 | arrêt par Ctrl+C |
 
+## Votre IA
+
+Le CLI appelle **votre** fournisseur avec **votre** clé, lue dans l'environnement de votre
+session (jamais dans un fichier, jamais envoyée ailleurs que chez le fournisseur).
+
+| Fournisseur | Clé | Modèle par défaut | Adresse appelée |
+|---|---|---|---|
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` | `https://api.anthropic.com` (SDK officiel) |
+| `openai` | `OPENAI_API_KEY` | `gpt-6.2-sol` | `https://api.openai.com/v1/responses` (`store: false`) |
+| `google` | `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`) | `gemini-3.8-flash` | `https://generativelanguage.googleapis.com` (clé en en-tête, jamais dans l'adresse) |
+| `ollama` | aucune | à préciser (`ollama list`) | `OLLAMA_HOST`, par défaut `127.0.0.1:11434` |
+
+Sans `TERRALOOM_AI_PROVIDER`, le fournisseur est celui dont la clé est présente (Anthropic,
+puis OpenAI, puis Gemini), ou Ollama si `TERRALOOM_AI_MODEL` ou `OLLAMA_HOST` est défini.
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `TERRALOOM_AI_PROVIDER` | `anthropic`, `openai`, `google` ou `ollama` | d'après la clé présente |
+| `TERRALOOM_AI_MODEL` | modèle | voir ci-dessus |
+| `TERRALOOM_AI_MAX_USD` | **plafond de dépense de la session**, en dollars | `1` |
+| `TERRALOOM_AI_MAX_TOKENS` | plafond de jetons (entrée + sortie) de la session | aucun |
+| `TERRALOOM_AI_MAX_OUTPUT_TOKENS` | jetons de sortie par appel | `16000` (Anthropic : 21 000 au plus) |
+| `TERRALOOM_AI_TIMEOUT_S` | délai d'un appel, en secondes | `600` |
+| `TERRALOOM_AI_EFFORT` | `low`, `medium`, `high`, `xhigh`, `max` | celui du modèle |
+| `TERRALOOM_AI_VISION` | `1` / `0` : impose ou retire la lecture d'images | d'après le modèle |
+| `TERRALOOM_AI_PRICE_PER_MTOK` | tarif `entrée,sortie` en $ par million de jetons, pour un modèle hors table | table du CLI |
+
+**Plafond de dépense.** Avant chaque appel, le CLI réserve son coût **au pire** (jetons
+d'entrée estimés par excès, sortie maximale) et refuse l'appel si ce pire cas dépasse ce qui reste
+du plafond : le plafond n'est donc pas dépassé, aux écarts près entre les estimations du CLI
+(table de tarifs, 2 000 jetons comptés par image) et la facturation réelle. Le coût réel, calculé d'après l'usage renvoyé par le fournisseur,
+remplace ensuite la réservation. Une erreur HTTP n'est pas comptée ; un appel à l'issue inconnue
+(coupure réseau, délai dépassé, interruption) est compté au pire, par prudence. Les tarifs ont
+été relevés le 2026-11-22 ; quand une hausse est déjà annoncée, le tarif le plus élevé est
+retenu, et un modèle inconnu est compté au tarif le plus élevé de son fournisseur. Ollama est
+gratuit : seul le plafond de jetons s'applique.
+
+**Sortie JSON.** Quand le schéma de la réponse s'y prête, il est imposé au décodage par le
+fournisseur (`output_config.format` chez Anthropic, `json_schema` strict chez OpenAI,
+`responseJsonSchema` chez Gemini) ; sinon (dictionnaires à clés libres, valeurs quelconques), il
+figure dans les consignes. Dans tous les cas la réponse est revalidée par les schémas des
+contrats avant tout envoi.
+
+**Refus.** Chez Anthropic, pour Claude Fable 5.2 / 5.1, Opus 5.5 / 5 et Sonnet 5.5, le repli
+côté serveur (`fallbacks: "default"`) est activé : si le modèle refuse, l'API relance la même
+requête sur un modèle de repli, et le coût suit le modèle qui a réellement répondu. Un refus
+définitif est signalé comme tel.
+
 ## Ce qui est stocké, et où
 
 Dans le dossier de configuration de l'utilisateur (`%APPDATA%\Terraloom` sous Windows,
@@ -99,6 +148,9 @@ sous Windows, les droits du profil utilisateur s'appliquent).
 - **Votre clé d'IA ne quitte jamais votre machine, sauf vers votre fournisseur.** Le CLI la lit
   dans l'environnement (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`…), ne l'écrit
   nulle part et ne l'affiche jamais (`doctor` ne montre que le nom des variables présentes).
+  Elle n'est transmise qu'à l'adresse officielle de son fournisseur, en en-tête ; les variables
+  qui redirigeraient le SDK Anthropic (`ANTHROPIC_BASE_URL`) sont ignorées. Une réponse du modèle
+  qui recopierait un secret est jetée.
 - Avant chaque envoi à Supabase, le résultat est contrôlé : s'il contient la valeur d'une
   variable secrète de l'environnement, ou une chaîne en forme de clé d'API connue, l'envoi est
   **bloqué** et la tâche rendue. Les messages affichés sont masqués de la même façon.
@@ -116,3 +168,5 @@ sous Windows, les droits du profil utilisateur s'appliquent).
   niveau de confiance 0 (un seul bail), il ne peut pas passer outre et attend qu'un autre
   contributeur la prenne.
 - La connexion (code e-mail, GitHub) n'a pas encore été essayée contre un vrai projet Supabase.
+- Les fournisseurs d'IA sont éprouvés contre des réponses simulées, aux formes relevées dans la
+  documentation officielle de chaque API le 2026-11-22 ; aucun appel réel n'a encore été fait.

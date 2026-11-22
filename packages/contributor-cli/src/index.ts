@@ -4,9 +4,10 @@
  * Outil local du contributeur : `login`, `logout`, `status`, `doctor`, `run`.
  * Boucle : claim_task -> exécuteur (SON IA avec SA clé, SON Blender, en local) -> submit_task,
  * avec heartbeat_task pendant l'exécution et release_task sur échec ou Ctrl+C (C15).
- * Fournisseurs d'IA : jalon C16. Exécuteurs par type de tâche : jalon C17. Publisher : C18.
+ * Fournisseurs d'IA (C16) : Anthropic, OpenAI, Google Gemini, Ollama, avec plafond de dépense par session.
+ * Exécuteurs par type de tâche : jalon C17. Publisher : C18.
  */
-export const CLI_VERSION = "0.1.0";
+export const CLI_VERSION = "0.2.0";
 
 export * from "./config";
 export * from "./secrets";
@@ -14,3 +15,4 @@ export * from "./supabase";
 export * from "./login";
 export * from "./loop";
 export * from "./commands";
+export * from "./providers";
