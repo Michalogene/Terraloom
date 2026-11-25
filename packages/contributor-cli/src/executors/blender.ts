@@ -20,15 +20,18 @@ export interface BlenderToolkitOptions {
   /** Racine des dossiers temporaires. */
   tempRoot?: string;
   timeoutMs?: number;
+  /** Environnement du processus Blender (défaut : celui du CLI) ; le Publisher n'y laisse aucun secret. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export function createBlenderToolkit(options: BlenderToolkitOptions): BlenderToolkit {
   let description: Promise<RuntimeDescription> | null = null;
   const timeout = options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs };
+  const environment = options.env === undefined ? {} : { env: options.env };
   return {
     describe(signal) {
       if (!description) {
-        const pending = describeRuntime({ engine: options.engine, signal });
+        const pending = describeRuntime({ engine: options.engine, signal, ...environment });
         pending.catch(() => {
           if (description === pending) description = null;
         });
@@ -52,6 +55,7 @@ export function createBlenderToolkit(options: BlenderToolkitOptions): BlenderToo
           thumbnails,
           signal,
           ...timeout,
+          ...environment,
           ...(descriptor ? { descriptor } : {}),
         });
         const known = new Map(run.files.map((f) => [f.name, f.path]));

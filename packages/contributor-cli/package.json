@@ -1,6 +1,6 @@
 {
   "name": "@terraloom/contributor-cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Outil local du contributeur : réclame des micro-tâches, appelle SON IA avec SA clé, lance Blender, soumet.",
@@ -14,5 +14,9 @@
     "@terraloom/contracts": "*",
     "ajv": "^8.20.0",
     "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.16",
+    "yaml": "^2.9.1"
   }
 }

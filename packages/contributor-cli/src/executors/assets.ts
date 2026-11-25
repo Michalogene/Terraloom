@@ -313,7 +313,7 @@ export function assetCreateExecutor(services: ExecutorServices): TaskExecutor {
 export const NO_METRICS_HASH = "0".repeat(64);
 
 /** Codes du runtime qui disent « ce SDK ne connaît pas ce générateur » : impossible de juger. */
-const UNKNOWN_GENERATOR = new Set(["recipe.generator_unknown", "recipe.generator_version"]);
+export const UNKNOWN_GENERATOR: ReadonlySet<string> = new Set(["recipe.generator_unknown", "recipe.generator_version"]);
 
 export function replayExecutor(services: ExecutorServices): TaskExecutor {
   return defineExecutor("asset.verify.replay", services, async ({ payload, signal, log }) => {

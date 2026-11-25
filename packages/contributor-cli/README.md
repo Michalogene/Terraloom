@@ -5,10 +5,10 @@ sur **votre** machine avec **votre** IA (votre clé, dans votre environnement) e
 puis soumet le résultat à la revue des pairs. Aucun serveur de calcul, aucune clé d'IA transmise
 à Terraloom.
 
-> État (jalon C17) : connexion, configuration, diagnostic, boucle de tâches complète
+> État (jalon C18) : connexion, configuration, diagnostic, boucle de tâches complète
 > (réclamation, battements de cœur, soumission, relâche), fournisseurs d'IA (Anthropic, OpenAI,
-> Google Gemini, Ollama) avec plafond de dépense par session, et un exécuteur pour chacun des onze
-> types de tâche. Reste le Publisher (jalon C18).
+> Google Gemini, Ollama) avec plafond de dépense par session, un exécuteur pour chacun des onze
+> types de tâche, et le Publisher (réservé aux mainteneurs, voir plus bas).
 
 ## Lancer le CLI
 
@@ -192,6 +192,112 @@ sous Windows, les droits du profil utilisateur s'appliquent).
   par exemple) rend le fichier invalide au lieu d'être conservé.
 - Le CLI n'écrit dans aucune table : tout passe par les quatre fonctions du protocole
   (`claim_task`, `heartbeat_task`, `release_task`, `submit_task`), contrôlées côté serveur.
+
+## Publisher (mainteneurs)
+
+Le Publisher (`src/publisher`, workflow `.github/workflows/publish.yml`) tourne dans GitHub Actions
+toutes les six heures. Il ne fait pas partie de l'outil du contributeur : lui seul détient la clé
+**secrète** du projet Supabase. Il n'utilise aucune IA et n'exécute aucun code de la communauté.
+
+### Ce que fait un passage
+
+| Étape | Rôle |
+|---|---|
+| `heartbeat` | une requête légère : le projet Supabase gratuit ne se met pas en pause |
+| `load` | état du Publisher, instantané précédent, index du catalogue |
+| `build` | **porte G4** : la recette relue par les pairs est reconstruite par Blender (version épinglée, sans aucun secret dans son environnement) ; GLB, LOD, collision et vignettes publiés viennent de là, jamais des fichiers déposés |
+| `textures` | les cartes PBR (Poly Haven) sont recopiées sur le CDN |
+| `snapshot` | `CatalogSnapshot` assemblé et publié s'il a changé |
+| `sync` | la base suit : manifestes reconstruits, entrées candidates passées à « publiées » |
+| `purge` | bucket `staging` : soumissions décidées depuis plus de 24 h, restes de plus de 48 h |
+| `archive` | tâches terminées depuis 45 jours et événements de plus de 180 jours, vers des fichiers statiques |
+
+Chaque étape est isolée ; rien n'est effacé (ni fichier, ni ligne) si le catalogue n'a pas pu être
+publié. Un passage interrompu se reprend de lui-même.
+
+**Sort d'un asset accepté**
+
+- *publié* : même empreinte que celle vérifiée par les pairs, porte G1 passée ; ou géométrie
+  équivalente (bornes à 1 % près, triangles à 5 % près, mêmes sockets et classes PBR) si le SDK ou le
+  correctif de Blender a changé depuis — l'écart est noté dans `publication.json` ;
+- *rejeté* (entrée passée à « dépréciée ») : falsification ou recette inconstructible **prouvée**, à
+  SDK et Blender identiques et confirmée par une seconde reconstruction ;
+- *en attente* : rien de prouvé ; nouvel essai après 6 h, 12 h… jusqu'à une semaine.
+
+**Garde-fous** : plus de trois rejets et plus d'un quart des assets examinés = panne probable, aucun
+n'est appliqué ; un instantané qui perdrait plus de la moitié d'une collection n'est pas publié ; un
+instantané ou un index d'archives illisible n'est jamais remplacé ; un fichier versionné n'est jamais
+réécrit ; une archive est relue avant d'effacer la moindre ligne.
+
+### Fichiers publiés
+
+```
+catalog/latest.json                     CatalogSnapshot courant (toujours revalidé)
+catalog/<version>.json                  chaque instantané, immuable : une map rejoue avec le sien
+assets/<id>/v<n>/lod<k>.glb             LOD, collision.glb, thumb_*.png
+assets/<id>/v<n>/publication.json       preuve de reconstruction (empreintes, rapport G1, recette)
+materials/<id>/v<n>/<carte>.<sha>.<ext> textures
+archive/index.json, archive/tasks|events/<AAAA-MM>/<sha>.jsonl.gz
+publisher/state.json.gz                 cache et carnet d'essais (reconstituable)
+```
+
+`version` est l'empreinte du contenu : un catalogue inchangé garde sa version.
+
+### Mise en service (une fois)
+
+1. **Privilèges de la base.** La clé secrète contourne la RLS, mais pas l'absence de privilèges SQL.
+   Si le rôle `service_role` ne les a pas (cela dépend de la configuration du projet), exécuter :
+
+   ```sql
+   grant usage on schema public to service_role;
+   grant select on all tables in schema public to service_role;
+   grant update (status, published_at, data, content_hash) on public.catalog_items to service_role;
+   grant delete on public.tasks, public.contribution_events to service_role;
+   ```
+
+2. **Dépôt public**, au choix :
+   - *Cloudflare R2* : un bucket avec domaine public, une règle CORS autorisant `GET` et `HEAD` depuis
+     le site, un jeton d'API limité à ce bucket (lecture et écriture d'objets) ;
+   - *Hugging Face* : un jeu de données public et un jeton limité à ce dépôt (écriture).
+3. **GitHub** : *Settings > Environments*, créer `publisher` (branche `main` seulement), puis y mettre
+   les **secrets** ; mettre les **variables** au niveau du *dépôt* (la condition du workflow les lit).
+
+| Nom | Nature | Valeur |
+|---|---|---|
+| `TERRALOOM_SUPABASE_URL` | variable | `https://<projet>.supabase.co` |
+| `TERRALOOM_SUPABASE_SERVICE_KEY` | **secret** | clé secrète du projet (`sb_secret_…` ou `service_role`) |
+| `TERRALOOM_STORE` | variable | `r2` ou `huggingface` |
+| `TERRALOOM_CDN_BASE_URL` | variable | adresse publique des fichiers (obligatoire avec R2) |
+| `TERRALOOM_R2_ENDPOINT`, `TERRALOOM_R2_BUCKET` | variables | `https://<compte>.r2.cloudflarestorage.com`, nom du bucket |
+| `TERRALOOM_R2_ACCESS_KEY_ID`, `TERRALOOM_R2_SECRET_ACCESS_KEY` | **secrets** | jeton R2 |
+| `TERRALOOM_HF_REPO`, `TERRALOOM_HF_REVISION` | variables | `organisation/jeu-de-donnees`, branche (`main`) |
+| `TERRALOOM_HF_TOKEN` | **secret** | jeton Hugging Face |
+
+Sans ces variables, le workflow ne fait rien. Premier essai conseillé : *Actions > publish > Run
+workflow* avec « Répétition » cochée.
+
+### En local
+
+```sh
+npm --prefix packages run publisher -- --help
+npm --prefix packages run publisher -- --dry-run          # tout exécuter sans rien écrire
+```
+
+`TERRALOOM_STORE=local` et `TERRALOOM_PUBLISH_DIR=<dossier>` publient dans un dossier.
+Codes de sortie : 0 réussi, 1 une étape a échoué, 2 réglages invalides, 130 interrompu.
+
+### Limites du Publisher
+
+- Jamais exécuté contre un vrai projet Supabase, un vrai bucket R2, un vrai jeu de données Hugging
+  Face ni dans GitHub Actions : éprouvé sur le vrai `schema.sql` (PGlite) par le vrai `supabase-js`,
+  et contre des dépôts simulés (signature S3 vérifiée sur les exemples officiels d'AWS).
+- La réactivation de la planification (GitHub suspend celle d'un dépôt public sans activité depuis
+  60 jours) n'a pas pu être éprouvée.
+- Les cartes d'ambientCG (archives ZIP) ne sont pas recopiées : ces matériaux gardent leur rendu de
+  secours.
+- Un générateur accepté n'est publié qu'une fois inscrit au registre du blender-sdk par un mainteneur.
+- Les archives contiennent les identifiants (UUID) des contributeurs, déjà publics en base ; un
+  effacement de compte demandé après archivage est à reporter à la main dans ces fichiers.
 
 ## Limites connues
 

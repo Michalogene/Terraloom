@@ -8,7 +8,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "cli": "tsx contributor-cli/src/main.ts"
+    "cli": "tsx contributor-cli/src/main.ts",
+    "publisher": "tsx contributor-cli/src/publisher/main.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

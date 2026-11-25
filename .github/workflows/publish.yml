@@ -1,0 +1,135 @@
+# Publisher (jalon C18) : reconstruction de confiance des assets acceptés, mise en ligne sur le CDN,
+# instantané statique du catalogue, purge du bucket de transit, archivage, battement de cœur.
+# Réglages à poser une fois : packages/contributor-cli/README.md, section « Publisher ».
+name: publish
+
+on:
+  schedule:
+    # Toutes les 6 heures, à une minute peu demandée. C'est aussi ce qui garde le projet Supabase actif.
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Répétition (rien n'est écrit)
+        type: boolean
+        default: false
+      allow_shrink:
+        description: Accepter un instantané qui perd plus de la moitié d'une collection
+        type: boolean
+        default: false
+      max_builds:
+        description: Reconstructions au plus
+        type: string
+        default: "200"
+
+# Jamais deux passages à la fois : le second attend la fin du premier.
+concurrency:
+  group: publisher
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish:
+    # Sans réglages (dépôt tout neuf, copie du dépôt), le workflow ne fait rien.
+    if: ${{ vars.TERRALOOM_SUPABASE_URL != '' && vars.TERRALOOM_STORE != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    environment: publisher
+    permissions:
+      contents: read
+    env:
+      # Correctif de la version épinglée par ASSET_STANDARD.blenderVersion (contrats), et empreinte
+      # publiée par blender.org (blender-4.5.17.sha256).
+      BLENDER_VERSION: 4.5.17
+      BLENDER_SHA256: b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d
+    steps:
+      - name: Sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Dépendances (sans script d'installation)
+        run: npm --prefix packages ci --ignore-scripts --no-audit --no-fund
+
+      - name: Contrats scellés
+        run: node scripts/contracts-lock.mjs check
+
+      # Avant tout ce qui peut échouer : le projet Supabase gratuit se met en pause sans activité.
+      - name: Battement de cœur
+        env:
+          TERRALOOM_SUPABASE_URL: ${{ vars.TERRALOOM_SUPABASE_URL }}
+          TERRALOOM_SUPABASE_SERVICE_KEY: ${{ secrets.TERRALOOM_SUPABASE_SERVICE_KEY }}
+          # Aucun dépôt public n'est contacté par cette étape.
+          TERRALOOM_STORE: local
+          TERRALOOM_PUBLISH_DIR: ${{ runner.temp }}/heartbeat
+        run: npm --prefix packages run --silent publisher -- --heartbeat-only
+
+      - name: Archive de Blender (cache)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/blender.tar.xz
+          key: blender-${{ env.BLENDER_VERSION }}-${{ env.BLENDER_SHA256 }}
+
+      - name: Blender
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/blender.tar.xz"
+          if [ ! -f "$archive" ]; then
+            curl --fail --silent --show-error --location --proto '=https' --retry 4 --retry-all-errors \
+              --output "$archive" \
+              "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          fi
+          # Contrôlée à CHAQUE passage, y compris quand elle vient du cache.
+          echo "${BLENDER_SHA256}  ${archive}" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/blender"
+          tar --extract --xz --file "$archive" --directory "$RUNNER_TEMP/blender" --strip-components=1
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libegl1 libgl1 libice6 libsm6 libx11-6 libxext6 libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1
+          "$RUNNER_TEMP/blender/blender" --background --factory-startup --version
+
+      - name: Publisher
+        env:
+          TERRALOOM_BLENDER: ${{ runner.temp }}/blender/blender
+          TERRALOOM_SUPABASE_URL: ${{ vars.TERRALOOM_SUPABASE_URL }}
+          TERRALOOM_SUPABASE_SERVICE_KEY: ${{ secrets.TERRALOOM_SUPABASE_SERVICE_KEY }}
+          TERRALOOM_STORE: ${{ vars.TERRALOOM_STORE }}
+          TERRALOOM_CDN_BASE_URL: ${{ vars.TERRALOOM_CDN_BASE_URL }}
+          TERRALOOM_R2_ENDPOINT: ${{ vars.TERRALOOM_R2_ENDPOINT }}
+          TERRALOOM_R2_BUCKET: ${{ vars.TERRALOOM_R2_BUCKET }}
+          TERRALOOM_R2_ACCESS_KEY_ID: ${{ secrets.TERRALOOM_R2_ACCESS_KEY_ID }}
+          TERRALOOM_R2_SECRET_ACCESS_KEY: ${{ secrets.TERRALOOM_R2_SECRET_ACCESS_KEY }}
+          TERRALOOM_HF_REPO: ${{ vars.TERRALOOM_HF_REPO }}
+          TERRALOOM_HF_REVISION: ${{ vars.TERRALOOM_HF_REVISION }}
+          TERRALOOM_HF_TOKEN: ${{ secrets.TERRALOOM_HF_TOKEN }}
+          # Les entrées passent par l'environnement : jamais d'interpolation dans le script.
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ALLOW_SHRINK: ${{ inputs.allow_shrink }}
+          INPUT_MAX_BUILDS: ${{ inputs.max_builds }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$INPUT_ALLOW_SHRINK" = "true" ]; then args+=(--allow-shrink); fi
+          if [ -n "$INPUT_MAX_BUILDS" ]; then args+=(--max-builds "$INPUT_MAX_BUILDS"); fi
+          npm --prefix packages run --silent publisher -- --build-minutes 90 "${args[@]}"
+
+  # GitHub désactive les planifications d'un dépôt public sans activité depuis 60 jours : chaque
+  # passage planifié réactive la sienne. Travail séparé : aucun secret, aucun code du dépôt.
+  keep-schedule:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Garder la planification active
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --silent --method PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/publish.yml/enable"
