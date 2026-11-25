@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button } from "@/components/ui";
-import { hasSupabaseEnv, resolveDataSourceKind } from "@/lib/data";
+import { hasSupabaseEnv, resolveDataSourceKind } from "@/lib/data/kind";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   resolveAuthenticatedSession,

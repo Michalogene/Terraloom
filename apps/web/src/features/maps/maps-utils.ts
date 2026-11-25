@@ -12,9 +12,7 @@ import {
 } from "@terraloom/contracts";
 import { startSolverWorkerJob, type RunningSolverJob, type SolverTransportFactory } from "@/features/studio/use-solver";
 import { loadCatalog } from "@/lib/catalog/loader";
-import { getDataSource, type DataSource } from "@/lib/data";
-import { getDemoBlueprint } from "@/lib/demo-blueprint";
-import { getEngine } from "@/lib/engine";
+import { SOLVER_INFO } from "@/lib/engine-client";
 
 export const ARCHETYPE_LABELS: Record<TerrainArchetype, string> = {
   plains: "Plaines",
@@ -127,7 +125,7 @@ export function computeMapReproducibilityKey(
   blueprint: MapBlueprint,
   seed = blueprint.seed,
   catalogVersion = "default",
-  solverVersion = getEngine().solver.version,
+  solverVersion: string = SOLVER_INFO.version,
 ): string {
   const normalizedSeed = seed >>> 0;
   const canonical = canonicalizeJson({
@@ -165,7 +163,7 @@ export function buildMapShareUrl(
 export function enrichMapRow(
   rawRow: MapRow,
   profilesById: ReadonlyMap<string, ProfileRow>,
-  solverVersion = getEngine().solver.version,
+  solverVersion: string = SOLVER_INFO.version,
 ): EnrichedMapEntry {
   const row = MapRowSchema.parse(rawRow);
   const parsedBlueprint = MapBlueprintSchema.parse(row.blueprint);
@@ -199,7 +197,7 @@ export function enrichMapRow(
 export function enrichMapRows(
   rows: MapRow[],
   profiles: ProfileRow[],
-  solverVersion = getEngine().solver.version,
+  solverVersion: string = SOLVER_INFO.version,
 ): EnrichedMapEntry[] {
   const profilesById = new Map<string, ProfileRow>(
     profiles.map((p) => [p.id, p]),
@@ -385,30 +383,5 @@ export async function reconstructWorldFromMap(
       world.solver.version,
     ),
     blueprintBytes: computeBlueprintByteSize(blueprint),
-  };
-}
-
-/** Charge l'ensemble des données nécessaires à la galerie de maps via `DataSource`. */
-export async function loadMapsWorkspaceData(ds: DataSource = getDataSource()) {
-  const [maps, profiles, snapshot] = await Promise.all([
-    ds.listMaps(),
-    ds.listProfiles(),
-    getEngine().loadCatalog(),
-  ]);
-  const catalog: MapsCatalogSummary = {
-    version: snapshot.version,
-    biomes: snapshot.biomes.map(({ id, title }) => ({ id, title })),
-  };
-
-  const entries = enrichMapRows(maps, profiles);
-  const facets = extractMapGalleryFacets(entries);
-
-  return {
-    maps,
-    profiles,
-    catalog,
-    demoBlueprint: getDemoBlueprint(),
-    entries,
-    facets,
   };
 }

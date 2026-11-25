@@ -398,8 +398,7 @@ export function TaskDetailPanel({
   const cliSpec = buildCliCommand({
     capabilities: task.required_capabilities,
     taskTypeId: task.type_id,
-    taskId: task.id,
-    once: true,
+    single: true,
   });
 
   return (
@@ -614,7 +613,9 @@ export function TaskDetailPanel({
           {/* Commande CLI rapide */}
           <div className="rounded-lg border border-[#223042] bg-[#070a0e] p-3">
             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-              <span>Commande CLI pour inspecter / exécuter cette tâche en local :</span>
+              <span>
+                Commande pour traiter une tâche de ce type (la file choisit laquelle, par priorité) :
+              </span>
               <span className="font-mono text-emerald-300">clés locales</span>
             </div>
             <code

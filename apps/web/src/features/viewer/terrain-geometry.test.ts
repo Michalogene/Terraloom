@@ -1,15 +1,22 @@
 import * as THREE from "three";
+import { splitSplat } from "@terraloom/exporters";
+import { loadCatalog } from "@/lib/catalog/loader";
+import { getDemoBlueprint } from "@/lib/demo-blueprint";
+import { getEngine } from "@/lib/engine";
 import { describe, expect, it } from "vitest";
 import { sampleTerrainHeight, type MaterialDef } from "@terraloom/contracts";
 import { createMockDataSource } from "@/lib/data";
 import {
-  buildSplatTextureBuffers,
+  buildSplatColorBuffer,
+  buildSplatWeightBuffers,
   createTerrainSplatMaterial,
   disposeTerrainSplatMaterial,
   evaluateSplatSample,
   MAX_SPLAT_LAYERS,
+  patchTerrainSplatShader,
   readNormalizedSplatWeights,
   resolveTerrainLayers,
+  type TerrainSplatMaterialUserData,
 } from "./splat-material";
 import {
   buildTerrainGeometry,
@@ -105,58 +112,79 @@ describe("viewer 3D — G3 Terrain (géométrie et matériau splat)", () => {
     geometry.dispose();
   });
 
-  it("mélange jusqu'à 4 couches par la carte splat avec les couleurs fallback des matériaux", async () => {
+  it("confie au GPU le mélange des couches, avec la couleur, la rugosité et le métal de chacune", async () => {
     const { world } = await createMockDataSource().getDemoWorld();
     const { terrain, palette } = world;
 
     const layers = resolveTerrainLayers(terrain, palette.materials);
     expect(layers).toHaveLength(4);
-    expect(layers.length).toBeLessThanOrEqual(MAX_SPLAT_LAYERS);
 
     const material = createTerrainSplatMaterial(terrain, palette.materials);
+    const data = material.userData as TerrainSplatMaterialUserData;
     expect(material).toBeInstanceOf(THREE.MeshStandardMaterial);
-    expect(material.map).toBeInstanceOf(THREE.DataTexture);
-    expect(material.map?.colorSpace).toBe(THREE.LinearSRGBColorSpace);
+    expect(material.map).toBeNull();
+    expect(data.colorTexture).toBeNull();
+    // 4 couches : la seconde texture existe toujours, vide.
+    expect(data.weightTextures).toHaveLength(2);
+    expect(data.weightTextures[0]!.colorSpace).toBe(THREE.NoColorSpace);
+    expect(data.weightTextures[1]!.image.width).toBe(1);
+    const uniforms = data.uniforms!;
+    expect(uniforms.terrainLayerCount.value).toBe(4);
+    layers.forEach((layer, k) => {
+      expect(uniforms.terrainLayerSurface.value[k]!.toArray()).toEqual([
+        ...layer.baseColor,
+        layer.roughness,
+      ]);
+      expect(uniforms.terrainLayerMetallic.value[k]).toBe(layer.metallic);
+    });
 
-    const buffers = buildSplatTextureBuffers(terrain, palette.materials);
-    expect(buffers.colorRgba.length).toBe(
-      terrain.splatResolution * terrain.splatResolution * 4,
-    );
-
-    // Vérifie la cohérence entre evaluateSplatSample et le tampon colorRgba en plusieurs points
-    const sampleCoords: Array<[number, number]> = [
-      [0, 0],
-      [64, 64],
-      [20, 95],
-      [127, 127],
-    ];
-    for (const [row, col] of sampleCoords) {
+    // Cohérence entre la référence CPU et le tampon de couleur des calques de diagnostic.
+    const colorRgba = buildSplatColorBuffer(terrain, palette.materials);
+    for (const [row, col] of [[0, 0], [64, 64], [20, 95], [127, 127]] as const) {
       const sample = evaluateSplatSample(terrain, palette.materials, row, col);
+      expect(sample.weights.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 5);
       const offset = (row * terrain.splatResolution + col) * 4;
-
-      const weightSum =
-        sample.weights[0] +
-        sample.weights[1] +
-        sample.weights[2] +
-        sample.weights[3];
-      expect(weightSum).toBeCloseTo(1, 5);
-
-      expect(buffers.colorRgba[offset]).toBe(
-        Math.round(sample.baseColor[0] * 255),
-      );
-      expect(buffers.colorRgba[offset + 1]).toBe(
-        Math.round(sample.baseColor[1] * 255),
-      );
-      expect(buffers.colorRgba[offset + 2]).toBe(
-        Math.round(sample.baseColor[2] * 255),
-      );
-      expect(buffers.colorRgba[offset + 3]).toBe(255);
+      expect([...colorRgba.subarray(offset, offset + 4)]).toEqual([
+        ...sample.baseColor.map((c) => Math.round(c * 255)),
+        255,
+      ]);
     }
 
     disposeTerrainSplatMaterial(material);
   });
 
-  it("borne le mélange à 4 couches et gère le repli sur la couche 0 lorsque les poids sont nuls", () => {
+  it("branche le shader de sol dans le shader standard de la version installée de Three.js", async () => {
+    const { world } = await createMockDataSource().getDemoWorld();
+    const material = createTerrainSplatMaterial(world.terrain, world.palette.materials);
+    const { uniforms } = material.userData as TerrainSplatMaterialUserData;
+    const standard = THREE.ShaderLib.standard;
+    const shader = {
+      uniforms: { ...standard.uniforms } as Record<string, THREE.IUniform>,
+      vertexShader: standard.vertexShader,
+      fragmentShader: standard.fragmentShader,
+    };
+    patchTerrainSplatShader(shader, uniforms!);
+
+    expect(shader.uniforms.terrainSplat1).toBe(uniforms!.terrainSplat1);
+    expect(shader.vertexShader).toContain("vTerrainUv = uv;");
+    expect(shader.fragmentShader).toContain(`uniform vec4 terrainLayerSurface[ ${MAX_SPLAT_LAYERS} ];`);
+    expect(shader.fragmentShader).toContain("float roughnessFactor = terrainSurface.a;");
+    expect(shader.fragmentShader).toContain("float metalnessFactor = terrainMetallic;");
+    // Le mélange est calculé avant d'être utilisé.
+    expect(shader.fragmentShader.indexOf("vec4 terrainSurface")).toBeLessThan(
+      shader.fragmentShader.indexOf("= terrainSurface.a"),
+    );
+    // Les calques de diagnostic gardent une simple texture de couleur.
+    const biomes = createTerrainSplatMaterial(world.terrain, world.palette.materials, { displayLayer: "biomes" });
+    expect(biomes.map).toBeInstanceOf(THREE.DataTexture);
+    expect(biomes.map!.colorSpace).toBe(THREE.LinearSRGBColorSpace);
+    expect(() => patchTerrainSplatShader({ ...shader, fragmentShader: "" }, uniforms!)).toThrow(/introuvable/);
+
+    disposeTerrainSplatMaterial(material);
+    disposeTerrainSplatMaterial(biomes);
+  });
+
+  it("affiche les 8 couches et replie un texel sans poids sur la couche 0", () => {
     const makeMat = (
       id: string,
       color: [number, number, number],
@@ -178,55 +206,68 @@ describe("viewer 3D — G3 Terrain (géométrie et matériau splat)", () => {
       source: { provider: "procedural", url: null, license: "CC0-1.0" },
     });
 
-    const materials: Record<string, MaterialDef> = {
-      "mat.red": makeMat("mat.red", [1, 0, 0], 0.8),
-      "mat.green": makeMat("mat.green", [0, 1, 0], 0.6),
-      "mat.blue": makeMat("mat.blue", [0, 0, 1], 0.4),
-      "mat.white": makeMat("mat.white", [1, 1, 1], 0.2),
-      "mat.ignored": makeMat("mat.ignored", [0.5, 0.5, 0.5], 1.0),
-    };
-
-    // 5 couches déclarées, splat 2x2 : seules les 4 premières couches doivent être prises en compte
-    const syntheticSplat = new Uint8Array([
-      // (0,0) : 50% rouge, 50% vert
-      100, 100, 0, 0, 255,
-      // (0,1) : 100% bleu
-      0, 0, 255, 0, 0,
-      // (1,0) : tous les 4 premiers poids à 0 -> repli sur la couche 0 (rouge)
-      0, 0, 0, 0, 200,
-      // (1,1) : 25% de chacune des 4 couches
-      64, 64, 64, 64, 0,
-    ]);
-
-    const syntheticTerrain = {
-      layers: [
-        { materialId: "mat.red", tilingM: 4 },
-        { materialId: "mat.green", tilingM: 4 },
-        { materialId: "mat.blue", tilingM: 4 },
-        { materialId: "mat.white", tilingM: 4 },
-        { materialId: "mat.ignored", tilingM: 4 },
-      ],
+    const colors: Array<[number, number, number]> = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+      [1, 1, 1],
+      [1, 1, 0],
+      [0, 1, 1],
+      [1, 0, 1],
+      [0.5, 0.5, 0.5],
+    ];
+    const materials = Object.fromEntries(
+      colors.map((c, k) => [`mat.l${k}`, makeMat(`mat.l${k}`, c, (k + 1) / 8)]),
+    );
+    const terrain = {
+      layers: colors.map((_, k) => ({ materialId: `mat.l${k}`, tilingM: 4 })),
       splatResolution: 2,
-      splat: syntheticSplat,
+      splat: new Uint8Array([
+        // (0,0) : couche 0 et couche 4 à parts égales
+        100, 0, 0, 0, 100, 0, 0, 0,
+        // (0,1) : couche 7 seule
+        0, 0, 0, 0, 0, 0, 0, 255,
+        // (1,0) : aucun poids -> couche 0
+        0, 0, 0, 0, 0, 0, 0, 0,
+        // (1,1) : couches 5 et 6
+        0, 0, 0, 0, 0, 51, 204, 0,
+      ]),
     };
 
-    const s00 = evaluateSplatSample(syntheticTerrain, materials, 0, 0);
-    expect(s00.baseColor[0]).toBeCloseTo(0.5, 5);
-    expect(s00.baseColor[1]).toBeCloseTo(0.5, 5);
-    expect(s00.baseColor[2]).toBeCloseTo(0, 5);
-    expect(s00.roughness).toBeCloseTo(0.7, 5);
+    expect(resolveTerrainLayers(terrain, materials)).toHaveLength(MAX_SPLAT_LAYERS);
+    expect(evaluateSplatSample(terrain, materials, 0, 0).baseColor).toEqual([1, 0.5, 0]);
+    expect(evaluateSplatSample(terrain, materials, 0, 0).roughness).toBeCloseTo(0.375, 5);
+    expect(evaluateSplatSample(terrain, materials, 0, 1).baseColor).toEqual([0.5, 0.5, 0.5]);
+    expect(readNormalizedSplatWeights(terrain, 1, 0)).toEqual([1, 0, 0, 0, 0, 0, 0, 0]);
+    expect(evaluateSplatSample(terrain, materials, 1, 1).baseColor[0]).toBeCloseTo(0.8, 5);
 
-    const s01 = evaluateSplatSample(syntheticTerrain, materials, 0, 1);
-    expect(s01.baseColor).toEqual([0, 0, 1]);
-
-    const weights10 = readNormalizedSplatWeights(syntheticTerrain, 1, 0);
-    expect(weights10).toEqual([1, 0, 0, 0]);
-    const s10 = evaluateSplatSample(syntheticTerrain, materials, 1, 0);
-    expect(s10.baseColor).toEqual([1, 0, 0]);
-
-    const s11 = evaluateSplatSample(syntheticTerrain, materials, 1, 1);
-    expect(s11.baseColor[0]).toBeCloseTo(0.5, 5);
-    expect(s11.baseColor[1]).toBeCloseTo(0.5, 5);
-    expect(s11.baseColor[2]).toBeCloseTo(0.5, 5);
+    const [first, second] = buildSplatWeightBuffers(terrain);
+    expect([...first!]).toEqual([100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect([...second!]).toEqual([100, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 51, 204, 0]);
   });
+
+  it("affiche exactement les couches produites par world-solver (mêmes octets que le World Package)", async () => {
+    const { solver } = getEngine();
+    const { catalog } = await loadCatalog({ env: {} });
+    const blueprint = getDemoBlueprint();
+    blueprint.climate.biomes = catalog.biomes
+      .slice(0, 6)
+      .map((b) => ({ biomeId: b.id, weight: 1, anchor: null }));
+    const { terrain, palette } = await solver.solve(blueprint, catalog, { terrainResolution: 129 });
+    // Le cas que l'ancien affichage tronquait.
+    expect(terrain.layers.length).toBeGreaterThan(4);
+    expect(terrain.layers.length).toBeLessThanOrEqual(MAX_SPLAT_LAYERS);
+
+    const groups = splitSplat(terrain.splat, terrain.splatResolution, terrain.layers.length);
+    const buffers = buildSplatWeightBuffers(terrain);
+    expect(buffers).toHaveLength(groups.length);
+    groups.forEach((group, i) => {
+      expect(Buffer.compare(Buffer.from(buffers[i]!), Buffer.from(group.rgba))).toBe(0);
+    });
+    expect(resolveTerrainLayers(terrain, palette.materials).map((l) => l.materialId)).toEqual(
+      terrain.layers.map((l) => l.materialId),
+    );
+    // Tout matériau de sol est dans la palette : aucune couleur de repli du viewer.
+    for (const layer of terrain.layers) expect(palette.materials[layer.materialId]).toBeDefined();
+  }, 60_000);
 });

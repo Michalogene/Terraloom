@@ -1,10 +1,8 @@
 import type {
-  ExportOptions,
   ExportTarget,
   ExportedFile,
   WorldSolution,
 } from "@terraloom/contracts";
-import { getEngine } from "@/lib/engine";
 
 const ZIP_LOCAL_FILE_HEADER_SIG = 0x04034b50;
 const ZIP_CENTRAL_DIR_HEADER_SIG = 0x02014b50;
@@ -243,9 +241,7 @@ export function triggerBrowserDownload(
     return false;
   }
 
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const blob = new Blob([copy.buffer], { type: mimeType });
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeType });
   const objectUrl = URL.createObjectURL(blob);
 
   try {
@@ -264,51 +260,8 @@ export function triggerBrowserDownload(
   }
 }
 
-export interface ExportWorldZipResult {
-  target: ExportTarget;
-  filename: string;
-  files: ExportedFile[];
-  zipBytes: Uint8Array;
-  totalUncompressedBytes: number;
-  downloaded: boolean;
-}
-
-/**
- * Exporte une `WorldSolution` via `getEngine().exporters[target]`, assemble l'archive
- * `.tlw` et déclenche son téléchargement dans le navigateur.
- */
-export async function exportWorldToZip(
-  solution: WorldSolution,
-  target: ExportTarget,
-  options: ExportOptions & { autoDownload?: boolean } = { embedAssets: false },
-): Promise<ExportWorldZipResult> {
-  const exporter = getEngine().exporters[target];
-  if (!exporter) {
-    throw new Error(`Exporteur introuvable pour la cible "${target}".`);
-  }
-
-  const files = await exporter.export(solution, {
-    embedAssets: options.embedAssets,
-    signal: options.signal,
-  });
-
-  const zipBytes = buildZipArchive(files);
-  const filename = formatExportZipFilename(solution, target);
-  const totalUncompressedBytes = files.reduce(
-    (sum, f) => sum + f.data.byteLength,
-    0,
-  );
-  const downloaded =
-    options.autoDownload === false
-      ? false
-      : triggerBrowserDownload(zipBytes, filename);
-
-  return {
-    target,
-    filename,
-    files,
-    zipBytes,
-    totalUncompressedBytes,
-    downloaded,
-  };
+/** Fichier d'un World Package, sans son contenu (déjà dans l'archive). */
+export interface PackagedFileInfo {
+  path: string;
+  byteLength: number;
 }

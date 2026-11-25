@@ -118,8 +118,8 @@ export function ExportPanel({ world: worldProp }: ExportPanelProps = {}) {
           Exporter vers Godot, Unity ou Unreal
         </CardTitle>
         <CardDescription>
-          Sérialise la `WorldSolution` via `getEngine().exporters[cible]` et
-          empaquette les tampons dans une archive ZIP prête à importer.
+          Écrit le World Package et son archive `.tlw` dans un Web Worker : la
+          page reste fluide pendant l&apos;export.
         </CardDescription>
       </CardHeader>
 
@@ -272,7 +272,7 @@ export function ExportPanel({ world: worldProp }: ExportPanelProps = {}) {
                 >
                   <span className="truncate text-slate-200">{file.path}</span>
                   <span className="text-slate-400">
-                    {file.data.byteLength} o
+                    {file.byteLength} o
                   </span>
                 </li>
               ))}

@@ -9,11 +9,17 @@ import type {
   WorldSolution,
 } from "@terraloom/contracts";
 import {
-  createSolverWorkerRuntime,
-  type SolverWorkerIncomingMessage,
-  type SolverWorkerOutgoingMessage,
-} from "./solver.worker";
+  createDefaultSolverTransport,
+  type SolverTransport,
+  type SolverTransportFactory,
+} from "./solver-transport";
 import { useStudioStore } from "./store";
+
+export {
+  createDefaultSolverTransport,
+  type SolverTransport,
+  type SolverTransportFactory,
+};
 
 /** Libellés lisibles des 9 étapes déterministes du `WorldSolver`. */
 export const SOLVER_STAGE_LABELS: Record<SolverStage, string> = {
@@ -26,76 +32,6 @@ export const SOLVER_STAGE_LABELS: Record<SolverStage, string> = {
   scatter: "7. Dispersion écologique",
   lighting: "8. Éclairage physique",
   validate: "9. Preuve des invariants",
-};
-
-export interface SolverTransport {
-  send: (message: SolverWorkerIncomingMessage) => void;
-  dispose: () => void;
-}
-
-export type SolverTransportFactory = (
-  onMessage: (message: SolverWorkerOutgoingMessage) => void,
-  onFatalError: (message: string) => void,
-) => SolverTransport;
-
-/**
- * Transport par défaut : instancie un vrai `Worker` Web dans le navigateur,
- * et bascule proprement sur le runtime du protocole Worker en mémoire lorsque
- * `Worker` n'est pas disponible (environnement de test Node/Vitest ou SSR).
- */
-export const createDefaultSolverTransport: SolverTransportFactory = (
-  onMessage,
-  onFatalError,
-) => {
-  if (typeof Worker !== "undefined") {
-    try {
-      const worker = new Worker(
-        new URL("./solver.worker.ts", import.meta.url),
-        { type: "module" },
-      );
-
-      const handleMessage = (
-        event: MessageEvent<SolverWorkerOutgoingMessage>,
-      ) => {
-        onMessage(event.data);
-      };
-
-      const handleError = (event: ErrorEvent) => {
-        onFatalError(
-          event.message || "Erreur d'exécution dans le Web Worker du solveur.",
-        );
-      };
-
-      worker.addEventListener("message", handleMessage);
-      worker.addEventListener("error", handleError);
-
-      return {
-        send: (msg) => {
-          worker.postMessage(msg);
-        },
-        dispose: () => {
-          worker.removeEventListener("message", handleMessage);
-          worker.removeEventListener("error", handleError);
-          worker.terminate();
-        },
-      };
-    } catch {
-      // Repli sur le runtime du protocole Worker si l'environnement refuse `new Worker`
-    }
-  }
-
-  const runtime = createSolverWorkerRuntime((outgoing) => {
-    onMessage(outgoing);
-  });
-
-  return {
-    send: (msg) => {
-      void runtime.handleMessage(msg);
-    },
-    dispose: () => {
-      runtime.dispose();
-    },
-  };
 };
 
 export interface RunSolverJobParams {

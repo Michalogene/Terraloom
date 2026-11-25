@@ -61,6 +61,7 @@ export function PromptPanel({
   const builtPrompt = useStudioStore((s) => s.builtPrompt);
   const rawResponseText = useStudioStore((s) => s.rawResponseText);
   const parseIssues = useStudioStore((s) => s.parseIssues);
+  const parseWarnings = useStudioStore((s) => s.parseWarnings);
   const blueprint = useStudioStore((s) => s.blueprint);
 
   const setPrompt = useStudioStore((s) => s.setPrompt);
@@ -511,9 +512,9 @@ export function PromptPanel({
             </div>
           ) : null}
 
-          {parseIssues.length > 0 ? (
+          {parseIssues.length > 0 || parseWarnings.length > 0 ? (
             <div data-testid="studio-parse-issues">
-              <IssueList issues={parseIssues} />
+              <IssueList issues={parseIssues} warnings={parseWarnings} />
             </div>
           ) : null}
 

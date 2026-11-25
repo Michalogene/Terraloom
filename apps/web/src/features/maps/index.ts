@@ -9,7 +9,6 @@ export {
   extractMapGalleryFacets,
   filterAndSortMaps,
   formatByteSize,
-  loadMapsWorkspaceData,
   reconstructWorldFromMap,
   type EnrichedMapEntry,
   type MapGalleryFacets,
@@ -17,6 +16,8 @@ export {
   type MapsCatalogSummary,
   type ReconstructedMapWorld,
 } from "./maps-utils";
+
+export { loadMapsWorkspaceData } from "./maps-data";
 
 export { SaveMapPanel, type SaveMapPanelProps } from "./SaveMapPanel";
 export { MapsGalleryView, type MapsGalleryViewProps } from "./MapsGalleryView";

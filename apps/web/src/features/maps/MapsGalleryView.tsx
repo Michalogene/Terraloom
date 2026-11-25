@@ -22,7 +22,8 @@ import {
   StatCard,
   buttonStyles,
 } from "@/components/ui";
-import { getDataSource, type DataSource } from "@/lib/data";
+import { loadDataSource } from "@/lib/data/browser";
+import type { DataSource } from "@/lib/data/types";
 import { SaveMapPanel } from "./SaveMapPanel";
 import {
   ARCHETYPE_LABELS,
@@ -95,7 +96,7 @@ export function MapsGalleryView({
     setLikingMapId(mapId);
     setLikeError(null);
     try {
-      const ds = dataSource ?? getDataSource();
+      const ds = dataSource ?? (await loadDataSource());
       const newLikes = await ds.toggleMapLike(mapId);
       setMaps((prev) =>
         prev.map((m) => (m.id === mapId ? { ...m, likes: newLikes } : m)),

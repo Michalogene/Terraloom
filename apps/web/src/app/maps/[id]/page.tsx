@@ -5,8 +5,11 @@ import {
   blueprintOfMap,
   computeBlueprintByteSize,
 } from "@/features/maps";
-import { getDataSource } from "@/lib/data";
+import { getRequestDataSource } from "@/lib/data/server";
 import { buildPageMetadata } from "@/lib/site-metadata";
+
+/** Données vivantes : rendue à chaque visite avec la session du visiteur, jamais figée (ni lue) à la compilation. */
+export const dynamic = "force-dynamic";
 
 export interface SharedMapPageParams {
   id: string;
@@ -28,7 +31,7 @@ export async function generateMetadata({
 }: SharedMapPageProps): Promise<Metadata> {
   const resolvedParams = await Promise.resolve(params);
   const id = decodeURIComponent(resolvedParams.id);
-  const mapRow = await getDataSource().getMapById(id);
+  const mapRow = await (await getRequestDataSource()).getMapById(id);
 
   if (!mapRow) {
     return {
@@ -45,7 +48,7 @@ export async function generateMetadata({
     path: `/maps/${encodeURIComponent(mapRow.id)}`,
     type: "article",
     imageAlt: `Map Terraloom « ${mapRow.title} », recalculée à l'identique depuis son blueprint`,
-    // Une map privée reste accessible par son lien mais n'est pas indexée.
+    // Une map privée n'est visible que de son auteur (RLS) et n'est jamais indexée.
     noIndex: !mapRow.is_public,
   });
 }
@@ -59,7 +62,8 @@ export default async function SharedMapPage({
     ? await Promise.resolve(searchParams)
     : {};
 
-  const ds = getDataSource();
+  // Avec la session du visiteur : l'auteur d'une map privée y accède, les autres voient une 404.
+  const ds = await getRequestDataSource();
   const id = decodeURIComponent(resolvedParams.id);
   const mapRow = await ds.getMapById(id);
 

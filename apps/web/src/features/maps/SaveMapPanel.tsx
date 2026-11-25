@@ -18,7 +18,8 @@ import {
   buttonStyles,
 } from "@/components/ui";
 import { useStudioStore } from "@/features/studio/store";
-import { getDataSource, type DataSource } from "@/lib/data";
+import { loadDataSource } from "@/lib/data/browser";
+import type { DataSource } from "@/lib/data/types";
 import {
   ARCHETYPE_LABELS,
   buildMapShareUrl,
@@ -121,7 +122,7 @@ export function SaveMapPanel({
 
     setSaving(true);
     try {
-      const ds = dataSource ?? getDataSource();
+      const ds = dataSource ?? (await loadDataSource());
       const row = await ds.saveMap({
         title: cleanTitle,
         description: description.trim(),

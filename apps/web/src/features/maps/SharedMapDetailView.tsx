@@ -26,8 +26,9 @@ import {
   type SolverTransportFactory,
 } from "@/features/studio/use-solver";
 import { WorldCanvas } from "@/features/viewer/WorldCanvas";
-import { getDataSource, type DataSource } from "@/lib/data";
-import { getEngine } from "@/lib/engine";
+import { loadDataSource } from "@/lib/data/browser";
+import type { DataSource } from "@/lib/data/types";
+import { SOLVER_INFO } from "@/lib/engine-client";
 import {
   ARCHETYPE_LABELS,
   buildMapShareUrl,
@@ -96,7 +97,6 @@ export function SharedMapDetailView({
     world?.catalogVersion ?? mapRow.catalog_version,
     world?.solver.version,
   );
-  const solver = getEngine().solver;
   const archetypeLabel =
     ARCHETYPE_LABELS[activeBlueprint.terrain.archetype] ??
     activeBlueprint.terrain.archetype;
@@ -105,7 +105,7 @@ export function SharedMapDetailView({
     setLiking(true);
     setStatusMessage(null);
     try {
-      const ds = dataSource ?? getDataSource();
+      const ds = dataSource ?? (await loadDataSource());
       const updatedLikes = await ds.toggleMapLike(mapRow.id);
       setLikes(updatedLikes);
       setIsLiked((prev) => !prev);
@@ -367,7 +367,7 @@ export function SharedMapDetailView({
                 Le quadruplet{" "}
                 <code className="font-mono text-xs text-emerald-300">
                   (blueprint, seed={activeSeed}, catalog={world?.catalogVersion ?? mapRow.catalog_version},
-                  solver={solver.name}@{world?.solver.version ?? solver.version})
+                  solver={SOLVER_INFO.name}@{world?.solver.version ?? SOLVER_INFO.version})
                 </code>{" "}
                 produit un monde identique à l&apos;octet sur n&apos;importe quel
                 navigateur.

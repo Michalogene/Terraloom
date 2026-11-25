@@ -5,7 +5,7 @@
   "description": "Terraloom (nom de code) — bibliothèque communautaire d'assets 3D modulaires + solveur de mondes pour Godot, Unity et Unreal.",
   "type": "module",
   "engines": {
-    "node": ">=20.11"
+    "node": ">=22.12"
   },
   "scripts": {
     "setup": "npm run setup:claude && npm run setup:gemini",

@@ -26,11 +26,10 @@ import {
   type TaskTypeId,
   type TaskTypeRow,
 } from "@terraloom/contracts";
-import { getEngine } from "@/lib/engine";
+import { loadCatalog } from "@/lib/catalog/loader";
 import { readPublicEnv } from "@/lib/public-env";
 import type { EnvRecord } from "@/lib/supabase/client";
 import { createSupabaseUniversalClient } from "@/lib/supabase/universal";
-import { createMockDataSource } from "./mock-source";
 import type {
   CatalogItemFilter,
   CreateMapInput,
@@ -348,7 +347,7 @@ export class SupabaseDataSource implements DataSource {
 
   /** Instantané statique (CDN + catalogue de départ) : aucune lecture de la base. */
   public async getCatalogSnapshot(): Promise<CatalogSnapshot> {
-    return getEngine().loadCatalog();
+    return (await loadCatalog()).catalog;
   }
 
   public async listCatalogItems(
@@ -474,7 +473,7 @@ export class SupabaseDataSource implements DataSource {
   public async saveMap(input: CreateMapInput): Promise<MapRow> {
     const validatedBlueprint = MapBlueprintSchema.parse(input.blueprint);
     const catalogVersion =
-      input.catalogVersion ?? (await getEngine().loadCatalog()).version;
+      input.catalogVersion ?? (await this.getCatalogSnapshot()).version;
 
     // Conformément à supabase/schema.sql (§9 : grant insert on public.maps),
     // seules ces 7 colonnes sont insérées ; owner_id vaut auth.uid() par défaut.
@@ -513,11 +512,11 @@ export class SupabaseDataSource implements DataSource {
  * Instancie une `SupabaseDataSource` à partir d'un client explicite ou des variables
  * d'environnement `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
  *
- * Retombe proprement sur `MockDataSource` si les variables d'environnement manquent.
+ * Renvoie `null` si les variables d'environnement manquent.
  */
-export function createSupabaseDataSource(
+export function createSupabaseSource(
   envOrClient?: EnvRecord | SupabaseClient,
-): DataSource {
+): SupabaseDataSource | null {
   if (
     envOrClient &&
     typeof envOrClient === "object" &&
@@ -529,8 +528,5 @@ export function createSupabaseDataSource(
 
   const env = (envOrClient as EnvRecord | undefined) ?? readPublicEnv();
   const client = createSupabaseUniversalClient(env);
-  if (!client) {
-    return createMockDataSource();
-  }
-  return new SupabaseDataSource(client);
+  return client ? new SupabaseDataSource(client) : null;
 }

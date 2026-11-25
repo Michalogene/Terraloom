@@ -6,6 +6,8 @@ import { SOLVER_STAGE_LABELS } from "./use-solver";
 
 export interface IssueListProps {
   issues: readonly ContractIssue[];
+  /** Remarques non bloquantes du kit de rédaction. */
+  warnings?: readonly ContractIssue[];
   report?: SolveReport | null;
   title?: string;
   showValidState?: boolean;
@@ -19,6 +21,7 @@ export interface IssueListProps {
  */
 export function IssueList({
   issues,
+  warnings = [],
   report = null,
   title = "Erreurs de validation du contrat",
   showValidState = false,
@@ -27,7 +30,7 @@ export function IssueList({
   const hasIssues = issues.length > 0;
   const hasReport = report !== null && report !== undefined;
 
-  if (!hasIssues && !showValidState && !hasReport) {
+  if (!hasIssues && warnings.length === 0 && !showValidState && !hasReport) {
     return null;
   }
 
@@ -89,6 +92,39 @@ export function IssueList({
             références du catalogue vérifiées.
           </span>
           <Badge variant="emerald">0 erreur</Badge>
+        </div>
+      ) : null}
+
+      {/* Remarques du kit de rédaction : le blueprint reste utilisable */}
+      {warnings.length > 0 ? (
+        <div
+          className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100"
+          data-testid="studio-authoring-warnings"
+          role="status"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold text-amber-200">
+              Remarques sur la réponse ({warnings.length})
+            </p>
+            <Badge variant="amber">Non bloquant</Badge>
+          </div>
+          <ul className="space-y-1.5">
+            {warnings.map((warning, idx) => (
+              <li
+                key={`${warning.path}-${warning.code}-${idx}`}
+                data-testid="studio-authoring-warning-item"
+                className="flex flex-wrap items-baseline gap-1.5 rounded-md border border-amber-500/25 bg-[#0b0f14]/70 px-2.5 py-1.5"
+              >
+                <code className="font-mono text-[11px] font-semibold text-amber-300">
+                  {warning.path || "racine"}
+                </code>
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                  {warning.code}
+                </span>
+                <span className="text-slate-200">{warning.message}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
 

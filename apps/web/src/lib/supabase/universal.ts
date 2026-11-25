@@ -5,6 +5,7 @@ import {
   getSupabasePublicConfig,
   type EnvRecord,
 } from "./client";
+import { SUPABASE_SERVER_OPTIONS } from "./server-options";
 
 /**
  * Crée un client Supabase universel (navigateur avec cookies SSR ou client léger sans état).
@@ -25,6 +26,7 @@ export function createSupabaseUniversalClient(
     return null;
   }
   return createClient(config.url, config.anonKey, {
+    ...SUPABASE_SERVER_OPTIONS,
     auth: {
       persistSession: false,
       autoRefreshToken: false,

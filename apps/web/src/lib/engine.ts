@@ -1,18 +1,15 @@
 import type { EngineBundle } from "@terraloom/contracts";
-import { mockLlmBlueprintResponse } from "@terraloom/contracts/mocks";
 import { createExporters } from "@terraloom/exporters";
-import { createAuthoringKit, createWorldSolver } from "@terraloom/world-solver";
+import { createWorldSolver } from "@terraloom/world-solver";
 import { loadCatalog } from "@/lib/catalog/loader";
-
-/** Réponse d'IA SIMULÉE (démonstration sans clé) : le Studio la signale comme telle. */
-export { mockLlmBlueprintResponse };
+import { getAuthoringKit } from "@/lib/engine-client";
 
 /**
- * POINT D'INTÉGRATION UNIQUE entre le site et les moteurs.
+ * POINT D'INTÉGRATION entre le site et les moteurs : solveur, kit de rédaction, exporteurs, catalogue.
  *
- * Tout le code de apps/web obtient le solveur, le kit de rédaction, les exporteurs et le
- * catalogue par `getEngine()` — jamais autrement. Le solveur est pur : ce module est chargé tel quel
- * par le fil principal, par le Web Worker (`features/studio/solver.worker.ts`) et par le serveur.
+ * Réservé au Web Worker (`features/studio/solver.worker.ts`), au serveur et aux tests : ce module
+ * entraîne le solveur et les exporteurs. Le fil principal du navigateur passe par `engine-client`
+ * (kit de rédaction, identité du solveur), qui ne les embarque pas.
  *
  * `loadCatalog()` rend l'instantané publié complété par le catalogue de départ ; pour savoir d'où il
  * vient (et l'afficher), utiliser `loadCatalog` de `@/lib/catalog/loader`.
@@ -22,7 +19,7 @@ let bundle: EngineBundle | null = null;
 export function getEngine(): EngineBundle {
   bundle ??= {
     solver: createWorldSolver(),
-    authoring: createAuthoringKit(),
+    authoring: getAuthoringKit(),
     exporters: createExporters(),
     loadCatalog: async () => (await loadCatalog()).catalog,
   };

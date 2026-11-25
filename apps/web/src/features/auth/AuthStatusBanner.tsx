@@ -13,7 +13,7 @@ import {
   hasSupabaseEnv,
   resolveDataSourceKind,
   type DataSourceEnv,
-} from "@/lib/data";
+} from "@/lib/data/kind";
 import { AuthButton } from "./AuthButton";
 import type { AuthenticatedSessionInfo } from "./auth-utils";
 

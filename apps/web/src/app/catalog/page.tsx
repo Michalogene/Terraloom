@@ -4,6 +4,9 @@ import { CatalogBrowser } from "@/features/catalog";
 import { getDataSource, type CatalogItemFilter } from "@/lib/data";
 import { buildPageMetadata } from "@/lib/site-metadata";
 
+/** Données vivantes : rendue à chaque visite, jamais figée (ni lue) à la compilation. */
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = buildPageMetadata({
   title: "Catalogue 3D & Couverture",
   description:

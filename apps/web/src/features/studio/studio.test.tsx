@@ -13,8 +13,8 @@ import {
 } from "@terraloom/contracts";
 import StudioPage from "@/app/studio/page";
 import { createMockDataSource } from "@/lib/data";
-import { getDemoBlueprint } from "@/lib/demo-blueprint";
-import { getEngine, mockLlmBlueprintResponse } from "@/lib/engine";
+import { getDemoBlueprint, simulateLlmBlueprintResponse as mockLlmBlueprintResponse } from "@/lib/demo-blueprint";
+import { getEngine } from "@/lib/engine";
 import { loadCatalog } from "@/lib/catalog/loader";
 import { BlueprintEditor } from "./BlueprintEditor";
 import { ExportPanel } from "./ExportPanel";
@@ -36,7 +36,8 @@ import {
   formatPromptForClipboard,
   useStudioStore,
 } from "./store";
-import { startSolverWorkerJob } from "./use-solver";
+import { exportWorldToZip } from "./export-job";
+import { startSolverWorkerJob, type SolverTransportFactory } from "./use-solver";
 
 /** Résolution réduite : le vrai solveur, en un temps compatible avec des tests unitaires. */
 const TEST_RESOLUTION = 129;
@@ -116,7 +117,8 @@ describe("Studio G8 — Du prompt au monde", () => {
       ok: true,
       status: 200,
       json: async () => ({
-        choices: [{ message: { content: expectedJson } }],
+        status: "completed",
+        output: [{ type: "message", content: [{ type: "output_text", text: expectedJson }] }],
       }),
     })) as unknown as typeof fetch;
 
@@ -129,6 +131,31 @@ describe("Studio G8 — Du prompt au monde", () => {
     expect(useStudioStore.getState().llmStatus).toBe("idle");
     expect(useStudioStore.getState().llmError).toBeNull();
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("affiche les remarques non bloquantes du kit sans invalider le blueprint", async () => {
+    const request = useStudioStore.getState().getRequest();
+    const reply = JSON.parse(mockLlmBlueprintResponse(request));
+    reply.cleInventee = true;
+    const result = await useStudioStore
+      .getState()
+      .parseAuthoringResponse(`Voici le blueprint :\n\`\`\`json\n${JSON.stringify(reply)}\n\`\`\``);
+    expect(result.ok).toBe(true);
+
+    const state = useStudioStore.getState();
+    expect(state.parseIssues).toEqual([]);
+    expect(state.blueprintIssues).toEqual([]);
+    expect(state.parseWarnings.map((w) => w.code)).toContain("unknown_key");
+    const html = renderToStaticMarkup(
+      <IssueList issues={state.parseIssues} warnings={state.parseWarnings} />,
+    );
+    expect(html).toContain("studio-authoring-warnings");
+    expect(html).toContain("cleInventee");
+    expect(html).not.toContain("Contrat invalide");
+
+    // Une édition manuelle remplace la réponse : ses remarques ne valent plus.
+    await useStudioStore.getState().applyBlueprintJson();
+    expect(useStudioStore.getState().parseWarnings).toEqual([]);
   });
 
   it("exécute solver.solve dans le Worker avec progression sur les 9 étapes et supporte l'annulation", async () => {
@@ -463,6 +490,58 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
     expect(exportHtml).toContain("studio-export-result");
     expect(exportHtml).toContain("world.json");
     expect(exportHtml).toContain("LISEZMOI.txt");
+  }, SOLVE_TIMEOUT_MS);
+
+  it("écrit l'archive dans le Worker : mêmes octets que l'exporteur, archive transférée, monde intact", async () => {
+    const { world } = await solveDemo();
+    const before = world.terrain.heights.slice();
+    const sent: string[] = [];
+    let transferred: Transferable[] | undefined;
+    const spyTransport: SolverTransportFactory = (onMessage) => {
+      const runtime = createSolverWorkerRuntime((msg, transfer) => {
+        if (msg.type === "exported") transferred = transfer;
+        onMessage(msg);
+      });
+      return {
+        send: (msg) => {
+          sent.push(msg.type);
+          void runtime.handleMessage(msg);
+        },
+        dispose: () => runtime.dispose(),
+      };
+    };
+    const result = await exportWorldToZip(world, "godot", {
+      embedAssets: false,
+      autoDownload: false,
+      transportFactory: spyTransport,
+    });
+    expect(sent).toEqual(["export"]);
+    expect(transferred).toEqual([result.zipBytes.buffer]);
+    const direct = await getEngine().exporters.godot.export(world, { embedAssets: false });
+    expect(Buffer.compare(Buffer.from(result.zipBytes), Buffer.from(buildZipArchive(direct)))).toBe(0);
+    expect(result.files).toEqual(direct.map((f) => ({ path: f.path, byteLength: f.data.byteLength })));
+    expect(result.totalUncompressedBytes).toBe(direct.reduce((n, f) => n + f.data.byteLength, 0));
+    expect(world.terrain.heights).toEqual(before);
+
+    // Échec dans le Worker : message lisible. Annulation : le Worker est arrêté.
+    await expect(
+      exportWorldToZip({ ...world, contractsVersion: "9.0.0" as never }, "godot", {
+        embedAssets: false,
+        autoDownload: false,
+        transportFactory: spyTransport,
+      }),
+    ).rejects.toThrow(/contrats|version/i);
+    const controller = new AbortController();
+    let disposed = false;
+    const pending = exportWorldToZip(world, "godot", {
+      embedAssets: false,
+      autoDownload: false,
+      signal: controller.signal,
+      transportFactory: () => ({ send: () => {}, dispose: () => (disposed = true) }),
+    });
+    controller.abort();
+    await expect(pending).rejects.toThrow("annulé");
+    expect(disposed).toBe(true);
   }, SOLVE_TIMEOUT_MS);
 
   it("exporte le monde demandé (fiche d'une map), pas celui resté ouvert dans le Studio", async () => {

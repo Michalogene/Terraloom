@@ -14,12 +14,11 @@ export {
   BlueprintValidationError,
   DEFAULT_TERRAIN_RESOLUTION,
   MAX_REPLAYS,
-  WORLD_SOLVER_NAME,
-  WORLD_SOLVER_VERSION,
   createWorldSolver,
   type SolveTrace,
   type WorldSolverConfig,
 } from "./solver";
+export { WORLD_SOLVER_NAME, WORLD_SOLVER_VERSION } from "./version";
 
 // ---- rédaction du blueprint par l'IA de l'utilisateur (interface `BlueprintAuthoringKit`)
 export {

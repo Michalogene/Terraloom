@@ -42,10 +42,9 @@ import { solveSites, type SitesResult } from "./stages/sites";
 import { assertTerrainResolution, solveTerrain, type SolverWarning, type TerrainStageResult } from "./stages/terrain";
 import { PAD_STEP_MAX_M, solveUrban, type UrbanStageResult } from "./stages/urban";
 import { validateWorld, type GroundCheck, type ReachTarget, type ReplayStage, type ValidationResult } from "./stages/validate";
+import { WORLD_SOLVER_NAME, WORLD_SOLVER_VERSION } from "./version";
 
-/** Version du solveur : entre dans la clé de reproductibilité des mondes. */
-export const WORLD_SOLVER_VERSION = "0.1.0";
-export const WORLD_SOLVER_NAME = "terraloom-world-solver";
+export { WORLD_SOLVER_NAME, WORLD_SOLVER_VERSION };
 
 /** Résolution du terrain (sommets par côté) selon le niveau de performance. */
 export const DEFAULT_TERRAIN_RESOLUTION: Readonly<Record<MapBlueprint["world"]["perfTier"], number>> = { low: 257, medium: 513, high: 1025 };

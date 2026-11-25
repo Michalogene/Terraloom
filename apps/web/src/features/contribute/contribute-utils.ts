@@ -17,6 +17,7 @@ import {
   type CatalogItemRow,
   type LeaderboardRow,
   type ProfileRow,
+  type QueueStatsRow,
   type ReviewRow,
   type ReviewVerdict,
   type SubmissionRow,
@@ -132,7 +133,7 @@ export const TRUST_LEVEL_SPECS: readonly TrustLevelSpec[] = [
     maxConcurrentLeases: 4,
     maxDailySubmissions: 60,
     privileges: [
-      "Rédaction de nouveaux générateurs Python (generator.author, quorum 3)",
+      "Conception de nouveaux générateurs (generator.author, quorum 3)",
       "Extension de la taxonomie (meta.taxonomy_expand)",
       "Quorum exigé réduit sur les soumissions courantes",
     ],
@@ -271,12 +272,12 @@ export const BLENDER_FREEDOM_LEVELS: readonly BlenderFreedomLevel[] = [
   {
     level: "C",
     title: "Nouveau générateur paramétrique",
-    whatLlmWrites: "Module Python (tâche generator.author)",
-    executor: "Bac à sable AST + essai sur 20 graines aléatoires",
+    whatLlmWrites: "Gabarit JSON (tâche generator.author), jamais de Python",
+    executor: "Module Python figé, produit par le CLI + essai sur plus de 20 jeux de paramètres",
     targetSuccessRate: "Quorum 3",
     minTrustLevel: 2,
     description:
-      "Réservé aux contributeurs de confiance (N2+). Analyse statique de l'AST (liste blanche d'imports), vérification du déterminisme sur 20 jeux de paramètres et revue renforcée.",
+      "Réservé aux contributeurs de confiance (N2+). Le LLM décrit des paramètres bornés et un programme de formes ; les relecteurs régénèrent le module Python et le comparent à l'octet près, avec un quorum renforcé.",
   },
 ];
 
@@ -287,99 +288,129 @@ export type CliProviderOption =
   | "ollama"
   | "none";
 
+/** Terminal pour lequel les commandes sont écrites (la syntaxe des variables change). */
+export type CliShell = "bash" | "powershell";
+
+/** Le CLI n'est pas publié sur npm : il se lance depuis une copie du dépôt. */
+export const CLI_INVOCATION = "npm --prefix packages run cli --";
+
+/** Réglages du CLI par fournisseur d'IA (miroir de `contributor-cli`, vérifié par les tests). */
+export const CLI_PROVIDERS: Record<
+  Exclude<CliProviderOption, "none">,
+  { keyEnv: string | null; keyPlaceholder: string; model: string | null }
+> = {
+  anthropic: { keyEnv: "ANTHROPIC_API_KEY", keyPlaceholder: "sk-ant-...", model: null },
+  google: { keyEnv: "GEMINI_API_KEY", keyPlaceholder: "AIza...", model: null },
+  openai: { keyEnv: "OPENAI_API_KEY", keyPlaceholder: "sk-proj-...", model: null },
+  // Ollama n'a pas de modèle par défaut : `--model` est obligatoire.
+  ollama: { keyEnv: null, keyPlaceholder: "", model: "qwen3" },
+};
+
 export interface CliCommandOptions {
   capabilities: readonly Capability[];
   provider?: CliProviderOption;
   taskTypeId?: TaskTypeId;
-  taskId?: string;
-  once?: boolean;
+  /** Traiter une seule tâche, puis quitter (`--max-tasks 1`). */
+  single?: boolean;
+  /** S'arrêter quand la file est vide (`--once`). */
+  untilEmpty?: boolean;
+  shell?: CliShell;
+  /** Projet Supabase du site (valeurs publiques) ; à défaut, un texte à remplacer. */
+  project?: { url?: string; anonKey?: string };
 }
 
-/**
- * Construit les commandes shell permettant d'exécuter `@terraloom/contributor-cli`
- * sur la machine du contributeur. Les clés d'IA restent dans les variables
- * d'environnement locales du shell et ne sont jamais transmises à Terraloom.
- */
-export function buildCliCommand(options: CliCommandOptions): {
-  envLines: string[];
+export interface CliCommandSpec {
+  installCommand: string;
+  loginCommand: string;
+  /** Ligne qui pose la clé d'IA dans le terminal ; null si aucune clé n'est utile. */
+  keyLine: string | null;
   runCommand: string;
   fullScript: string;
   requiresAiKey: boolean;
-} {
+}
+
+function quoteCliArg(value: string): string {
+  // Entre guillemets, une liste à virgules n'est pas découpée par PowerShell.
+  return /^[A-Za-z0-9_.:/@%+=-]+$/.test(value) ? value : `"${value}"`;
+}
+
+/**
+ * Construit les commandes qui lancent le `contributor-cli` sur la machine du contributeur. La clé
+ * d'IA reste dans une variable d'environnement du terminal et n'est jamais transmise à Terraloom.
+ */
+export function buildCliCommand(options: CliCommandOptions): CliCommandSpec {
   const caps: Capability[] =
     options.capabilities.length > 0 ? [...options.capabilities] : ["blender"];
   const needsAi = caps.includes("llm") || caps.includes("vision");
-  const provider: CliProviderOption = needsAi
-    ? options.provider && options.provider !== "none"
+  const provider =
+    options.provider && options.provider !== "none"
       ? options.provider
-      : "anthropic"
-    : "none";
+      : "anthropic";
+  const providerSpec = CLI_PROVIDERS[provider];
+  const shell = options.shell ?? "bash";
 
-  const envLines: string[] = [
-    "# 1. Connexion publique au coordinateur Supabase (lecture/RPC uniquement)",
-    'export SUPABASE_URL="https://votre-projet.supabase.co"',
-    'export SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."',
-  ];
+  const installCommand = "npm run setup:claude";
+  const url = options.project?.url?.trim() || "https://votre-projet.supabase.co";
+  const anonKey = options.project?.anonKey?.trim() || "sb_publishable_...";
+  const loginCommand = `${CLI_INVOCATION} login --url ${quoteCliArg(url)} --anon-key ${quoteCliArg(anonKey)}`;
 
-  if (needsAi) {
-    envLines.push(
-      "",
-      "# 2. Votre clé d'IA reste dans votre terminal local (elle n'est JAMAIS envoyée à Terraloom)",
-    );
-    switch (provider) {
-      case "anthropic":
-        envLines.push('export ANTHROPIC_API_KEY="sk-ant-..."');
-        break;
-      case "google":
-        envLines.push('export GEMINI_API_KEY="AIzaSy..."');
-        break;
-      case "openai":
-        envLines.push('export OPENAI_API_KEY="sk-proj-..."');
-        break;
-      case "ollama":
-        envLines.push(
-          'export OLLAMA_HOST="http://127.0.0.1:11434" # Modèle local 0 € sans clé externe',
-        );
-        break;
-      case "none":
-        break;
-    }
-  } else {
-    envLines.push(
-      "",
-      "# 2. Aucun crédit ni clé d'IA requis : mode Rejeu déterministe G2 (Blender headless seul)",
-    );
-  }
+  const keyLine =
+    needsAi && providerSpec.keyEnv
+      ? shell === "powershell"
+        ? `$env:${providerSpec.keyEnv} = "${providerSpec.keyPlaceholder}"`
+        : `export ${providerSpec.keyEnv}="${providerSpec.keyPlaceholder}"`
+      : null;
 
   const args: string[] = [
-    "npx @terraloom/contributor-cli",
-    options.taskId ? "inspect" : "work",
-    `--capabilities ${caps.join(",")}`,
+    CLI_INVOCATION,
+    "run",
+    `--capabilities ${quoteCliArg(caps.join(","))}`,
   ];
-
-  if (needsAi && provider !== "none") {
-    args.push(`--provider ${provider}`);
+  if (needsAi) {
+    args.push(`--ai-provider ${provider}`);
+    if (providerSpec.model) args.push(`--model ${providerSpec.model}`);
   }
-  if (options.taskTypeId) {
-    args.push(`--type ${options.taskTypeId}`);
-  }
-  if (options.taskId) {
-    args.push(`--task ${options.taskId}`);
-  }
-  if (options.once) {
-    args.push("--once");
-  }
-
+  if (options.taskTypeId) args.push(`--types ${options.taskTypeId}`);
+  if (options.single) args.push("--max-tasks 1");
+  if (options.untilEmpty) args.push("--once");
   const runCommand = args.join(" ");
-  const fullScript = [...envLines, "", "# 3. Lancement de l'agent contributeur", runCommand].join(
-    "\n",
+
+  const script = [
+    "# 1. À la racine de votre copie du dépôt : dépendances, une seule fois",
+    installCommand,
+    "",
+    "# 2. Connexion au projet (clé PUBLIQUE), une seule fois. Ajoutez --github pour passer par GitHub",
+    loginCommand,
+    "",
+  ];
+  if (keyLine) {
+    script.push(
+      "# 3. Votre clé d'IA reste dans ce terminal (elle n'est JAMAIS envoyée à Terraloom)",
+      keyLine,
+    );
+  } else if (needsAi) {
+    script.push(
+      `# 3. Aucune clé : Ollama tourne sur votre machine (ollama pull ${providerSpec.model ?? ""})`,
+    );
+  } else {
+    script.push(
+      "# 3. Aucun crédit ni clé d'IA requis : rejeu déterministe G2, Blender seul",
+    );
+  }
+  script.push(
+    "",
+    "# 4. Vérifier l'installation, puis contribuer (Ctrl+C rend la tâche en cours)",
+    `${CLI_INVOCATION} doctor`,
+    runCommand,
   );
 
   return {
-    envLines,
+    installCommand,
+    loginCommand,
+    keyLine,
     runCommand,
-    fullScript,
-    requiresAiKey: needsAi && provider !== "ollama",
+    fullScript: script.join("\n"),
+    requiresAiKey: keyLine !== null,
   };
 }
 
@@ -845,11 +876,43 @@ export function buildContributorProfileSummary(
   };
 }
 
+export interface ContributeWorkspaceData {
+  queueStats: QueueStatsRow;
+  taskTypes: TaskTypeRow[];
+  tasks: TaskRow[];
+  submissions: SubmissionRow[];
+  reviews: ReviewRow[];
+  leaderboard: LeaderboardRow[];
+  profiles: ProfileRow[];
+  catalogItems: CatalogItemRow[];
+}
+
+/** Données affichées quand la base ne répond pas. */
+export const EMPTY_CONTRIBUTE_DATA: ContributeWorkspaceData = {
+  queueStats: {
+    queued: 0,
+    leased: 0,
+    in_review: 0,
+    accepted_24h: 0,
+    active_contributors_24h: 0,
+    catalog_published: 0,
+  },
+  taskTypes: [],
+  tasks: [],
+  submissions: [],
+  reviews: [],
+  leaderboard: [],
+  profiles: [],
+  catalogItems: [],
+};
+
 /**
  * Charge l'ensemble des données nécessaires aux pages Contribuer, File de tâches
  * et Classement depuis `DataSource`.
  */
-export async function loadContributeWorkspaceData(dataSource: DataSource) {
+export async function loadContributeWorkspaceData(
+  dataSource: DataSource,
+): Promise<ContributeWorkspaceData> {
   const [
     queueStats,
     taskTypes,

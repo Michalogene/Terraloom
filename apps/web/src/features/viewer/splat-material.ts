@@ -12,8 +12,14 @@ import {
   type Water,
 } from "@terraloom/contracts";
 
-/** Nombre maximal de couches de sol mélangées par la carte splat (RGBA = 4 canaux). */
-export const MAX_SPLAT_LAYERS = 4;
+/** Nombre maximal de couches de sol (contrat `Terrain.layers`, plafond de `solveBiomes`). */
+export const MAX_SPLAT_LAYERS = 8;
+
+/** Couches par texture de poids (canaux RGBA) : couches 4N..4N+3, comme `terrain/splat_N.png`. */
+export const SPLAT_LAYERS_PER_TEXTURE = 4;
+
+/** Textures de poids toujours liées par le shader (la seconde est vide jusqu'à 4 couches). */
+export const SPLAT_TEXTURE_COUNT = MAX_SPLAT_LAYERS / SPLAT_LAYERS_PER_TEXTURE;
 
 /** Calques d'affichage diagnostiques du viewer (G7). */
 export type ViewerDisplayLayer = "default" | "biomes" | "slope" | "footprints";
@@ -71,19 +77,21 @@ export interface ResolvedTerrainLayer {
 }
 
 export interface SplatSample {
-  weights: [number, number, number, number];
+  /** Poids normalisés (somme = 1), un par couche de `terrain.layers`. */
+  weights: number[];
   baseColor: Color;
   roughness: number;
   metallic: number;
 }
 
-export interface SplatTextureBuffers {
-  splatResolution: number;
-  layers: ResolvedTerrainLayer[];
-  weightsRgba: Uint8Array;
-  colorRgba: Uint8Array;
-  averageRoughness: number;
-  averageMetallic: number;
+/** Uniforms du shader de sol. Les tableaux ont toujours `MAX_SPLAT_LAYERS` éléments. */
+export interface TerrainSplatUniforms {
+  terrainSplat0: { value: THREE.Texture };
+  terrainSplat1: { value: THREE.Texture };
+  terrainLayerCount: { value: number };
+  /** rgb = couleur linéaire, a = rugosité. */
+  terrainLayerSurface: { value: THREE.Vector4[] };
+  terrainLayerMetallic: { value: number[] };
 }
 
 export interface TerrainSplatMaterialOptions {
@@ -96,8 +104,11 @@ export interface TerrainSplatMaterialUserData {
   splatResolution: number;
   layers: ResolvedTerrainLayer[];
   displayLayer: ViewerDisplayLayer;
-  weightsTexture: THREE.DataTexture;
-  colorTexture: THREE.DataTexture;
+  /** Calque par défaut : poids des couches, mélangés par le GPU. Vide pour les calques de diagnostic. */
+  weightTextures: THREE.DataTexture[];
+  uniforms: TerrainSplatUniforms | null;
+  /** Calques de diagnostic : couleur précalculée. `null` pour le calque par défaut. */
+  colorTexture: THREE.DataTexture | null;
 }
 
 function clamp01(value: number): number {
@@ -155,7 +166,7 @@ export function computeSlopeDisplayColor(slopeDeg: number): Color {
 }
 
 /**
- * Résout jusqu'à 4 couches de `terrain.layers` contre le dictionnaire `palette.materials`.
+ * Résout les couches de `terrain.layers` (8 au plus) contre le dictionnaire `palette.materials`.
  * Utilise les valeurs `fallback` du matériau tant qu'aucune texture PBR n'est chargée.
  */
 export function resolveTerrainLayers(
@@ -183,14 +194,14 @@ export function resolveTerrainLayers(
 }
 
 /**
- * Lit et normalise les poids (jusqu'à 4 couches, somme = 1) au texel `(row, col)` de la carte `splat`.
- * Si tous les poids sont nuls, replie l'intégralité du poids sur la couche 0 (`[1, 0, 0, 0]`).
+ * Lit et normalise les poids (une valeur par couche, somme = 1) au texel `(row, col)` de la carte `splat`.
+ * Si tous les poids sont nuls, replie l'intégralité du poids sur la couche 0.
  */
 export function readNormalizedSplatWeights(
   terrain: TerrainSplatInput,
   row: number,
   col: number,
-): [number, number, number, number] {
+): number[] {
   const { layers, splatResolution, splat } = terrain;
   const clampedRow = Math.min(splatResolution - 1, Math.max(0, row));
   const clampedCol = Math.min(splatResolution - 1, Math.max(0, col));
@@ -198,34 +209,24 @@ export function readNormalizedSplatWeights(
   const activeCount = Math.min(MAX_SPLAT_LAYERS, stride);
   const baseOffset = (clampedRow * splatResolution + clampedCol) * stride;
 
-  const raw: [number, number, number, number] = [0, 0, 0, 0];
+  const weights: number[] = [];
   let sum = 0;
   for (let k = 0; k < activeCount; k++) {
     const w = Math.max(0, splat[baseOffset + k] ?? 0);
-    raw[k] = w;
+    weights.push(w);
     sum += w;
   }
 
   if (sum <= 0) {
-    return [1, 0, 0, 0];
+    return weights.map((_, k) => (k === 0 ? 1 : 0));
   }
-
-  return [raw[0] / sum, raw[1] / sum, raw[2] / sum, raw[3] / sum];
+  return weights.map((w) => w / sum);
 }
 
-/**
- * Évalue le mélange des couches (jusqu'à 4) au texel `(row, col)` de la carte `splat`
- * à partir des couleurs `fallback` des matériaux.
- */
-export function evaluateSplatSample(
-  terrain: TerrainSplatInput,
-  materials: Record<string, MaterialDef>,
-  row: number,
-  col: number,
-): SplatSample {
-  const layers = resolveTerrainLayers(terrain, materials);
-  const weights = readNormalizedSplatWeights(terrain, row, col);
-
+function blendLayers(
+  layers: readonly ResolvedTerrainLayer[],
+  weights: readonly number[],
+): Omit<SplatSample, "weights"> {
   let r = 0;
   let g = 0;
   let b = 0;
@@ -243,7 +244,6 @@ export function evaluateSplatSample(
   }
 
   return {
-    weights,
     baseColor: [clamp01(r), clamp01(g), clamp01(b)],
     roughness: clamp01(roughness),
     metallic: clamp01(metallic),
@@ -251,66 +251,66 @@ export function evaluateSplatSample(
 }
 
 /**
- * Construit les tampons RGBA (`weightsRgba` et `colorRgba`) pour la carte `splat` du terrain.
+ * Évalue le mélange de toutes les couches au texel `(row, col)` de la carte `splat`
+ * à partir des couleurs `fallback` des matériaux. C'est la référence CPU du shader de sol.
  */
-export function buildSplatTextureBuffers(
+export function evaluateSplatSample(
   terrain: TerrainSplatInput,
   materials: Record<string, MaterialDef>,
-): SplatTextureBuffers {
+  row: number,
+  col: number,
+): SplatSample {
+  const layers = resolveTerrainLayers(terrain, materials);
+  const weights = readNormalizedSplatWeights(terrain, row, col);
+  return { weights, ...blendLayers(layers, weights) };
+}
+
+/**
+ * Répartit `terrain.splat` en tampons RGBA de 4 couches, octet pour octet (aucune normalisation :
+ * le solveur garantit une somme de 255 par texel, et le shader renormalise). Même découpage que
+ * les `terrain/splat_N.png` du World Package.
+ */
+export function buildSplatWeightBuffers(terrain: TerrainSplatInput): Uint8Array[] {
+  const { layers, splatResolution, splat } = terrain;
+  const stride = layers.length;
+  const activeCount = Math.min(MAX_SPLAT_LAYERS, stride);
+  const texelCount = splatResolution * splatResolution;
+  const buffers: Uint8Array[] = [];
+
+  for (let first = 0; first < activeCount; first += SPLAT_LAYERS_PER_TEXTURE) {
+    const channels = Math.min(SPLAT_LAYERS_PER_TEXTURE, activeCount - first);
+    const rgba = new Uint8Array(texelCount * 4);
+    for (let t = 0; t < texelCount; t++) {
+      for (let c = 0; c < channels; c++) {
+        rgba[t * 4 + c] = splat[t * stride + first + c] ?? 0;
+      }
+    }
+    buffers.push(rgba);
+  }
+  return buffers;
+}
+
+/** Mélange CPU de toutes les couches en un tampon de couleur RGBA linéaire (calques de diagnostic). */
+export function buildSplatColorBuffer(
+  terrain: TerrainSplatInput,
+  materials: Record<string, MaterialDef>,
+): Uint8Array {
   const { splatResolution } = terrain;
   const layers = resolveTerrainLayers(terrain, materials);
-  const texelCount = splatResolution * splatResolution;
-  const weightsRgba = new Uint8Array(texelCount * 4);
-  const colorRgba = new Uint8Array(texelCount * 4);
-
-  let totalRoughness = 0;
-  let totalMetallic = 0;
+  const colorRgba = new Uint8Array(splatResolution * splatResolution * 4);
 
   for (let row = 0; row < splatResolution; row++) {
     for (let col = 0; col < splatResolution; col++) {
       const weights = readNormalizedSplatWeights(terrain, row, col);
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let roughness = 0;
-      let metallic = 0;
-
-      for (let k = 0; k < layers.length; k++) {
-        const layer = layers[k]!;
-        const w = weights[k] ?? 0;
-        r += w * layer.baseColor[0];
-        g += w * layer.baseColor[1];
-        b += w * layer.baseColor[2];
-        roughness += w * layer.roughness;
-        metallic += w * layer.metallic;
-      }
-
-      const rgbaOffset = (row * splatResolution + col) * 4;
-      weightsRgba[rgbaOffset] = toByte(weights[0]);
-      weightsRgba[rgbaOffset + 1] = toByte(weights[1]);
-      weightsRgba[rgbaOffset + 2] = toByte(weights[2]);
-      weightsRgba[rgbaOffset + 3] = toByte(weights[3]);
-
-      colorRgba[rgbaOffset] = toByte(r);
-      colorRgba[rgbaOffset + 1] = toByte(g);
-      colorRgba[rgbaOffset + 2] = toByte(b);
-      colorRgba[rgbaOffset + 3] = 255;
-
-      totalRoughness += roughness;
-      totalMetallic += metallic;
+      const { baseColor } = blendLayers(layers, weights);
+      const offset = (row * splatResolution + col) * 4;
+      colorRgba[offset] = toByte(baseColor[0]);
+      colorRgba[offset + 1] = toByte(baseColor[1]);
+      colorRgba[offset + 2] = toByte(baseColor[2]);
+      colorRgba[offset + 3] = 255;
     }
   }
-
-  const invCount = texelCount > 0 ? 1 / texelCount : 1;
-
-  return {
-    splatResolution,
-    layers,
-    weightsRgba,
-    colorRgba,
-    averageRoughness: clamp01(totalRoughness * invCount),
-    averageMetallic: clamp01(totalMetallic * invCount),
-  };
+  return colorRgba;
 }
 
 function paintDiskOnRgba(
@@ -375,11 +375,10 @@ export function buildDisplayLayerRgbaBuffer(
   displayLayer: ViewerDisplayLayer,
   footprintsContext?: TerrainFootprintsOverlayContext,
 ): Uint8Array {
-  const base = buildSplatTextureBuffers(terrain, materials);
   const { splatResolution } = terrain;
 
   if (displayLayer === "default") {
-    return base.colorRgba;
+    return buildSplatColorBuffer(terrain, materials);
   }
 
   const out = new Uint8Array(splatResolution * splatResolution * 4);
@@ -429,10 +428,11 @@ export function buildDisplayLayerRgbaBuffer(
   }
 
   // Calque "footprints" : assombrit le sol de base et peint les emprises (eau, lieux, routes, instances)
-  for (let i = 0; i < base.colorRgba.length; i += 4) {
-    out[i] = Math.round(base.colorRgba[i]! * 0.35);
-    out[i + 1] = Math.round(base.colorRgba[i + 1]! * 0.38);
-    out[i + 2] = Math.round(base.colorRgba[i + 2]! * 0.42);
+  const base = buildSplatColorBuffer(terrain, materials);
+  for (let i = 0; i < base.length; i += 4) {
+    out[i] = Math.round(base[i]! * 0.35);
+    out[i + 1] = Math.round(base[i + 1]! * 0.38);
+    out[i + 2] = Math.round(base[i + 2]! * 0.42);
     out[i + 3] = 255;
   }
 
@@ -538,10 +538,158 @@ export function buildDisplayLayerRgbaBuffer(
   return out;
 }
 
+function createSplatDataTexture(
+  rgba: Uint8Array,
+  resolution: number,
+  colorSpace: THREE.ColorSpace,
+  nearest = false,
+): THREE.DataTexture {
+  const texture = new THREE.DataTexture(
+    rgba as Uint8Array<ArrayBuffer>,
+    resolution,
+    resolution,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  texture.colorSpace = colorSpace;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+  texture.minFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+  texture.flipY = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const SPLAT_VERTEX_PARS = /* glsl */ `
+varying vec2 vTerrainUv;
+`;
+
+const SPLAT_VERTEX_MAIN = /* glsl */ `
+vTerrainUv = uv;
+`;
+
+const SPLAT_FRAGMENT_PARS = /* glsl */ `
+varying vec2 vTerrainUv;
+uniform sampler2D terrainSplat0;
+uniform sampler2D terrainSplat1;
+uniform int terrainLayerCount;
+uniform vec4 terrainLayerSurface[ ${MAX_SPLAT_LAYERS} ];
+uniform float terrainLayerMetallic[ ${MAX_SPLAT_LAYERS} ];
+`;
+
+/** Même calcul que `evaluateSplatSample` et que `terrain.gdshader` (importeur Godot). */
+const SPLAT_FRAGMENT_MIX = /* glsl */ `
+vec4 terrainW0 = texture2D( terrainSplat0, vTerrainUv );
+vec4 terrainW1 = texture2D( terrainSplat1, vTerrainUv );
+float terrainW[ ${MAX_SPLAT_LAYERS} ];
+terrainW[ 0 ] = terrainW0.r;
+terrainW[ 1 ] = terrainW0.g;
+terrainW[ 2 ] = terrainW0.b;
+terrainW[ 3 ] = terrainW0.a;
+terrainW[ 4 ] = terrainW1.r;
+terrainW[ 5 ] = terrainW1.g;
+terrainW[ 6 ] = terrainW1.b;
+terrainW[ 7 ] = terrainW1.a;
+float terrainTotal = 0.0;
+for ( int k = 0; k < ${MAX_SPLAT_LAYERS}; k ++ ) {
+  if ( k >= terrainLayerCount ) terrainW[ k ] = 0.0;
+  terrainTotal += terrainW[ k ];
+}
+if ( terrainTotal <= 0.0001 ) {
+  terrainW[ 0 ] = 1.0;
+  terrainTotal = 1.0;
+}
+vec4 terrainSurface = vec4( 0.0 );
+float terrainMetallic = 0.0;
+for ( int k = 0; k < ${MAX_SPLAT_LAYERS}; k ++ ) {
+  float w = terrainW[ k ] / terrainTotal;
+  terrainSurface += w * terrainLayerSurface[ k ];
+  terrainMetallic += w * terrainLayerMetallic[ k ];
+}
+diffuseColor.rgb *= terrainSurface.rgb;
+`;
+
+/** Remplace un point d'inclusion du shader de Three.js, en échouant si la version l'a renommé. */
+function patchChunk(shader: string, chunk: string, code: string): string {
+  const include = `#include <${chunk}>`;
+  if (!shader.includes(include)) {
+    throw new Error(`Shader de sol : « ${include} » est introuvable dans le shader de Three.js.`);
+  }
+  return shader.replace(include, code);
+}
+
+export interface PatchableShader {
+  uniforms: Record<string, THREE.IUniform>;
+  vertexShader: string;
+  fragmentShader: string;
+}
+
+/** Branche le mélange des couches de sol dans le shader PBR standard de Three.js. */
+export function patchTerrainSplatShader(
+  shader: PatchableShader,
+  uniforms: TerrainSplatUniforms,
+): void {
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = patchChunk(
+    patchChunk(
+      shader.vertexShader,
+      "common",
+      `#include <common>${SPLAT_VERTEX_PARS}`,
+    ),
+    "begin_vertex",
+    `#include <begin_vertex>${SPLAT_VERTEX_MAIN}`,
+  );
+  let fragment = patchChunk(
+    shader.fragmentShader,
+    "common",
+    `#include <common>${SPLAT_FRAGMENT_PARS}`,
+  );
+  fragment = patchChunk(
+    fragment,
+    "map_fragment",
+    `#include <map_fragment>${SPLAT_FRAGMENT_MIX}`,
+  );
+  fragment = patchChunk(
+    fragment,
+    "roughnessmap_fragment",
+    "float roughnessFactor = terrainSurface.a;",
+  );
+  shader.fragmentShader = patchChunk(
+    fragment,
+    "metalnessmap_fragment",
+    "float metalnessFactor = terrainMetallic;",
+  );
+}
+
+export function createTerrainSplatUniforms(
+  layers: readonly ResolvedTerrainLayer[],
+  weightTextures: readonly THREE.Texture[],
+): TerrainSplatUniforms {
+  const surfaces = Array.from({ length: MAX_SPLAT_LAYERS }, (_, k) => {
+    const layer = layers[k];
+    return layer
+      ? new THREE.Vector4(...layer.baseColor, layer.roughness)
+      : new THREE.Vector4(0, 0, 0, 0);
+  });
+  return {
+    terrainSplat0: { value: weightTextures[0]! },
+    terrainSplat1: { value: weightTextures[1]! },
+    terrainLayerCount: { value: layers.length },
+    terrainLayerSurface: { value: surfaces },
+    terrainLayerMetallic: {
+      value: Array.from(
+        { length: MAX_SPLAT_LAYERS },
+        (_, k) => layers[k]?.metallic ?? 0,
+      ),
+    },
+  };
+}
+
 /**
- * Crée le matériau Three.js du terrain mélangeant jusqu'à 4 couches par la carte `splat`
- * en utilisant les couleurs `fallback` des matériaux (espace linéaire), ou le calque
- * diagnostique sélectionné (`biomes`, `slope`, `footprints`).
+ * Crée le matériau Three.js du terrain : mélange par le GPU de toutes les couches (8 au plus) selon
+ * la carte `splat`, avec la couleur, la rugosité et le métal `fallback` des matériaux (espace
+ * linéaire), ou calque diagnostique sélectionné (`biomes`, `slope`, `footprints`).
  */
 export function createTerrainSplatMaterial(
   terrain: TerrainSplatInput,
@@ -549,74 +697,67 @@ export function createTerrainSplatMaterial(
   options: TerrainSplatMaterialOptions = {},
 ): THREE.MeshStandardMaterial {
   const displayLayer = options.displayLayer ?? "default";
-  const {
-    splatResolution,
-    layers,
-    weightsRgba,
-    colorRgba: defaultColorRgba,
-    averageRoughness,
-    averageMetallic,
-  } = buildSplatTextureBuffers(terrain, materials);
+  const { splatResolution } = terrain;
+  const layers = resolveTerrainLayers(terrain, materials);
+  const wireframe = options.wireframe ?? false;
 
-  const activeColorRgba =
-    displayLayer === "default"
-      ? defaultColorRgba
-      : buildDisplayLayerRgbaBuffer(
-          terrain,
-          materials,
-          displayLayer,
-          options.footprintsContext,
-        );
+  if (displayLayer !== "default") {
+    const colorTexture = createSplatDataTexture(
+      buildDisplayLayerRgbaBuffer(
+        terrain,
+        materials,
+        displayLayer,
+        options.footprintsContext,
+      ),
+      splatResolution,
+      // Les couleurs des contrats sont déjà en RGB linéaire (voir core.ts ColorSchema).
+      THREE.LinearSRGBColorSpace,
+      displayLayer === "biomes",
+    );
+    const material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(1, 1, 1),
+      map: colorTexture,
+      roughness: 0.92,
+      metalness: 0,
+      wireframe,
+    });
+    material.userData = {
+      splatResolution,
+      layers,
+      displayLayer,
+      weightTextures: [],
+      uniforms: null,
+      colorTexture,
+    } satisfies TerrainSplatMaterialUserData;
+    return material;
+  }
 
-  const weightsTexture = new THREE.DataTexture(
-    weightsRgba,
-    splatResolution,
-    splatResolution,
-    THREE.RGBAFormat,
-    THREE.UnsignedByteType,
+  const weightTextures = buildSplatWeightBuffers(terrain).map((rgba) =>
+    createSplatDataTexture(rgba, splatResolution, THREE.NoColorSpace),
   );
-  weightsTexture.colorSpace = THREE.NoColorSpace;
-  weightsTexture.wrapS = THREE.ClampToEdgeWrapping;
-  weightsTexture.wrapT = THREE.ClampToEdgeWrapping;
-  weightsTexture.magFilter = THREE.LinearFilter;
-  weightsTexture.minFilter = THREE.LinearFilter;
-  weightsTexture.flipY = false;
-  weightsTexture.needsUpdate = true;
-
-  const colorTexture = new THREE.DataTexture(
-    activeColorRgba,
-    splatResolution,
-    splatResolution,
-    THREE.RGBAFormat,
-    THREE.UnsignedByteType,
-  );
-  // Les couleurs des contrats sont déjà en RGB linéaire (voir core.ts ColorSchema).
-  colorTexture.colorSpace = THREE.LinearSRGBColorSpace;
-  colorTexture.wrapS = THREE.ClampToEdgeWrapping;
-  colorTexture.wrapT = THREE.ClampToEdgeWrapping;
-  colorTexture.magFilter =
-    displayLayer === "biomes" ? THREE.NearestFilter : THREE.LinearFilter;
-  colorTexture.minFilter =
-    displayLayer === "biomes" ? THREE.NearestFilter : THREE.LinearFilter;
-  colorTexture.flipY = false;
-  colorTexture.needsUpdate = true;
+  while (weightTextures.length < SPLAT_TEXTURE_COUNT) {
+    weightTextures.push(
+      createSplatDataTexture(new Uint8Array(4), 1, THREE.NoColorSpace),
+    );
+  }
+  const uniforms = createTerrainSplatUniforms(layers, weightTextures);
 
   const material = new THREE.MeshStandardMaterial({
     color: new THREE.Color(1, 1, 1),
-    map: colorTexture,
-    roughness: displayLayer === "default" ? averageRoughness : 0.92,
-    metalness: displayLayer === "default" ? averageMetallic : 0.0,
-    wireframe: options.wireframe ?? false,
+    roughness: 1,
+    metalness: 0,
+    wireframe,
   });
-
-  const userData: TerrainSplatMaterialUserData = {
+  material.onBeforeCompile = (shader) => patchTerrainSplatShader(shader, uniforms);
+  material.customProgramCacheKey = () => "terraloom-terrain-splat-8";
+  material.userData = {
     splatResolution,
     layers,
     displayLayer,
-    weightsTexture,
-    colorTexture,
-  };
-  material.userData = userData;
+    weightTextures,
+    uniforms,
+    colorTexture: null,
+  } satisfies TerrainSplatMaterialUserData;
 
   return material;
 }
@@ -628,7 +769,7 @@ export function disposeTerrainSplatMaterial(
   material: THREE.MeshStandardMaterial,
 ): void {
   const userData = material.userData as Partial<TerrainSplatMaterialUserData> | undefined;
-  userData?.weightsTexture?.dispose();
+  for (const texture of userData?.weightTextures ?? []) texture.dispose();
   userData?.colorTexture?.dispose();
   material.dispose();
 }

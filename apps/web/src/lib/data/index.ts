@@ -1,56 +1,44 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { readPublicEnv } from "@/lib/public-env";
-import { createMockDataSource, MockDataSource } from "./mock-source";
 import {
-  createSupabaseDataSource,
-  SupabaseDataSource,
-} from "./supabase-source";
-import type { DataSource, DataSourceKind } from "./types";
+  getRequestedDataSourceKind,
+  hasSupabaseEnv,
+  resolveDataSourceKind,
+  type DataSourceEnv,
+} from "./kind";
+import { createMockDataSource, MockDataSource } from "./mock-source";
+import { createSupabaseSource, SupabaseDataSource } from "./supabase-source";
+import type { DataSource } from "./types";
 
+// Côté serveur et tests. Un composant client passe par `./browser` (et `./kind`), qui n'embarquent
+// pas les deux implémentations.
 export * from "./types";
 export {
   createMockDataSource,
-  createSupabaseDataSource,
+  getRequestedDataSourceKind,
+  hasSupabaseEnv,
   MockDataSource,
+  resolveDataSourceKind,
   SupabaseDataSource,
+  type DataSourceEnv,
 };
 
-export type DataSourceEnv = Record<string, string | undefined>;
 export type DataSourceFactory = (env: DataSourceEnv) => DataSource;
+
+/**
+ * Instancie la source Supabase à partir d'un client explicite ou des variables publiques.
+ * Retombe proprement sur `MockDataSource` si les variables d'environnement manquent.
+ */
+export function createSupabaseDataSource(envOrClient?: DataSourceEnv | SupabaseClient): DataSource {
+  return createSupabaseSource(envOrClient) ?? createMockDataSource();
+}
 
 const defaultSupabaseFactory: DataSourceFactory = (env) =>
   createSupabaseDataSource(env);
 
-let supabaseFactory: DataSourceFactory | null = defaultSupabaseFactory;
+let supabaseFactory: DataSourceFactory = defaultSupabaseFactory;
 let cachedSource: DataSource | null = null;
 let cachedSignature: string | null = null;
-
-/** Vérifie si les variables publiques de connexion à Supabase sont renseignées. */
-export function hasSupabaseEnv(env: DataSourceEnv = readPublicEnv()): boolean {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  return Boolean(url && anonKey);
-}
-
-/** Lit la source de données demandée dans `NEXT_PUBLIC_DATA_SOURCE` ("mock" par défaut). */
-export function getRequestedDataSourceKind(env: DataSourceEnv = readPublicEnv()): DataSourceKind {
-  const raw = env.NEXT_PUBLIC_DATA_SOURCE?.trim().toLowerCase();
-  return raw === "supabase" ? "supabase" : "mock";
-}
-
-/**
- * Résout le genre effectif de `DataSource` selon `NEXT_PUBLIC_DATA_SOURCE` et la
- * présence des variables Supabase (retombe proprement sur `"mock"` en leur absence).
- */
-export function resolveDataSourceKind(env: DataSourceEnv = readPublicEnv()): DataSourceKind {
-  if (
-    getRequestedDataSourceKind(env) === "supabase" &&
-    hasSupabaseEnv(env) &&
-    supabaseFactory !== null
-  ) {
-    return "supabase";
-  }
-  return "mock";
-}
 
 /**
  * Permet aux tests d'enregistrer une fabrique personnalisée de `DataSource` Supabase
@@ -71,22 +59,14 @@ export function resetDataSourceCache(): void {
 
 /** Instancie une `DataSource` selon l'environnement fourni. */
 export function createDataSource(env: DataSourceEnv = readPublicEnv()): DataSource {
-  if (
-    getRequestedDataSourceKind(env) === "supabase" &&
-    hasSupabaseEnv(env) &&
-    supabaseFactory !== null
-  ) {
-    return supabaseFactory(env);
-  }
-  return createMockDataSource();
+  return resolveDataSourceKind(env) === "supabase" ? supabaseFactory(env) : createMockDataSource();
 }
 
 function computeEnvSignature(env: DataSourceEnv): string {
   const requested = getRequestedDataSourceKind(env);
   const hasSb = hasSupabaseEnv(env) ? "1" : "0";
-  const hasFactory = supabaseFactory !== null ? "1" : "0";
   const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? "";
-  return `${requested}|${hasSb}|${hasFactory}|${url}`;
+  return `${requested}|${hasSb}|${url}`;
 }
 
 /**

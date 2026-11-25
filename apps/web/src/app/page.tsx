@@ -12,9 +12,14 @@ import {
   StatCard,
   buttonStyles,
 } from "@/components/ui";
+import { DataUnavailableNotice } from "@/components/site/DataUnavailableNotice";
 import { getDataSource } from "@/lib/data";
+import { loadOrFallback } from "@/lib/data/resilient";
 import { getDemoBlueprint } from "@/lib/demo-blueprint";
-import { getEngine } from "@/lib/engine";
+import { SOLVER_INFO } from "@/lib/engine-client";
+
+/** Données vivantes : rendue à chaque visite, jamais figée (ni lue) à la compilation. */
+export const dynamic = "force-dynamic";
 
 /** Invariants que le solveur prouve à chaque calcul (ARCHITECTURE.md §3.3). */
 const PROVEN_INVARIANTS = [
@@ -88,46 +93,45 @@ const GUARANTEES = [
 export default async function HomePage() {
   const dataSource = getDataSource();
   const blueprint = getDemoBlueprint();
-  const { solver } = getEngine();
-  const [catalog, queueStats] = await Promise.all([
+  const [catalog, { data: queueStats, unavailable }] = await Promise.all([
     dataSource.getCatalogSnapshot(),
-    dataSource.getQueueStats(),
+    loadOrFallback("accueil", () => dataSource.getQueueStats(), null),
   ]);
 
   const statItems = [
     {
       label: "Tâches en file",
-      value: queueStats.queued,
+      value: queueStats?.queued ?? "—",
       detail: "Prêtes à être réclamées via claim_task",
       accent: "emerald" as const,
     },
     {
       label: "Baux actifs",
-      value: queueStats.leased,
+      value: queueStats?.leased ?? "—",
       detail: "Machines de contributeurs au travail",
       accent: "sky" as const,
     },
     {
       label: "En revue par les pairs",
-      value: queueStats.in_review,
+      value: queueStats?.in_review ?? "—",
       detail: "Rejeu G2 et revue visuelle G3 en cours",
       accent: "amber" as const,
     },
     {
       label: "Acceptées (24 h)",
-      value: queueStats.accepted_24h,
+      value: queueStats?.accepted_24h ?? "—",
       detail: "Contributions validées par quorum",
       accent: "emerald" as const,
     },
     {
       label: "Contributeurs actifs (24 h)",
-      value: queueStats.active_contributors_24h,
+      value: queueStats?.active_contributors_24h ?? "—",
       detail: "Clés locales et Blender headless",
       accent: "sky" as const,
     },
     {
       label: "Entrées au catalogue",
-      value: queueStats.catalog_published,
+      value: queueStats?.catalog_published ?? "—",
       detail: `${catalog.assets.length} assets, ${catalog.materials.length} matériaux (instantané)`,
       accent: "default" as const,
     },
@@ -221,7 +225,7 @@ export default async function HomePage() {
 
               <CardFooter>
                 <span>Calculé dans votre navigateur</span>
-                <span className="font-mono text-slate-300">{solver.name} v{solver.version}</span>
+                <span className="font-mono text-slate-300">{SOLVER_INFO.name} v{SOLVER_INFO.version}</span>
               </CardFooter>
             </Card>
           </div>
@@ -241,6 +245,14 @@ export default async function HomePage() {
             Voir la file des tâches
           </Link>
         </div>
+
+        {unavailable ? (
+          <div className="mt-6">
+            <DataUnavailableNotice>
+              La base de contributions ne répond pas pour le moment. Le Studio et le catalogue restent utilisables.
+            </DataUnavailableNotice>
+          </div>
+        ) : null}
 
         <dl className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {statItems.map((item) => (

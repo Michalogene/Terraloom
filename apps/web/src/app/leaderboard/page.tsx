@@ -6,6 +6,9 @@ import {
 import { getDataSource } from "@/lib/data";
 import { buildPageMetadata } from "@/lib/site-metadata";
 
+/** Données vivantes : rendue à chaque visite, jamais figée (ni lue) à la compilation. */
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = buildPageMetadata({
   title: "Classement & Profils des Contributeurs",
   description:

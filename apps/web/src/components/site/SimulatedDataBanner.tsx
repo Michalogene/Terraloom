@@ -1,4 +1,4 @@
-import { getRequestedDataSourceKind, resolveDataSourceKind, type DataSourceEnv } from "@/lib/data";
+import { getRequestedDataSourceKind, resolveDataSourceKind, type DataSourceEnv } from "@/lib/data/kind";
 
 export interface SimulatedDataBannerProps {
   env?: DataSourceEnv;

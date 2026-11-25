@@ -25,7 +25,9 @@ import {
   VALIDATION_GATES,
   buildCliCommand,
   type CliProviderOption,
+  type CliShell,
 } from "./contribute-utils";
+import { readPublicEnv } from "@/lib/public-env";
 
 export interface CliSetupGuideProps {
   taskTypes: readonly TaskTypeRow[];
@@ -34,11 +36,34 @@ export interface CliSetupGuideProps {
   initialTaskTypeId?: TaskTypeId;
 }
 
+/** Options de `run` qui complètent les commandes générées (miroir de `terraloom run --help`). */
+const RUN_OPTIONS: ReadonlyArray<{ flag: string; role: string }> = [
+  { flag: "--save", role: "mémoriser les capacités et les types de cette machine" },
+  { flag: "--types a,b", role: "types de tâche à réclamer, ou « all »" },
+  { flag: "--max-tasks n", role: "s'arrêter après n tâches" },
+  { flag: "--once", role: "s'arrêter dès que la file est vide" },
+  { flag: "--model nom", role: "modèle d'IA (obligatoire avec Ollama)" },
+  { flag: "--max-usd 0.5", role: "plafond de dépense d'IA de la session, 1 $ par défaut" },
+];
+
+/** Variables d'environnement lues par le CLI (en plus des clés des fournisseurs). */
+const CLI_ENV_VARS: ReadonlyArray<{ name: string; role: string }> = [
+  { name: "TERRALOOM_SUPABASE_URL", role: "remplace --url" },
+  { name: "TERRALOOM_SUPABASE_ANON_KEY", role: "remplace --anon-key" },
+  { name: "TERRALOOM_CAPABILITIES", role: "remplace --capabilities" },
+  { name: "TERRALOOM_TASK_TYPES", role: "remplace --types" },
+  { name: "TERRALOOM_AI_PROVIDER", role: "remplace --ai-provider" },
+  { name: "TERRALOOM_AI_MODEL", role: "remplace --model" },
+  { name: "TERRALOOM_AI_MAX_USD", role: "remplace --max-usd" },
+  { name: "TERRALOOM_BLENDER", role: "chemin de l'exécutable de Blender" },
+  { name: "OLLAMA_HOST", role: "adresse d'Ollama, 127.0.0.1:11434 par défaut" },
+];
+
 const PROVIDER_LABELS: Record<CliProviderOption, string> = {
   anthropic: "Anthropic (ANTHROPIC_API_KEY locale)",
   google: "Google Gemini (GEMINI_API_KEY locale)",
   openai: "OpenAI (OPENAI_API_KEY locale)",
-  ollama: "Ollama local (0 € / hors ligne)",
+  ollama: "Ollama local (0 €, sans clé ; modèle à préciser)",
   none: "Aucune IA (Blender seul — Rejeu G2)",
 };
 
@@ -60,7 +85,8 @@ export function CliSetupGuide({
   const [selectedTaskType, setSelectedTaskType] = useState<
     TaskTypeId | undefined
   >(initialTaskTypeId);
-  const [onceMode, setOnceMode] = useState(false);
+  const [singleMode, setSingleMode] = useState(false);
+  const [shell, setShell] = useState<CliShell>("bash");
   const [copied, setCopied] = useState(false);
 
   const toggleCapability = (cap: Capability) => {
@@ -83,16 +109,20 @@ export function CliSetupGuide({
     setSelectedTaskType(nextType);
   };
 
-  const commandSpec = useMemo(
-    () =>
-      buildCliCommand({
-        capabilities,
-        provider,
-        taskTypeId: selectedTaskType,
-        once: onceMode,
-      }),
-    [capabilities, provider, selectedTaskType, onceMode],
-  );
+  const commandSpec = useMemo(() => {
+    const env = readPublicEnv();
+    return buildCliCommand({
+      capabilities,
+      provider,
+      taskTypeId: selectedTaskType,
+      single: singleMode,
+      shell,
+      project: {
+        url: env.NEXT_PUBLIC_SUPABASE_URL,
+        anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      },
+    });
+  }, [capabilities, provider, selectedTaskType, singleMode, shell]);
 
   const compatibleTaskTypes = useMemo(
     () =>
@@ -165,7 +195,7 @@ export function CliSetupGuide({
                 <Badge variant="sky">4 RPC atomiques</Badge>
               </div>
               <h4 className="mt-2 text-sm font-semibold text-slate-100">
-                {RPC.claimTask} → {RPC.heartbeatTask} → {RPC.submitTask}
+                {RPC.claimTask} → {RPC.heartbeatTask} → {RPC.submitTask} (ou {RPC.releaseTask})
               </h4>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
                 La sélection utilise <code className="font-mono text-sky-300">SELECT … FOR UPDATE SKIP LOCKED</code> : zéro collision entre contributeurs. La colonne <code className="font-mono">model_info</code> n&apos;enregistre que le nom du modèle et le nombre de jetons, jamais de secret.
@@ -200,7 +230,7 @@ export function CliSetupGuide({
                 Installation et configuration de votre agent local
               </CardTitle>
               <CardDescription>
-                Sélectionnez les capacités de votre machine pour générer la commande prête à exécuter dans votre terminal.
+                Il vous faut Node.js ≥ 22.12, git, une copie du dépôt et, pour les tâches d&apos;assets, Blender {ASSET_STANDARD.blenderVersion}. Sélectionnez les capacités de votre machine pour générer les commandes à exécuter à la racine du dépôt.
               </CardDescription>
             </div>
 
@@ -319,13 +349,13 @@ export function CliSetupGuide({
             <label className="flex items-center gap-2 text-xs text-slate-300">
               <input
                 type="checkbox"
-                checked={onceMode}
-                onChange={(e) => setOnceMode(e.target.checked)}
-                data-testid="cli-once-checkbox"
+                checked={singleMode}
+                onChange={(e) => setSingleMode(e.target.checked)}
+                data-testid="cli-single-checkbox"
                 className="h-4 w-4 rounded border-[#223042] bg-[#0b0f14] text-emerald-500"
               />
               <span>
-                Traiter une seule tâche puis quitter (<code className="font-mono">--once</code>)
+                Traiter une seule tâche puis quitter (<code className="font-mono">--max-tasks 1</code>)
               </span>
             </label>
           </div>
@@ -333,8 +363,8 @@ export function CliSetupGuide({
           {/* Terminal généré à droite */}
           <div className="flex flex-col justify-between space-y-4 lg:col-span-7">
             <div className="rounded-xl border border-[#223042] bg-[#070a0e] p-4">
-              <div className="flex items-center justify-between border-b border-[#1b2636] pb-2.5">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1b2636] pb-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs font-semibold text-emerald-300">
                     terminal — contributor-cli
                   </span>
@@ -346,6 +376,16 @@ export function CliSetupGuide({
                       : "0 clé API externe requise"}
                   </Badge>
                 </div>
+                <select
+                  value={shell}
+                  onChange={(e) => setShell(e.target.value as CliShell)}
+                  aria-label="Terminal utilisé"
+                  data-testid="cli-shell-select"
+                  className="rounded-lg border border-[#223042] bg-[#0b0f14] px-2 py-1 text-xs text-slate-100 focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="bash">macOS / Linux (bash, zsh)</option>
+                  <option value="powershell">Windows (PowerShell)</option>
+                </select>
                 <Button
                   type="button"
                   variant="outline"
@@ -363,6 +403,38 @@ export function CliSetupGuide({
               >
                 {commandSpec.fullScript}
               </pre>
+            </div>
+
+            <div
+              className="grid gap-3 rounded-xl border border-[#223042] bg-[#0b0f14]/80 p-3.5 text-xs sm:grid-cols-2"
+              data-testid="cli-reference"
+            >
+              <div>
+                <span className="font-semibold text-slate-200">
+                  Autres options de <code className="font-mono">run</code>
+                </span>
+                <dl className="mt-2 space-y-1.5">
+                  {RUN_OPTIONS.map((o) => (
+                    <div key={o.flag}>
+                      <dt className="font-mono text-emerald-300">{o.flag}</dt>
+                      <dd className="text-slate-400">{o.role}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-200">
+                  Variables d&apos;environnement
+                </span>
+                <dl className="mt-2 space-y-1.5">
+                  {CLI_ENV_VARS.map((v) => (
+                    <div key={v.name}>
+                      <dt className="font-mono break-all text-sky-300">{v.name}</dt>
+                      <dd className="text-slate-400">{v.role}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             </div>
 
             <div className="rounded-xl border border-[#223042] bg-[#0b0f14]/80 p-3.5 text-xs">

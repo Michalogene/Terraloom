@@ -15,7 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui";
 import { WorldCanvas } from "@/features/viewer/WorldCanvas";
-import { getEngine } from "@/lib/engine";
+import { SOLVER_INFO } from "@/lib/engine-client";
 import { BlueprintEditor } from "./BlueprintEditor";
 import { ExportPanel } from "./ExportPanel";
 import { PromptPanel } from "./PromptPanel";
@@ -92,7 +92,6 @@ export function StudioShell({
   const totalInstances = activeWorld ? countInstances(activeWorld) : 0;
   const invariants = activeWorld?.report.invariants ?? [];
   const passedInvariants = invariants.filter((inv) => inv.passed).length;
-  const engineInfo = getEngine().solver;
 
   return (
     <div
@@ -105,7 +104,7 @@ export function StudioShell({
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="emerald">Studio Terraloom</Badge>
             <Badge variant="amber">
-              {engineInfo.name} v{engineInfo.version}
+              {SOLVER_INFO.name} v{SOLVER_INFO.version}
             </Badge>
             {activeCatalog ? (
               <Badge

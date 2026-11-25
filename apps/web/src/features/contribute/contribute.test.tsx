@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import ContributePage from "@/app/contribute/page";
@@ -37,24 +39,42 @@ describe("Contribuer G11 — Protocole CLI, file de tâches en direct, détail &
       taskTypeId: "asset.create",
     });
     expect(fullSpec.requiresAiKey).toBe(true);
-    expect(fullSpec.fullScript).toContain("ANTHROPIC_API_KEY");
+    expect(fullSpec.keyLine).toBe('export ANTHROPIC_API_KEY="sk-ant-..."');
     expect(fullSpec.fullScript).toContain("JAMAIS envoyée à Terraloom");
-    expect(fullSpec.runCommand).toContain("--capabilities llm,blender");
-    expect(fullSpec.runCommand).toContain("--provider anthropic");
-    expect(fullSpec.runCommand).toContain("--type asset.create");
+    expect(fullSpec.runCommand).toBe(
+      'npm --prefix packages run cli -- run --capabilities "llm,blender" --ai-provider anthropic --types asset.create',
+    );
 
     // Mode Rejeu déterministe G2 (Blender seul, aucun crédit ni clé IA)
     const replaySpec = buildCliCommand({
       capabilities: ["blender"],
       provider: "none",
       taskTypeId: "asset.verify.replay",
-      once: true,
+      single: true,
     });
     expect(replaySpec.requiresAiKey).toBe(false);
     expect(replaySpec.fullScript).not.toContain("API_KEY=");
-    expect(replaySpec.runCommand).toContain("--capabilities blender");
-    expect(replaySpec.runCommand).toContain("--type asset.verify.replay");
-    expect(replaySpec.runCommand).toContain("--once");
+    expect(replaySpec.runCommand).toBe(
+      "npm --prefix packages run cli -- run --capabilities blender --types asset.verify.replay --max-tasks 1",
+    );
+
+    // Ollama : aucune clé, mais un modèle (le CLI n'en a pas par défaut). PowerShell : autre syntaxe.
+    const ollama = buildCliCommand({ capabilities: ["llm"], provider: "ollama", untilEmpty: true });
+    expect(ollama.keyLine).toBeNull();
+    expect(ollama.runCommand).toMatch(/--ai-provider ollama --model \S+ --once$/);
+    expect(
+      buildCliCommand({ capabilities: ["llm"], provider: "google", shell: "powershell" }).keyLine,
+    ).toBe('$env:GEMINI_API_KEY = "AIza..."');
+
+    // Le projet du site est repris tel quel.
+    expect(
+      buildCliCommand({
+        capabilities: ["blender"],
+        project: { url: "https://abc.supabase.co", anonKey: "sb_publishable_x" },
+      }).loginCommand,
+    ).toBe(
+      "npm --prefix packages run cli -- login --url https://abc.supabase.co --anon-key sb_publishable_x",
+    );
 
     // Vérification des 3 niveaux de liberté et des 5 portes G0..G4
     expect(BLENDER_FREEDOM_LEVELS.map((l) => l.level)).toEqual(["A", "B", "C"]);
@@ -74,6 +94,64 @@ describe("Contribuer G11 — Protocole CLI, file de tâches en direct, détail &
     expect(cliHtml).toContain("validation-gate-G1");
     expect(cliHtml).toContain("validation-gate-G2");
     expect(cliHtml).toContain("freedom-level-A");
+  });
+
+  it("n'affiche que des commandes, options et variables qui existent dans le vrai contributor-cli", async () => {
+    const taskTypes = await getDataSource().listTaskTypes();
+    const root = path.resolve(import.meta.dirname, "../../../../..");
+    const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
+    const commands = read("packages/contributor-cli/src/commands.ts");
+    const declaredCommands = [...commands.matchAll(/\.command\("([a-z]+)"\)/g)].map((m) => m[1]);
+    const declaredFlags = new Set(
+      [...commands.matchAll(/\.option\("(?:-\w, )?(--[a-z-]+)/g)].map((m) => m[1]),
+    );
+    const sources = [
+      "packages/contributor-cli/src/config.ts",
+      "packages/contributor-cli/src/providers/index.ts",
+      "packages/contributor-cli/src/providers/anthropic.ts",
+      "packages/contributor-cli/src/providers/google.ts",
+      "packages/contributor-cli/src/providers/openai.ts",
+      "packages/contributor-cli/src/providers/ollama.ts",
+      "packages/blender-sdk/src/locate.ts",
+    ]
+      .map(read)
+      .join("\n");
+    expect(declaredCommands).toEqual(expect.arrayContaining(["login", "doctor", "run"]));
+
+    const rootScripts = JSON.parse(read("package.json")).scripts;
+    const packagesScripts = JSON.parse(read("packages/package.json")).scripts;
+    expect(rootScripts["setup:claude"]).toBeDefined();
+    expect(packagesScripts.cli).toContain("contributor-cli/src/main.ts");
+
+    const texts = [
+      renderToStaticMarkup(<CliSetupGuide taskTypes={taskTypes} />).replace(/<[^>]+>/g, "\n"),
+      ...(["anthropic", "google", "openai", "ollama", "none"] as const).flatMap((provider) =>
+        (["bash", "powershell"] as const).map(
+          (shell) =>
+            buildCliCommand({
+              capabilities: ["llm", "vision", "blender"],
+              provider,
+              shell,
+              taskTypeId: "asset.create",
+              single: true,
+              untilEmpty: true,
+            }).fullScript,
+        ),
+      ),
+    ];
+    for (const text of texts) {
+      for (const [, command] of text.matchAll(/run cli -- ([a-z]+)/g)) {
+        expect(declaredCommands).toContain(command);
+      }
+      for (const [flag] of text.matchAll(/(?<![\w-])--[a-z][a-z-]+/g)) {
+        // `npm --prefix` est la seule option qui n'appartient pas au CLI.
+        if (flag !== "--prefix") expect(declaredFlags).toContain(flag);
+      }
+      for (const [name] of text.matchAll(/\b[A-Z]+(?:_[A-Z]+)*_(?:API_KEY|HOST|URL|ANON_KEY|CAPABILITIES|TASK_TYPES|PROVIDER|MODEL|MAX_USD|BLENDER)\b|TERRALOOM_BLENDER/g)) {
+        expect(sources).toContain(`"${name}"`);
+      }
+      expect(text).not.toContain("npx ");
+    }
   });
 
   it("filtre la file de micro-tâches et valide les charges utiles typées par TASK_PAYLOAD_SCHEMAS", async () => {

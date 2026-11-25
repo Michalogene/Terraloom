@@ -1,7 +1,7 @@
 import { readPublicEnv } from "@/lib/public-env";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProfileRowSchema, type ProfileRow } from "@terraloom/contracts";
-import { hasSupabaseEnv, resolveDataSourceKind, type DataSourceEnv } from "@/lib/data";
+import { hasSupabaseEnv, resolveDataSourceKind, type DataSourceEnv } from "@/lib/data/kind";
 
 /** Résumé de l'état de session de l'utilisateur courant. */
 export interface AuthenticatedSessionInfo {

@@ -229,9 +229,11 @@ Pendant la phase parallèle, `apps/` n'importait que `@terraloom/contracts`. Dep
 
 ### 6.3 Le point d'intégration
 
-`apps/web/src/lib/engine.ts` est l'unique endroit où le site obtient ses moteurs (`getEngine(): EngineBundle`). Depuis la phase d'intégration (§10), il renvoie les vrais : `@terraloom/world-solver` et `@terraloom/exporters`. Les mocks ne servent plus qu'aux données communautaires de démonstration (bandeau « Données simulées » sur tout le site) et à la réponse d'IA simulée du Studio, signalée comme telle.
+`apps/web/src/lib/engine.ts` est le point d'où le site obtient ses moteurs (`getEngine(): EngineBundle`) : `@terraloom/world-solver` et `@terraloom/exporters`, les vrais depuis la phase d'intégration (§10). Il est réservé au Web Worker, au serveur et aux tests ; le fil principal du navigateur passe par `engine-client.ts` (kit de rédaction, identité du solveur), qui n'embarque ni le solveur ni les exporteurs. Les mocks ne servent plus qu'aux tests et aux données communautaires de démonstration (bandeau « Données simulées » sur tout le site), chargées à la demande.
 
-- **Aucun calcul sur le serveur.** Le Studio et `/maps/[id]` ne transportent que le blueprint ; le monde est résolu dans le Web Worker du visiteur.
+- **Aucun calcul sur le serveur.** Le Studio et `/maps/[id]` ne transportent que le blueprint ; le monde est résolu dans le Web Worker du visiteur. L'archive `.tlw` y est écrite aussi.
+- **Base injoignable.** `next build` ne lit jamais Supabase (pages de données en `force-dynamic`) ; l'accueil et `/contribute` s'affichent alors en mode dégradé.
+- **Session.** `src/proxy.ts` rafraîchit la session avant `/maps`, et `lib/data/server.ts` lit la base avec elle : l'auteur d'une map privée y accède, la RLS la cache aux autres.
 - **Catalogue.** `apps/web/src/lib/catalog/loader.ts` lit l'instantané statique (`NEXT_PUBLIC_CATALOG_URL`), jamais la base, et le complète par `@terraloom/starter-catalog` : le socle minimal (biomes, sols, un kit, ambiances) qui rend un monde calculable à froid. Version combinée : `<publiée>+starter-<n>`. Une map enregistrée relit l'instantané immuable de SA version ; s'il est introuvable, l'interface le dit.
 - **Variables publiques.** Next.js n'inscrit dans le bundle que les accès littéraux `process.env.NEXT_PUBLIC_*` : ils sont tous dans `apps/web/src/lib/public-env.ts`.
 

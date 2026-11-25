@@ -5,8 +5,11 @@ import {
   loadMapsWorkspaceData,
   type MapGalleryFilter,
 } from "@/features/maps";
-import { getDataSource } from "@/lib/data";
+import { getRequestDataSource } from "@/lib/data/server";
 import { buildPageMetadata } from "@/lib/site-metadata";
+
+/** Données vivantes : rendue à chaque visite avec la session du visiteur, jamais figée (ni lue) à la compilation. */
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Galerie de maps",
@@ -31,7 +34,7 @@ export default async function MapsPage({ searchParams }: MapsPageProps = {}) {
   const resolvedParams = searchParams
     ? await Promise.resolve(searchParams)
     : {};
-  const data = await loadMapsWorkspaceData(getDataSource());
+  const data = await loadMapsWorkspaceData(await getRequestDataSource());
 
   const parsedArchetype = resolvedParams.archetype
     ? TerrainArchetypeSchema.safeParse(resolvedParams.archetype)

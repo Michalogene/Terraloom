@@ -6,7 +6,7 @@ Le calcul IA et Blender se fait chez les contributeurs ; la génération de map 
 
 ## Installation
 
-Prérequis : Node.js ≥ 20.11, git. Blender n'est requis que pour produire des assets.
+Prérequis : Node.js ≥ 22.12, git. Blender n'est requis que pour produire des assets.
 
 ```bash
 npm run setup

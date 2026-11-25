@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Moteur déterministe : MapBlueprint + catalogue -> WorldSolution. Pur TypeScript, tourne dans un Web Worker.",
+  "sideEffects": false,
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
     "@terraloom/contracts": "*"

@@ -1,8 +1,10 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { unstable_rethrow } from "next/navigation";
 import { readPublicEnv } from "@/lib/public-env";
 import { getSupabasePublicConfig, type EnvRecord } from "./client";
+import { SUPABASE_SERVER_OPTIONS } from "./server-options";
 
 /** Interface minimale d'un magasin de cookies serveur (compatible Next.js `cookies()`). */
 export interface ServerCookieStore {
@@ -32,9 +34,11 @@ export async function createSupabaseServerClient(
   if (!cookieStore) {
     try {
       cookieStore = await cookies();
-    } catch {
-      // Hors contexte de requête Next.js (ex. génération statique ou test unitaire) :
-      // on retombe sur un magasin de cookies vide en lecture seule.
+    } catch (error) {
+      // Signaux internes de Next.js (« cette page est dynamique ») : jamais avalés, sinon la page
+      // serait figée à la compilation sans session.
+      unstable_rethrow(error);
+      // Hors contexte de requête (test unitaire, script) : magasin de cookies vide en lecture seule.
       cookieStore = {
         getAll: () => [],
       };
@@ -42,6 +46,7 @@ export async function createSupabaseServerClient(
   }
 
   return createServerClient(config.url, config.anonKey, {
+    ...SUPABASE_SERVER_OPTIONS,
     cookies: {
       getAll() {
         return cookieStore.getAll();
@@ -56,7 +61,7 @@ export async function createSupabaseServerClient(
           }
         } catch {
           // Appelé depuis un Server Component où l'écriture de cookies n'est pas permise :
-          // la route /auth/callback ou le navigateur gère le rafraîchissement de session.
+          // `src/proxy.ts`, la route /auth/callback ou le navigateur rafraîchissent la session.
         }
       },
     },

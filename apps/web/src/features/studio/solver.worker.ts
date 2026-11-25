@@ -1,10 +1,12 @@
 import type {
   CatalogSnapshot,
+  ExportTarget,
   MapBlueprint,
   SolveProgress,
   WorldSolution,
 } from "@terraloom/contracts";
 import { getEngine } from "@/lib/engine";
+import { buildZipArchive, type PackagedFileInfo } from "./download";
 
 /** Messages envoyés du fil principal vers le Web Worker du solveur. */
 export type SolverWorkerIncomingMessage =
@@ -14,6 +16,14 @@ export type SolverWorkerIncomingMessage =
       blueprint: MapBlueprint;
       catalog: CatalogSnapshot;
       terrainResolution?: number;
+    }
+  | {
+      /** Écrit le World Package d'un monde et l'archive en `.tlw`. */
+      type: "export";
+      requestId: string;
+      world: WorldSolution;
+      target: ExportTarget;
+      embedAssets: boolean;
     }
   | {
       type: "cancel";
@@ -31,6 +41,13 @@ export type SolverWorkerOutgoingMessage =
       type: "complete";
       requestId: string;
       world: WorldSolution;
+    }
+  | {
+      type: "exported";
+      requestId: string;
+      /** Archive complète ; son tampon est transféré, pas copié. */
+      zipBytes: Uint8Array;
+      files: PackagedFileInfo[];
     }
   | {
       type: "cancelled";
@@ -82,7 +99,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 /**
- * Crée une instance d'exécution du protocole Worker du `WorldSolver`.
+ * Crée une instance d'exécution du protocole Worker (calcul d'un monde, export d'un World Package).
  *
  * Utilisé à la fois par l'écouteur global du vrai Web Worker et par le pont
  * de repli / test unitaire hors navigateur.
@@ -95,6 +112,48 @@ export function createSolverWorkerRuntime(postMessage: SolverWorkerPostMessage) 
       const active = controllers.get(msg.requestId);
       if (active) {
         active.abort();
+        controllers.delete(msg.requestId);
+      }
+      return;
+    }
+
+    if (msg.type === "export") {
+      const controller = new AbortController();
+      controllers.set(msg.requestId, controller);
+      try {
+        const exporter = getEngine().exporters[msg.target];
+        if (!exporter) {
+          throw new Error(`Exporteur introuvable pour la cible "${msg.target}".`);
+        }
+        const files = await exporter.export(msg.world, {
+          embedAssets: msg.embedAssets,
+          signal: controller.signal,
+        });
+        const zipBytes = buildZipArchive(files);
+        controller.signal.throwIfAborted();
+        postMessage(
+          {
+            type: "exported",
+            requestId: msg.requestId,
+            zipBytes,
+            files: files.map((f) => ({ path: f.path, byteLength: f.data.byteLength })),
+          },
+          [zipBytes.buffer as ArrayBuffer],
+        );
+      } catch (error) {
+        if (controller.signal.aborted || isAbortError(error)) {
+          postMessage({ type: "cancelled", requestId: msg.requestId });
+          return;
+        }
+        postMessage({
+          type: "error",
+          requestId: msg.requestId,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Échec lors de l'export du World Package.",
+        });
+      } finally {
         controllers.delete(msg.requestId);
       }
       return;

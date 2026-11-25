@@ -14,8 +14,20 @@ import {
   type WorldSolution,
 } from "@terraloom/contracts";
 import { loadCatalog, type CatalogOrigin } from "@/lib/catalog/loader";
-import { getEngine, mockLlmBlueprintResponse } from "@/lib/engine";
-import { exportWorldToZip, type ExportWorldZipResult } from "./download";
+import { simulateLlmBlueprintResponse } from "@/lib/demo-blueprint";
+import { getAuthoringKit, isBlockingIssue } from "@/lib/engine-client";
+import { exportWorldToZip, type ExportWorldZipResult } from "./export-job";
+import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  callProviderDirectlyFromBrowser,
+  type StudioLlmProvider,
+} from "./llm-providers";
+
+export {
+  DEFAULT_MODEL_BY_PROVIDER,
+  callProviderDirectlyFromBrowser,
+  type StudioLlmProvider,
+};
 
 /** Clé de stockage local (navigateur uniquement) pour la clé API personnelle de l'utilisateur. */
 export const STUDIO_API_KEY_STORAGE_KEY = "terraloom.studio.llm_api_key";
@@ -25,9 +37,6 @@ export const STUDIO_PROVIDER_STORAGE_KEY = "terraloom.studio.llm_provider";
 
 /** Mode d'interaction avec l'IA pour rédiger le `MapBlueprint`. */
 export type StudioAiMode = "copy_paste" | "api_key";
-
-/** Fournisseurs IA compatibles avec un appel direct depuis le navigateur. */
-export type StudioLlmProvider = "openai" | "anthropic" | "gemini";
 
 /** État du cycle de résolution du `WorldSolver`. */
 export type StudioSolverStatus =
@@ -53,12 +62,6 @@ export const DEFAULT_STUDIO_SIZE_M = 1024;
 export const DEFAULT_STUDIO_SEED = 20261116;
 
 export const STUDIO_SIZE_PRESETS_M = [512, 1024, 2048, 4096] as const;
-
-export const DEFAULT_MODEL_BY_PROVIDER: Record<StudioLlmProvider, string> = {
-  openai: "gpt-4o-mini",
-  anthropic: "claude-3-5-sonnet-latest",
-  gemini: "gemini-2.5-flash",
-};
 
 function readBrowserStorage(key: string): string | null {
   if (typeof window === "undefined") return null;
@@ -128,115 +131,17 @@ export function validateBlueprintCandidate(
 }
 
 /**
- * Appelle directement l'API du fournisseur IA depuis le navigateur de l'utilisateur.
- * Aucune clé ni aucun prompt ne transite par un serveur Terraloom.
+ * Sépare les problèmes bloquants des remarques du kit de rédaction. Une réponse acceptée peut porter
+ * des remarques (JSON réparé, clé inconnue, kit inadapté au biome…) : elles s'affichent sans bloquer.
  */
-export async function callProviderDirectlyFromBrowser(params: {
-  provider: StudioLlmProvider;
-  model: string;
-  apiKey: string;
-  prompt: LlmPrompt;
-  fetchImpl?: typeof fetch;
-}): Promise<string> {
-  const { provider, model, apiKey, prompt } = params;
-  const trimmedKey = apiKey.trim();
-  if (!trimmedKey) {
-    throw new Error(
-      "Veuillez saisir votre clé API personnelle (stockée uniquement dans ce navigateur) ou utiliser le mode copier-coller.",
-    );
-  }
-
-  const doFetch = params.fetchImpl ?? globalThis.fetch;
-  if (typeof doFetch !== "function") {
-    throw new Error("API fetch indisponible dans cet environnement.");
-  }
-
-  if (provider === "openai") {
-    const response = await doFetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${trimmedKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: prompt.system },
-          { role: "user", content: prompt.user },
-        ],
-      }),
-    });
-    if (!response.ok) {
-      throw new Error(`Erreur OpenAI (${response.status})`);
-    }
-    const payload = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
-    };
-    const text = payload.choices?.[0]?.message?.content;
-    if (!text) {
-      throw new Error("Réponse vide reçue d'OpenAI.");
-    }
-    return text;
-  }
-
-  if (provider === "anthropic") {
-    const response = await doFetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": trimmedKey,
-        "anthropic-version": "2023-06-01",
-        "anthropic-dangerous-direct-browser-access": "true",
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 4096,
-        system: prompt.system,
-        messages: [{ role: "user", content: prompt.user }],
-      }),
-    });
-    if (!response.ok) {
-      throw new Error(`Erreur Anthropic (${response.status})`);
-    }
-    const payload = (await response.json()) as {
-      content?: Array<{ type?: string; text?: string }>;
-    };
-    const text = payload.content?.find((block) => typeof block.text === "string")?.text;
-    if (!text) {
-      throw new Error("Réponse vide reçue d'Anthropic.");
-    }
-    return text;
-  }
-
-  // Fournisseur Google Gemini
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model,
-  )}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
-  const response = await doFetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: prompt.system }] },
-      contents: [{ role: "user", parts: [{ text: prompt.user }] }],
-      generationConfig: { responseMimeType: "application/json" },
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(`Erreur Gemini (${response.status})`);
-  }
-  const payload = (await response.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
+export function splitAuthoringIssues(issues: readonly ContractIssue[]): {
+  parseIssues: ContractIssue[];
+  parseWarnings: ContractIssue[];
+} {
+  return {
+    parseIssues: issues.filter(isBlockingIssue),
+    parseWarnings: issues.filter((issue) => !isBlockingIssue(issue)),
   };
-  const text = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new Error("Réponse vide reçue de Gemini.");
-  }
-  return text;
 }
 
 export interface StudioState {
@@ -260,7 +165,10 @@ export interface StudioState {
   catalogNotice: string | null;
   builtPrompt: LlmPrompt | null;
   rawResponseText: string;
+  /** Problèmes bloquants de la dernière réponse analysée. */
   parseIssues: ContractIssue[];
+  /** Remarques non bloquantes du kit de rédaction sur la dernière réponse analysée. */
+  parseWarnings: ContractIssue[];
 
   // Éditeur de Blueprint (G9 : Formulaire + JSON + ContractIssue[])
   editorMode: BlueprintEditorMode;
@@ -369,6 +277,7 @@ const initialBaseState = {
   builtPrompt: null as LlmPrompt | null,
   rawResponseText: "",
   parseIssues: [] as ContractIssue[],
+  parseWarnings: [] as ContractIssue[],
   editorMode: "form" as BlueprintEditorMode,
   blueprintJsonText: "",
   blueprintIssues: [] as ContractIssue[],
@@ -453,7 +362,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       sizeM: blueprint.world.sizeM,
       seed: blueprint.seed,
     };
-    const builtPrompt = getEngine().authoring.buildPrompt(request, catalog);
+    const builtPrompt = getAuthoringKit().buildPrompt(request, catalog);
     const formattedBlueprintJson = JSON.stringify(blueprint, null, 2);
     const rawResponseText = current.rawResponseText || formattedBlueprintJson;
     const blueprintJsonText = current.blueprintJsonText || formattedBlueprintJson;
@@ -495,7 +404,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   buildAuthoringPrompt: async (catalogOverride) => {
     const catalog = catalogOverride ?? (await get().ensureCatalog());
     const request = get().getRequest();
-    const builtPrompt = getEngine().authoring.buildPrompt(request, catalog);
+    const builtPrompt = getAuthoringKit().buildPrompt(request, catalog);
     set({ builtPrompt, catalog });
     return builtPrompt;
   },
@@ -509,7 +418,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (textOverride !== undefined) {
       set({ rawResponseText: textOverride });
     }
-    const result = getEngine().authoring.parseResponse(rawText, request, catalog);
+    const result = getAuthoringKit().parseResponse(rawText, request, catalog);
+    const { parseIssues, parseWarnings } = splitAuthoringIssues(result.issues);
     if (result.ok) {
       const formattedJson = JSON.stringify(result.blueprint, null, 2);
       set({
@@ -517,6 +427,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         blueprintJsonText: formattedJson,
         blueprintIssues: [],
         parseIssues: [],
+        parseWarnings,
         llmError: null,
         seed: result.blueprint.seed,
         sizeM: result.blueprint.world.sizeM,
@@ -524,8 +435,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
     } else {
       set({
-        parseIssues: result.issues,
-        blueprintIssues: result.issues,
+        parseIssues,
+        parseWarnings,
+        blueprintIssues: parseIssues,
       });
     }
     return result;
@@ -534,13 +446,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   simulateAiResponse: async (catalogOverride) => {
     const catalog = catalogOverride ?? (await get().ensureCatalog());
     const request = get().getRequest();
-    const builtPrompt = getEngine().authoring.buildPrompt(request, catalog);
-    const simulatedText = mockLlmBlueprintResponse(request);
-    const parsed = getEngine().authoring.parseResponse(
+    const builtPrompt = getAuthoringKit().buildPrompt(request, catalog);
+    const simulatedText = simulateLlmBlueprintResponse(request);
+    const parsed = getAuthoringKit().parseResponse(
       simulatedText,
       request,
       catalog,
     );
+    const { parseIssues, parseWarnings } = splitAuthoringIssues(parsed.issues);
 
     set({
       catalog,
@@ -550,8 +463,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ? JSON.stringify(parsed.blueprint, null, 2)
         : simulatedText,
       blueprint: parsed.ok ? parsed.blueprint : get().blueprint,
-      parseIssues: parsed.issues,
-      blueprintIssues: parsed.issues,
+      parseIssues,
+      parseWarnings,
+      blueprintIssues: parseIssues,
       llmStatus: "idle",
       llmError: null,
     });
@@ -562,7 +476,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   requestAiBlueprintWithBrowserKey: async (options) => {
     const catalog = options?.catalogOverride ?? (await get().ensureCatalog());
     const request = get().getRequest();
-    const builtPrompt = getEngine().authoring.buildPrompt(request, catalog);
+    const builtPrompt = getAuthoringKit().buildPrompt(request, catalog);
     set({ builtPrompt, catalog, llmStatus: "calling", llmError: null });
 
     try {
@@ -614,7 +528,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           message: "Le JSON du blueprint n'est pas syntaxiquement valide.",
         },
       ];
-      set({ blueprintIssues: issues, parseIssues: issues });
+      set({ blueprintIssues: issues, parseIssues: issues, parseWarnings: [] });
       return { ok: false, blueprint: null, issues };
     }
 
@@ -627,6 +541,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         rawResponseText: formatted,
         blueprintIssues: [],
         parseIssues: [],
+        parseWarnings: [],
         seed: result.blueprint.seed,
         sizeM: result.blueprint.world.sizeM,
         prompt: result.blueprint.prompt,
@@ -635,6 +550,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set({
         blueprintIssues: result.issues,
         parseIssues: result.issues,
+        parseWarnings: [],
       });
     }
     return result;
@@ -666,6 +582,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         rawResponseText: formatted,
         blueprintIssues: [],
         parseIssues: [],
+        parseWarnings: [],
         seed: result.blueprint.seed,
         sizeM: result.blueprint.world.sizeM,
         prompt: result.blueprint.prompt,
@@ -677,6 +594,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         blueprintJsonText: formatted,
         blueprintIssues: result.issues,
         parseIssues: result.issues,
+        parseWarnings: [],
       });
     }
     return result;
