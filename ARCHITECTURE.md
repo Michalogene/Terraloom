@@ -7,7 +7,7 @@
 ## 0. L'essentiel en une minute
 
 - **Agent-first.** Le développeur demande à **son** IA de code (Claude Code, Cursor, Codex), en local, de créer un monde 3D à partir du catalogue communautaire : modèles, matériaux PBR, biomes, styles, ambiances. Le résultat visé est cohérent, texturé en PBR et exploitable dans un moteur de jeu. Le photoréalisme n'est pas promis.
-- **L'entrée principale est locale** : un CLI et un serveur MCP **[étape 1]**, au-dessus des moteurs qui existent déjà. Le site est secondaire : trois pages (Accueil, Studio, Catalogue) **[étape 5]**.
+- **L'entrée principale est locale** : un CLI **[existe]** et un serveur MCP **[étape 1]**, façades de `packages/agent`, au-dessus des moteurs qui existent déjà. Le site est secondaire : trois pages (Accueil, Studio, Catalogue) **[étape 5]**.
 - **L'agent EST l'IA.** Terraloom n'appelle aucun modèle, ne demande et ne stocke aucune clé d'API.
 - **L'IA n'écrit ni géométrie, ni coordonnées, ni code exécuté.** Elle écrit des recettes JSON validées : une intention (`MapBlueprint`) ou les paramètres d'un générateur testé (`AssetRecipe`). Un solveur déterministe calcule tout le reste, en local.
 - **Aucun serveur de calcul.** Tout tourne sur la machine du développeur ; le centre n'est qu'un dépôt Git et des fichiers statiques.
@@ -42,8 +42,8 @@
 | **0 € de serveur et d'IA** | Aucun calcul central : IA, solveur et Blender tournent chez l'utilisateur. Le catalogue consommé est un **fichier statique** ; générer un monde ne touche jamais une base de données. |
 | **Aucune clé d'API stockée ni demandée** | L'agent du développeur est l'IA : Terraloom n'appelle aucun fournisseur. Les clés lues dans l'environnement par `contributor-cli` et dans le `localStorage` par le site sont un héritage **[gelé]** : ne pas les étendre ; celles du site sont retirées à l'étape 5. |
 | **Rien de ce que l'IA ou le catalogue écrit n'est exécuté** | Recettes JSON validées par Zod et JSON Schema, interprétées par du code figé et testé (§2). |
-| **Le catalogue n'est pas de confiance pour l'agent** | Le texte du catalogue entre dans un agent doté d'un terminal. Les réponses MCP sont surtout structurées, les textes bornés et échappés ; une entrée du catalogue n'est jamais présentée comme une instruction **[étape 1]**. |
-| **Reproductible** | Même blueprint, même graine, mêmes versions ⇒ même monde (§3.4). La version du catalogue est verrouillée par projet dans `terraloom.lock` **[étape 1]**. |
+| **Le catalogue n'est pas de confiance pour l'agent** | Le texte du catalogue entre dans un agent doté d'un terminal. Les réponses MCP sont surtout structurées, les textes bornés et échappés ; une entrée du catalogue n'est jamais présentée comme une instruction (`packages/agent/src/text.ts`) **[existe]**. |
+| **Reproductible** | Même blueprint, même graine, mêmes versions ⇒ même monde (§3.4). La version du catalogue est verrouillée par projet dans `terraloom.lock` **[existe]**. |
 | **Codé par des agents** | TypeScript strict, Zod, Next.js, Three.js, Python `bpy`. Une vérification automatique par dossier (`verify:*`) ; les invariants métier sont des tests. |
 
 ---
@@ -319,13 +319,14 @@ Deux points restent ouverts. `LicenseSchema` accepte encore `CC-BY-4.0`, `MIT` e
 │  ├─ starter-catalog/        catalogue de départ (CC0-1.0)
 │  ├─ blender-sdk/            src/ (TypeScript) · python/terraloom_blender/ (runtime Blender)
 │  ├─ contributor-cli/        outil de la file de tâches [gelé] ; contrôles de plausibilité et Publisher à adapter
-│  └─ exporters/              World Package + importers/{godot,unity,unreal}/
+│  ├─ exporters/              World Package + importers/{godot,unity,unreal}/
+│  └─ agent/                  cœur local de l'agent : catalogue, verrou, aperçu, construction Godot ; CLI (puis MCP)
 ├─ apps/                      ══ COULOIR GEMINI ══ (racine npm n° 2)
 │  └─ web/                    Next.js : le site (secondaire)
 └─ .github/workflows/         Publisher [gelé]
 ```
 
-L'emplacement du CLI + MCP et celui des fichiers JSON du catalogue sont à fixer aux étapes 1 et 4.
+L'emplacement des fichiers JSON du catalogue est à fixer à l'étape 4.
 
 ---
 
@@ -355,6 +356,7 @@ La source de vérité exécutable est `scripts/lanes.config.mjs`.
 | `packages/exporters/**` | ✍️ écrit | 👁️ lecture seule |
 | `packages/blender-sdk/**` | ✍️ écrit | 🚫 ne lit pas |
 | `packages/contributor-cli/**` | ✍️ écrit | 🚫 ne lit pas, sauf `README.md` |
+| `packages/agent/**` | ✍️ écrit | 🚫 ne lit pas |
 | `packages/package.json`, `packages/package-lock.json`, `packages/tsconfig.json`, `packages/vitest.config.ts` | ✍️ écrit | 🚫 ne lit pas |
 | `.github/**` | ✍️ écrit | 🚫 ne touche pas |
 | `TRACK_CLAUDE.md` | ✍️ écrit | 🚫 ne lit pas |

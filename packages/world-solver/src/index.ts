@@ -39,6 +39,8 @@ export {
   type LlmTurn,
   type TerraloomAuthoringKit,
 } from "./authoring";
+export { parseLenientJson } from "./authoring/lenient-json";
+export { foldText, isRoadMaterial, relevance, selectRelevant, wordsOf } from "./authoring/prompt";
 
 // ---- briques numériques
 export { Field2D, type Field2DPlacement } from "./core/field";

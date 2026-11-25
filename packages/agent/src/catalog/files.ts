@@ -1,0 +1,54 @@
+/**
+ * Téléchargeur des fichiers d'un paquet (GLB, textures), branché sur l'exporteur.
+ *
+ * Un fichier dont l'empreinte est connue (champ `sha256` d'un LOD) est cherché dans le cache puis vérifié.
+ * Les autres le sont par le fragment d'empreinte que le Publisher met dans leur nom
+ * (`baseColor.<16 chiffres>.png`) ; sans ce fragment, le fichier est compté comme non vérifié.
+ */
+import type { CatalogSnapshot } from "@terraloom/contracts";
+import type { FetchBytes } from "@terraloom/exporters";
+import { TerraloomError } from "../errors";
+import { download, safeUrl, sha256 } from "../io/http";
+import type { ContentCache } from "./cache";
+
+export const MAX_FILE_BYTES = 64 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+
+export interface FileStats {
+  verified: number;
+  unverified: number;
+  fromCache: number;
+  bytes: number;
+}
+
+export function createFileFetcher(
+  catalog: CatalogSnapshot,
+  origins: ReadonlySet<string>,
+  options: { cache: ContentCache; fetchImpl: typeof fetch; timeoutMs: number },
+): { fetchBytes: FetchBytes; stats: FileStats } {
+  const stats: FileStats = { verified: 0, unverified: 0, fromCache: 0, bytes: 0 };
+  const known = new Map<string, string>();
+  const base = catalog.baseUrl.replace(/\/+$/, "");
+  for (const a of catalog.assets) {
+    for (const l of a.lods) if (l.sha256) known.set(/^https?:/i.test(l.uri) ? l.uri : `${base}/${l.uri.replace(/^\/+/, "")}`, l.sha256);
+  }
+  const fetchBytes: FetchBytes = async (raw, signal) => {
+    const url = safeUrl(raw);
+    if (!url || !origins.has(url.origin)) throw new TerraloomError("catalog.url_invalid", "fichier du catalogue hébergé hors de l'origine autorisée");
+    const expected = known.get(raw) ?? null;
+    const cached = expected ? options.cache.get(expected) : null;
+    const data = cached ?? (await download(url, { fetchImpl: options.fetchImpl, maxBytes: MAX_FILE_BYTES, timeoutMs: options.timeoutMs, signal }));
+    const actual = sha256(data);
+    const fragment = /\.([0-9a-f]{16})\.[a-z0-9]{1,8}$/.exec(url.pathname)?.[1] ?? null;
+    if ((expected && actual !== expected) || (fragment && !actual.startsWith(fragment)))
+      throw new TerraloomError("catalog.hash_mismatch", `${url.host}${url.pathname} : empreinte différente de celle annoncée par le catalogue`);
+    stats.bytes += data.byteLength;
+    if (stats.bytes > MAX_TOTAL_BYTES) throw new TerraloomError("catalog.too_large", `les fichiers du monde dépassent ${MAX_TOTAL_BYTES} octets`);
+    if (cached) stats.fromCache++;
+    if (expected || fragment) stats.verified++;
+    else stats.unverified++;
+    if (expected && !cached) options.cache.put(data);
+    return data;
+  };
+  return { fetchBytes, stats };
+}

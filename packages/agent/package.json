@@ -1,0 +1,22 @@
+{
+  "name": "@terraloom/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cœur local de Terraloom pour l'IA de code du développeur : catalogue, consignes, validation, aperçu, construction Godot. Une bibliothèque, un CLI (et le serveur MCP à venir).",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "packages/agent"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@terraloom/contracts": "*",
+    "@terraloom/exporters": "*",
+    "@terraloom/starter-catalog": "*",
+    "@terraloom/world-solver": "*"
+  }
+}
