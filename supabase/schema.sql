@@ -390,7 +390,7 @@ declare
   v_item jsonb;
   v_slug text;
   v_version integer;
-  v_publish boolean := app_private.cfg_bool('auto_publish', true);
+  v_publish boolean := app_private.cfg_bool('auto_publish', false);
 begin
   select * into v_sub from public.submissions where id = p_submission_id;
   select tt.* into v_type from public.task_types tt join public.tasks t on t.type_id = tt.id where t.id = v_sub.task_id;
@@ -714,12 +714,26 @@ begin
   perform app_private.replenish_queue();
 end $$;
 
+-- Même ménage, appelable par le Publisher à chaque passage (utile sans l'extension pg_cron).
+-- Exécutable par `service_role` seul : voir §9.
+create or replace function public.run_maintenance()
+returns void language sql security definer set search_path = public as $$
+  select app_private.maintenance();
+$$;
+
 -- -------------------------------------------------------------------------------------
 -- 7. RPC PUBLIQUES — le seul chemin d'écriture du protocole de tâches
 -- -------------------------------------------------------------------------------------
 
 -- Réclame la meilleure tâche disponible pour les capacités déclarées. Renvoie 0 ou 1 ligne.
-create or replace function public.claim_task(p_capabilities text[] default '{}', p_type_ids text[] default null)
+-- `p_exclude_task_ids` écarte des tâches précises (déjà essayées dans la session, 100 au plus).
+-- L'ancienne signature est retirée : deux surcharges rendraient l'appel ambigu pour PostgREST.
+drop function if exists public.claim_task(text[], text[]);
+create or replace function public.claim_task(
+  p_capabilities text[] default '{}',
+  p_type_ids text[] default null,
+  p_exclude_task_ids uuid[] default null
+)
 returns setof public.tasks
 language plpgsql security definer set search_path = public as $$
 declare
@@ -731,6 +745,9 @@ begin
   if v_uid is null then raise exception 'authentification requise' using errcode = '28000'; end if;
   select * into v_profile from public.profiles where id = v_uid;
   if not found then raise exception 'profil introuvable' using errcode = 'P0002'; end if;
+  if cardinality(p_exclude_task_ids) > 100 then
+    raise exception 'trop de tâches exclues (100 au plus)' using errcode = '22023';
+  end if;
 
   perform app_private.expire_leases();
 
@@ -751,6 +768,7 @@ begin
     and tt.min_trust_level <= v_profile.trust_level
     and t.required_capabilities <@ coalesce(p_capabilities, '{}')
     and (p_type_ids is null or t.type_id = any (p_type_ids))
+    and (p_exclude_task_ids is null or t.id <> all (p_exclude_task_ids))
     -- jamais deux fois la même tâche
     and not exists (select 1 from public.submissions s where s.task_id = t.id and s.contributor_id = v_uid)
     -- jamais juge de son propre travail, jamais deux votes sur la même soumission
@@ -979,11 +997,19 @@ grant insert (title, description, blueprint, seed, catalog_version, thumbnail_ur
 grant update (title, description, blueprint, seed, catalog_version, thumbnail_url, is_public) on public.maps to authenticated;
 grant delete on public.maps to authenticated;
 
-grant execute on function public.claim_task(text[], text[]) to authenticated;
+grant execute on function public.claim_task(text[], text[], uuid[]) to authenticated;
 grant execute on function public.heartbeat_task(uuid) to authenticated;
 grant execute on function public.release_task(uuid) to authenticated;
 grant execute on function public.submit_task(uuid, jsonb, jsonb, jsonb, jsonb) to authenticated;
 grant execute on function public.toggle_map_like(uuid) to authenticated;
+
+-- Le Publisher (GitHub Actions) : privilèges minimaux, explicites. `service_role` contourne la RLS,
+-- mais pas l'absence de privilèges SQL.
+grant usage on schema public to service_role;
+grant select on all tables in schema public to service_role;
+grant update (status, published_at, data, content_hash) on public.catalog_items to service_role;
+grant delete on public.tasks, public.contribution_events to service_role;
+grant execute on function public.run_maintenance() to service_role;
 
 drop policy if exists profiles_read on public.profiles;
 create policy profiles_read on public.profiles for select using (true);
@@ -1069,9 +1095,10 @@ end $$;
 insert into public.app_config (key, value) values
   ('queue_low_watermark', '40'),
   ('max_proposals_per_meta', '20'),
-  -- true : une entrée validée par les pairs est publiée aussitôt.
-  -- false : elle reste "candidate" jusqu'à sa republication par le Publisher (GitHub Actions).
-  ('auto_publish', 'true')
+  -- false : une entrée validée par les pairs reste "candidate" jusqu'à sa reconstruction de
+  --         confiance (porte G4) et sa publication par le Publisher (GitHub Actions).
+  -- true : elle est publiée aussitôt, sans cette porte (développement seulement).
+  ('auto_publish', 'false')
 on conflict (key) do nothing;
 
 -- Les types de revue d'abord (ils sont référencés par les autres).

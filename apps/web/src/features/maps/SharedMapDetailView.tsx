@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   countInstances,
-  type CatalogSnapshot,
   type MapBlueprint,
   type MapRow,
   type ProfileRow,
+  type SolveProgress,
   type WorldSolution,
 } from "@terraloom/contracts";
 import {
@@ -21,11 +21,17 @@ import {
   buttonStyles,
 } from "@/components/ui";
 import { ExportPanel } from "@/features/studio/ExportPanel";
+import {
+  SOLVER_STAGE_LABELS,
+  type SolverTransportFactory,
+} from "@/features/studio/use-solver";
 import { WorldCanvas } from "@/features/viewer/WorldCanvas";
 import { getDataSource, type DataSource } from "@/lib/data";
+import { getEngine } from "@/lib/engine";
 import {
   ARCHETYPE_LABELS,
   buildMapShareUrl,
+  computeMapReproducibilityKey,
   formatByteSize,
   reconstructWorldFromMap,
 } from "./maps-utils";
@@ -33,11 +39,12 @@ import {
 export interface SharedMapDetailViewProps {
   mapRow: MapRow;
   owner: ProfileRow | null;
+  /** Blueprint de la map, à la graine du lien de partage. */
   initialBlueprint: MapBlueprint;
-  initialWorld: WorldSolution;
-  catalog: CatalogSnapshot;
-  reproducibilityKey: string;
+  /** Monde déjà résolu (tests) ; sinon il est calculé à l'ouverture dans le Web Worker. */
+  initialWorld?: WorldSolution;
   blueprintBytes: number;
+  transportFactory?: SolverTransportFactory;
   dataSource?: DataSource;
   /** Permet aux tests unitaires sans contexte WebGL de vérifier la fiche sans monter Canvas. */
   disableWebGLCanvas?: boolean;
@@ -45,39 +52,51 @@ export interface SharedMapDetailViewProps {
 
 /**
  * Vue détaillée d'une map partagée (`/maps/[id]`).
- * Recalcule le monde 3D à l'identique depuis le seul `MapBlueprint` et sa graine,
+ * Recalcule le monde 3D à l'identique depuis le seul `MapBlueprint` et sa graine, dans le Web Worker
+ * du visiteur et avec l'instantané de catalogue enregistré avec la map,
  * permet de voter (« J'aime » via la RPC `toggle_map_like`), de partager le lien
- * et d'exporter le World Package `.tlw.zip`.
+ * et d'exporter le World Package `.tlw`.
  */
 export function SharedMapDetailView({
   mapRow,
   owner,
   initialBlueprint,
   initialWorld,
-  catalog,
-  reproducibilityKey: initialReproKey,
   blueprintBytes,
   dataSource,
+  transportFactory,
   disableWebGLCanvas = false,
 }: SharedMapDetailViewProps) {
-  const [activeWorld, setActiveWorld] = useState<WorldSolution>(initialWorld);
-  const [activeBlueprint, setActiveBlueprint] =
-    useState<MapBlueprint>(initialBlueprint);
-  const [activeSeed, setActiveSeed] = useState<number>(initialWorld.seed);
-  const [reproKey, setReproKey] = useState<string>(initialReproKey);
+  const [world, setWorld] = useState<WorldSolution | null>(
+    initialWorld ?? null,
+  );
+  const activeBlueprint = initialBlueprint;
+  const activeSeed = initialBlueprint.seed;
+  const [catalogNotice, setCatalogNotice] = useState<string | null>(null);
+  const [progress, setProgress] = useState<SolveProgress | null>(null);
+  const [computeError, setComputeError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const [likes, setLikes] = useState<number>(mapRow.likes);
   const [isLiked, setIsLiked] = useState<boolean>(false);
   const [liking, setLiking] = useState<boolean>(false);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
-  const [recomputing, setRecomputing] = useState<boolean>(false);
-  const [recomputeCount, setRecomputeCount] = useState<number>(1);
+  const [recomputing, setRecomputing] = useState<boolean>(
+    initialWorld === undefined,
+  );
+  const [recomputeCount, setRecomputeCount] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const totalInstances = countInstances(activeWorld);
-  const passedInvariants = activeWorld.report.invariants.filter(
-    (inv) => inv.passed,
-  ).length;
+  const totalInstances = world ? countInstances(world) : 0;
+  const invariants = world?.report.invariants ?? [];
+  const passedInvariants = invariants.filter((inv) => inv.passed).length;
+  const reproKey = computeMapReproducibilityKey(
+    activeBlueprint,
+    activeSeed,
+    world?.catalogVersion ?? mapRow.catalog_version,
+    world?.solver.version,
+  );
+  const solver = getEngine().solver;
   const archetypeLabel =
     ARCHETYPE_LABELS[activeBlueprint.terrain.archetype] ??
     activeBlueprint.terrain.archetype;
@@ -101,29 +120,51 @@ export function SharedMapDetailView({
     }
   }
 
-  async function handleRecomputeWorld(seedToUse = activeSeed) {
+  const computeWorld = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setRecomputing(true);
-    setStatusMessage(null);
+    setComputeError(null);
+    setProgress(null);
     try {
       const rebuilt = await reconstructWorldFromMap(mapRow, {
-        catalog,
-        seedOverride: seedToUse,
+        seedOverride: activeSeed,
+        signal: controller.signal,
+        transportFactory,
+        onProgress: (p) => {
+          if (!controller.signal.aborted) setProgress(p);
+        },
       });
-      setActiveWorld(rebuilt.world);
-      setActiveBlueprint(rebuilt.blueprint);
-      setActiveSeed(rebuilt.world.seed);
-      setReproKey(rebuilt.reproducibilityKey);
+      if (controller.signal.aborted) return;
+      setWorld(rebuilt.world);
+      setCatalogNotice(rebuilt.catalogNotice);
       setRecomputeCount((c) => c + 1);
     } catch (error) {
-      setStatusMessage(
+      if (controller.signal.aborted) return;
+      setComputeError(
         error instanceof Error
           ? error.message
           : "Échec du recalcul déterministe du monde.",
       );
     } finally {
-      setRecomputing(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setRecomputing(false);
+      }
     }
-  }
+  }, [mapRow, activeSeed, transportFactory]);
+
+  useEffect(() => {
+    if (initialWorld !== undefined) return;
+    // Différé d'un tour : l'état « calcul en cours » initial est déjà affiché.
+    const timer = setTimeout(() => void computeWorld(), 0);
+    return () => {
+      clearTimeout(timer);
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, [computeWorld, initialWorld]);
 
   async function handleCopyShareUrl() {
     const origin =
@@ -224,12 +265,12 @@ export function SharedMapDetailView({
             variant="ghost"
             size="sm"
             disabled={recomputing}
-            onClick={() => void handleRecomputeWorld(activeSeed)}
+            onClick={() => void computeWorld()}
             data-testid="shared-map-recompute-btn"
           >
             {recomputing
               ? "Recalcul en cours…"
-              : `Recalculer à l'identique (#${recomputeCount})`}
+              : `Recalculer à l'identique${recomputeCount > 0 ? ` (#${recomputeCount})` : ""}`}
           </Button>
 
           <Link
@@ -251,29 +292,58 @@ export function SharedMapDetailView({
         </div>
       ) : null}
 
+      {catalogNotice ? (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+          data-testid="shared-map-catalog-notice"
+        >
+          {catalogNotice}
+        </div>
+      ) : null}
+
       {/* Viewer 3D du monde recalculé */}
-      {disableWebGLCanvas ? (
+      {!world || (computeError !== null && !recomputing) ? (
+        <div
+          role={computeError ? "alert" : "status"}
+          aria-live="polite"
+          className="flex h-[60vh] min-h-[360px] w-full flex-col items-center justify-center rounded-2xl border border-[#223042] bg-[#0b0f14] p-6 text-center sm:h-[580px]"
+          data-testid="shared-map-pending"
+        >
+          <p className="font-mono text-sm text-emerald-300">
+            {computeError ??
+              (progress
+                ? SOLVER_STAGE_LABELS[progress.stage]
+                : "Chargement du catalogue et calcul du monde…")}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            {computeError
+              ? "Vous pouvez relancer le calcul."
+              : "Le monde est recalculé dans votre navigateur, hors du fil principal."}
+          </p>
+        </div>
+      ) : disableWebGLCanvas ? (
         <div
           className="flex h-[60vh] min-h-[360px] w-full flex-col items-center justify-center rounded-2xl border border-[#223042] bg-[#0b0f14] p-6 text-center sm:h-[580px]"
           data-testid="shared-map-viewer-placeholder"
-          data-world-title={activeWorld.title}
-          data-world-seed={activeWorld.seed}
+          data-world-title={world.title}
+          data-world-seed={world.seed}
           data-world-instances={totalInstances}
         >
           <p className="font-mono text-sm text-emerald-300">
-            Monde 3D recalculé à l&apos;identique : {activeWorld.title} (seed{" "}
-            {activeWorld.seed})
+            Monde 3D recalculé à l&apos;identique : {world.title} (seed{" "}
+            {world.seed})
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            Terrain {activeWorld.terrain.resolution}² · {totalInstances}{" "}
-            instances posées sur le sol en {activeWorld.instances.length} lots
+            Terrain {world.terrain.resolution}² · {totalInstances}{" "}
+            instances posées sur le sol en {world.instances.length} lots
             InstancedMesh · {passedInvariants}/
-            {activeWorld.report.invariants.length} invariants prouvés
+            {invariants.length} invariants prouvés
           </p>
         </div>
       ) : (
         <WorldCanvas
-          world={activeWorld}
+          world={world}
           className="relative h-[60vh] min-h-[360px] w-full overflow-hidden rounded-2xl border border-[#223042] bg-[#0b0f14] sm:h-[640px]"
         />
       )}
@@ -288,15 +358,16 @@ export function SharedMapDetailView({
                   Preuve de reproductibilité déterministe (§3.4)
                 </CardTitle>
                 <Badge variant="emerald">
-                  {passedInvariants}/{activeWorld.report.invariants.length}{" "}
-                  invariants vérifiés
+                  {world
+                    ? `${passedInvariants}/${invariants.length} invariants vérifiés`
+                    : "calcul en cours"}
                 </Badge>
               </div>
               <CardDescription>
                 Le quadruplet{" "}
                 <code className="font-mono text-xs text-emerald-300">
-                  (blueprint, seed={activeSeed}, catalog={mapRow.catalog_version},
-                  solver={activeWorld.solver.name}@{activeWorld.solver.version})
+                  (blueprint, seed={activeSeed}, catalog={world?.catalogVersion ?? mapRow.catalog_version},
+                  solver={solver.name}@{world?.solver.version ?? solver.version})
                 </code>{" "}
                 produit un monde identique à l&apos;octet sur n&apos;importe quel
                 navigateur.
@@ -304,7 +375,7 @@ export function SharedMapDetailView({
             </CardHeader>
             <CardContent className="space-y-4 text-xs text-slate-300">
               <div className="flex flex-wrap gap-1.5">
-                {activeWorld.report.invariants.map((inv) => (
+                {invariants.map((inv) => (
                   <Badge
                     key={inv.id}
                     variant={inv.passed ? "emerald" : "rose"}
@@ -315,13 +386,14 @@ export function SharedMapDetailView({
                 ))}
               </div>
 
+              {world ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 p-3">
                   <div className="text-[11px] text-slate-400">
                     Terrain &amp; taille
                   </div>
                   <div className="font-mono text-sm font-semibold text-slate-100">
-                    {activeWorld.bounds.sizeM} m ({activeWorld.terrain.resolution}²)
+                    {world.bounds.sizeM} m ({world.terrain.resolution}²)
                   </div>
                 </div>
                 <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 p-3">
@@ -329,7 +401,7 @@ export function SharedMapDetailView({
                     Instances &amp; lots
                   </div>
                   <div className="font-mono text-sm font-semibold text-emerald-300">
-                    {totalInstances} ({activeWorld.instances.length} lots)
+                    {totalInstances} ({world.instances.length} lots)
                   </div>
                 </div>
                 <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 p-3">
@@ -337,8 +409,8 @@ export function SharedMapDetailView({
                     Lieux &amp; POI
                   </div>
                   <div className="font-mono text-sm font-semibold text-sky-300">
-                    {activeWorld.settlements.length} lieu(x) ·{" "}
-                    {activeWorld.pois.length} POI
+                    {world.settlements.length} lieu(x) ·{" "}
+                    {world.pois.length} POI
                   </div>
                 </div>
                 <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 p-3">
@@ -346,11 +418,12 @@ export function SharedMapDetailView({
                     Routes &amp; hydrologie
                   </div>
                   <div className="font-mono text-sm font-semibold text-amber-300">
-                    {activeWorld.roads.segments.length} route(s) ·{" "}
-                    {activeWorld.water.lakes.length} lac(s)
+                    {world.roads.segments.length} route(s) ·{" "}
+                    {world.water.lakes.length} lac(s)
                   </div>
                 </div>
               </div>
+              ) : null}
 
               <div>
                 <div className="mb-1.5 font-mono text-[11px] text-slate-400">
@@ -369,7 +442,7 @@ export function SharedMapDetailView({
         </div>
 
         <div className="lg:col-span-5">
-          <ExportPanel initialWorld={activeWorld} />
+          <ExportPanel world={world} />
         </div>
       </div>
     </div>

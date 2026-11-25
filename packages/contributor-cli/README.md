@@ -5,7 +5,7 @@ sur **votre** machine avec **votre** IA (votre clé, dans votre environnement) e
 puis soumet le résultat à la revue des pairs. Aucun serveur de calcul, aucune clé d'IA transmise
 à Terraloom.
 
-> État (jalon C18) : connexion, configuration, diagnostic, boucle de tâches complète
+> État (fusion finale) : connexion, configuration, diagnostic, boucle de tâches complète
 > (réclamation, battements de cœur, soumission, relâche), fournisseurs d'IA (Anthropic, OpenAI,
 > Google Gemini, Ollama) avec plafond de dépense par session, un exécuteur pour chacun des onze
 > types de tâche, et le Publisher (réservé aux mainteneurs, voir plus bas).
@@ -246,14 +246,9 @@ publisher/state.json.gz                 cache et carnet d'essais (reconstituable
 ### Mise en service (une fois)
 
 1. **Privilèges de la base.** La clé secrète contourne la RLS, mais pas l'absence de privilèges SQL.
-   Si le rôle `service_role` ne les a pas (cela dépend de la configuration du projet), exécuter :
-
-   ```sql
-   grant usage on schema public to service_role;
-   grant select on all tables in schema public to service_role;
-   grant update (status, published_at, data, content_hash) on public.catalog_items to service_role;
-   grant delete on public.tasks, public.contribution_events to service_role;
-   ```
+   `supabase/schema.sql` (§9) donne à `service_role` exactement ceux dont le Publisher a besoin ; si le
+   projet a été créé avec une version antérieure du schéma, le rejouer (il est rejouable sans danger)
+   et passer `auto_publish` à `false` dans `app_config` (une valeur existante n'est jamais écrasée).
 
 2. **Dépôt public**, au choix :
    - *Cloudflare R2* : un bucket avec domaine public, une règle CORS autorisant `GET` et `HEAD` depuis
@@ -303,10 +298,8 @@ Codes de sortie : 0 réussi, 1 une étape a échoué, 2 réglages invalides, 130
 
 - La concurrence réelle de `claim_task` (deux CLI sur un vrai projet) n'est éprouvée que contre
   un faux serveur qui en reproduit la sémantique ; à vérifier sur un vrai projet Supabase.
-- `claim_task` ne sait pas écarter une tâche précise : pour ne pas retenter une tâche déjà
-  essayée en tête de file, le CLI en garde brièvement le bail pour atteindre la suivante. Au
-  niveau de confiance 0 (un seul bail), il ne peut pas passer outre et attend qu'un autre
-  contributeur la prenne.
+- Au-delà de 100 tâches déjà essayées dans une même session, les plus anciennes peuvent être resservies :
+  elles sont rendues aussitôt, sans pénalité.
 - La connexion (code e-mail, GitHub) n'a pas encore été essayée contre un vrai projet Supabase.
 - Les fournisseurs d'IA sont éprouvés contre des réponses simulées, aux formes relevées dans la
   documentation officielle de chaque API le 2026-11-22 ; aucun appel réel n'a encore été fait.

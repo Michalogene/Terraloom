@@ -2,14 +2,20 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SOLVER_STAGES,
+  WorldPackageManifestSchema,
   WorldSolutionSchema,
   countInstances,
+  type CatalogSnapshot,
   type ExportTarget,
+  type MapBlueprint,
   type SolveProgress,
+  type WorldSolution,
 } from "@terraloom/contracts";
 import StudioPage from "@/app/studio/page";
-import { getDataSource } from "@/lib/data";
-import { mockLlmBlueprintResponse } from "@/lib/engine";
+import { createMockDataSource } from "@/lib/data";
+import { getDemoBlueprint } from "@/lib/demo-blueprint";
+import { getEngine, mockLlmBlueprintResponse } from "@/lib/engine";
+import { loadCatalog } from "@/lib/catalog/loader";
 import { BlueprintEditor } from "./BlueprintEditor";
 import { ExportPanel } from "./ExportPanel";
 import { IssueList } from "./IssueList";
@@ -32,6 +38,22 @@ import {
 } from "./store";
 import { startSolverWorkerJob } from "./use-solver";
 
+/** Résolution réduite : le vrai solveur, en un temps compatible avec des tests unitaires. */
+const TEST_RESOLUTION = 129;
+const SOLVE_TIMEOUT_MS = 60_000;
+
+/** Le monde de démonstration, calculé une fois par le vrai solveur sur le catalogue de départ. */
+let solvedDemo: Promise<{ blueprint: MapBlueprint; world: WorldSolution; catalog: CatalogSnapshot }> | null = null;
+function solveDemo() {
+  solvedDemo ??= (async () => {
+    const blueprint = getDemoBlueprint();
+    const { catalog } = await loadCatalog();
+    const world = await getEngine().solver.solve(blueprint, catalog, { terrainResolution: TEST_RESOLUTION });
+    return { blueprint, world, catalog };
+  })();
+  return solvedDemo;
+}
+
 describe("Studio G8 — Du prompt au monde", () => {
   beforeEach(() => {
     useStudioStore.getState().resetStudio();
@@ -45,7 +67,7 @@ describe("Studio G8 — Du prompt au monde", () => {
 
     const built = await useStudioStore.getState().buildAuthoringPrompt();
     expect(built.system).toContain("MapBlueprint");
-    expect(built.user).toContain("2048 m");
+    expect(built.user).toContain("2048");
     expect(built.user).toContain("987654");
     expect(built.user).toContain("temperate_forest");
 
@@ -110,11 +132,8 @@ describe("Studio G8 — Du prompt au monde", () => {
   });
 
   it("exécute solver.solve dans le Worker avec progression sur les 9 étapes et supporte l'annulation", async () => {
-    const ds = getDataSource();
-    const [{ blueprint }, catalog] = await Promise.all([
-      ds.getDemoWorld(),
-      ds.getCatalogSnapshot(),
-    ]);
+    const blueprint = getDemoBlueprint();
+    const { catalog } = await loadCatalog();
 
     const stagesSeen: SolveProgress[] = [];
     const customBlueprint = { ...blueprint, seed: 777888, title: "Val Test Worker" };
@@ -122,6 +141,7 @@ describe("Studio G8 — Du prompt au monde", () => {
     const job = startSolverWorkerJob({
       blueprint: customBlueprint,
       catalog,
+      terrainResolution: TEST_RESOLUTION,
       onProgress: (p) => stagesSeen.push(p),
     });
 
@@ -140,7 +160,22 @@ describe("Studio G8 — Du prompt au monde", () => {
     expect(() => WorldSolutionSchema.parse(outcome.world)).not.toThrow();
     expect(outcome.world.seed).toBe(777888);
     expect(outcome.world.title).toBe("Val Test Worker");
-    expect(countInstances(outcome.world)).toBe(500);
+    expect(outcome.world.solver).toEqual({
+      name: getEngine().solver.name,
+      version: getEngine().solver.version,
+    });
+    expect(outcome.world.terrain.resolution).toBe(TEST_RESOLUTION);
+    expect(outcome.world.report.invariants.filter((i) => !i.passed)).toEqual([]);
+    expect(countInstances(outcome.world)).toBeGreaterThan(1000);
+
+    // Mêmes entrées => mêmes octets, quel que soit l'appelant
+    const again = await getEngine().solver.solve(customBlueprint, catalog, {
+      terrainResolution: TEST_RESOLUTION,
+    });
+    expect(again.terrain.heights).toEqual(outcome.world.terrain.heights);
+    expect(again.instances.map((b) => [b.assetId, b.transforms])).toEqual(
+      outcome.world.instances.map((b) => [b.assetId, b.transforms]),
+    );
 
     // Les ArrayBuffer transférables sont collectés sans doublon
     const transferables = collectWorldTransferables(outcome.world);
@@ -170,14 +205,23 @@ describe("Studio G8 — Du prompt au monde", () => {
         (m) => m.type === "cancelled" && m.requestId === "req-cancel-1",
       ),
     ).toBe(true);
+    expect(cancelMessages.some((m) => m.type === "complete")).toBe(false);
+  }, SOLVE_TIMEOUT_MS);
+
+  it("renvoie une erreur lisible quand le blueprint est refusé par le solveur", async () => {
+    const { catalog } = await loadCatalog();
+    const blueprint = getDemoBlueprint();
+    const job = startSolverWorkerJob({
+      blueprint: { ...blueprint, world: { ...blueprint.world, sizeM: -5 } },
+      catalog,
+    });
+    const outcome = await job.promise;
+    expect(outcome.status).toBe("error");
+    if (outcome.status === "error") expect(outcome.message).toContain("world.sizeM");
   });
 
   it("rend StudioShell, PromptPanel et StudioPage avec les deux modes IA et les 9 étapes du solveur", async () => {
-    const ds = getDataSource();
-    const [{ blueprint, world }, catalog] = await Promise.all([
-      ds.getDemoWorld(),
-      ds.getCatalogSnapshot(),
-    ]);
+    const { blueprint, world, catalog } = await solveDemo();
 
     useStudioStore.getState().hydrateInitialData({
       blueprint,
@@ -212,8 +256,25 @@ describe("Studio G8 — Du prompt au monde", () => {
     expect(apiKeyHtml).toContain("localStorage");
 
     // Vérifie que la page serveur /studio se résout sans erreur
-    const pageElement = await StudioPage();
+    const pageElement = StudioPage();
     expect(pageElement).toBeTruthy();
+    // La page n'embarque ni monde ni catalogue : tout est lu et calculé dans le navigateur.
+    expect(Object.keys(pageElement.props as object)).toEqual(["initialBlueprint"]);
+
+    // Avant le premier calcul, la coquille annonce l'attente au lieu d'un monde simulé.
+    useStudioStore.getState().resetStudio();
+    const pendingHtml = renderToStaticMarkup(
+      <StudioShell initialBlueprint={blueprint} disableWebGLCanvas />,
+    );
+    expect(pendingHtml).toContain("studio-viewer-pending");
+    expect(pendingHtml).not.toContain("mock-solver");
+  }, SOLVE_TIMEOUT_MS);
+
+  it("signale la provenance du catalogue et la réponse d'IA simulée", async () => {
+    await useStudioStore.getState().ensureCatalog();
+    expect(useStudioStore.getState().catalogOrigin).toBe("starter");
+    expect(useStudioStore.getState().catalogNotice).toBeNull();
+    expect(renderToStaticMarkup(<PromptPanel />)).toMatch(/réponse d(&#x27;|’)IA simulée/);
   });
 });
 
@@ -223,11 +284,7 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
   });
 
   it("édite le blueprint par formulaire et JSON, remonte les ContractIssue et affiche le rapport du solveur", async () => {
-    const ds = getDataSource();
-    const [{ blueprint, world }, catalog] = await Promise.all([
-      ds.getDemoWorld(),
-      ds.getCatalogSnapshot(),
-    ]);
+    const { blueprint, world, catalog } = await solveDemo();
 
     useStudioStore.getState().hydrateInitialData({
       blueprint,
@@ -280,7 +337,10 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
     expect(issueHtml).toContain("studio-invariant-no_overlap");
     expect(issueHtml).toContain("studio-invariant-roads_connected");
     expect(issueHtml).toContain("studio-report-warnings");
-    expect(issueHtml).toContain("prefab-fallback");
+    expect(world.report.warnings.length).toBeGreaterThan(0);
+    for (const warning of world.report.warnings) {
+      expect(issueHtml).toContain(warning.code);
+    }
 
     // 3. Correction par l'éditeur JSON brut
     const restoredJson = JSON.stringify(
@@ -308,14 +368,10 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
     );
     expect(jsonEditorHtml).toContain("blueprint-json-panel");
     expect(jsonEditorHtml).toContain("blueprint-json-textarea");
-  });
+  }, SOLVE_TIMEOUT_MS);
 
   it("relance le solveur avec une nouvelle graine déterministe depuis le BlueprintEditor", async () => {
-    const ds = getDataSource();
-    const [{ blueprint, world }, catalog] = await Promise.all([
-      ds.getDemoWorld(),
-      ds.getCatalogSnapshot(),
-    ]);
+    const { blueprint, world, catalog } = await solveDemo();
 
     useStudioStore.getState().hydrateInitialData({
       blueprint,
@@ -332,21 +388,20 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
     const job = startSolverWorkerJob({
       blueprint: rerolledBp!,
       catalog,
+      terrainResolution: TEST_RESOLUTION,
     });
     const outcome = await job.promise;
     expect(outcome.status).toBe("done");
     if (outcome.status === "done") {
       expect(outcome.world.seed).toBe(rerolledBp!.seed);
-      expect(countInstances(outcome.world)).toBe(500);
+      expect(outcome.world.report.invariants.filter((i) => !i.passed)).toEqual([]);
+      // Une autre graine donne un autre relief.
+      expect(outcome.world.terrain.heights).not.toEqual(world.terrain.heights);
     }
-  });
+  }, SOLVE_TIMEOUT_MS);
 
   it("exporte le monde pour Godot, Unity et Unreal via getEngine().exporters[cible] et construit un zip valide", async () => {
-    const ds = getDataSource();
-    const [{ blueprint, world }, catalog] = await Promise.all([
-      ds.getDemoWorld(),
-      ds.getCatalogSnapshot(),
-    ]);
+    const { blueprint, world, catalog } = await solveDemo();
 
     useStudioStore.getState().hydrateInitialData({
       blueprint,
@@ -367,7 +422,7 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
       expect(result).not.toBeNull();
       expect(result!.target).toBe(target);
       expect(result!.filename).toBe(formatExportZipFilename(world, target));
-      expect(result!.filename).toContain(`-${target}-seed-${world.seed}.tlw.zip`);
+      expect(result!.filename).toContain(`-${target}-seed-${world.seed}.tlw`);
       expect(result!.files.length).toBeGreaterThanOrEqual(2);
       expect(result!.zipBytes.byteLength).toBeGreaterThan(100);
 
@@ -377,24 +432,21 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
         result!.files.map((f) => f.path),
       );
 
-      const mockManifestEntry = extracted.find(
-        (f) => f.path === "world.mock.json",
+      // Le World Package est le vrai : manifeste conforme au contrat, tampons intacts
+      const manifestFile = extracted.find((f) => f.path === "world.json");
+      expect(manifestFile).toBeDefined();
+      const manifest = WorldPackageManifestSchema.parse(
+        JSON.parse(decoder.decode(manifestFile!.data)),
       );
-      expect(mockManifestEntry).toBeDefined();
-      const parsedSummary = JSON.parse(
-        decoder.decode(mockManifestEntry!.data),
-      ) as {
-        mock: boolean;
-        target: string;
-        world: string;
-        instances: number;
-      };
-      expect(parsedSummary.target).toBe(target);
-      expect(parsedSummary.world).toBe(world.title);
-      expect(parsedSummary.instances).toBe(500);
+      expect(manifest.world.title).toBe(world.title);
+      expect(manifest.world.seed).toBe(world.seed);
+      const heights = extracted.find((f) => f.path === "terrain/height.r16");
+      expect(heights!.data.byteLength).toBe(2 * TEST_RESOLUTION ** 2);
+      expect(extracted.some((f) => f.path.startsWith("instances/chunk_"))).toBe(true);
+      expect(computeCrc32(manifestFile!.data)).toBeGreaterThan(0);
 
-      // Vérifie la cohérence CRC-32 directe
-      expect(computeCrc32(mockManifestEntry!.data)).toBeGreaterThan(0);
+      // Nom attendu par les importeurs : un greffon Godot ou Unity ne reconnaît que « .tlw »
+      expect(result!.filename).toMatch(/^[a-z0-9._-]+\.tlw$/);
     }
 
     // Vérifie qu'une corruption d'octet dans le ZIP est détectée par CRC-32
@@ -409,7 +461,20 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
     const exportHtml = renderToStaticMarkup(<ExportPanel />);
     expect(exportHtml).toContain("studio-export-panel");
     expect(exportHtml).toContain("studio-export-result");
-    expect(exportHtml).toContain("world.mock.json");
+    expect(exportHtml).toContain("world.json");
     expect(exportHtml).toContain("LISEZMOI.txt");
-  });
+  }, SOLVE_TIMEOUT_MS);
+
+  it("exporte le monde demandé (fiche d'une map), pas celui resté ouvert dans le Studio", async () => {
+    const { blueprint, world, catalog } = await solveDemo();
+    useStudioStore.getState().hydrateInitialData({ blueprint, world, catalog });
+    const { world: other } = await createMockDataSource().getDemoWorld();
+    const result = await useStudioStore.getState().exportCurrentWorld({
+      target: "generic",
+      autoDownload: false,
+      world: { ...other, id: "autre-monde" },
+    });
+    expect(result!.filename).toContain("autre-monde");
+    expect(await useStudioStore.getState().exportCurrentWorld({ world: null, autoDownload: false })).toBeNull();
+  }, SOLVE_TIMEOUT_MS);
 });

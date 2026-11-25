@@ -1,6 +1,6 @@
 {
   "name": "@terraloom/contracts",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Contrats gelés : schémas Zod, interfaces et mocks partagés par les deux couloirs. LECTURE SEULE.",

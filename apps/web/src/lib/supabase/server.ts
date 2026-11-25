@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { readPublicEnv } from "@/lib/public-env";
 import { getSupabasePublicConfig, type EnvRecord } from "./client";
 
 /** Interface minimale d'un magasin de cookies serveur (compatible Next.js `cookies()`). */
@@ -22,7 +23,7 @@ export interface CreateServerSupabaseOptions {
 export async function createSupabaseServerClient(
   options: CreateServerSupabaseOptions = {},
 ): Promise<SupabaseClient | null> {
-  const config = getSupabasePublicConfig(options.env ?? process.env);
+  const config = getSupabasePublicConfig(options.env ?? readPublicEnv());
   if (!config) {
     return null;
   }

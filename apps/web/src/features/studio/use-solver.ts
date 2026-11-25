@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type {
   CatalogSnapshot,
   MapBlueprint,
@@ -201,21 +201,32 @@ export function startSolverWorkerJob(
 }
 
 /**
+ * Le Studio n'a qu'un calcul à la fois, quel que soit le panneau qui l'a lancé. `launch` numérote les
+ * demandes : une demande dépassée (nouvelle demande, annulation, démontage) ne touche plus au store.
+ */
+let launch = 0;
+let active: { job: RunningSolverJob; owner: object } | null = null;
+
+function stopActiveJob(): void {
+  launch += 1;
+  const running = active;
+  active = null;
+  running?.job.cancel();
+}
+
+/**
  * Hook React pilotant le `WorldSolver` dans un Web Worker et synchronisant
  * la progression par étape avec le store Zustand du Studio.
  */
 export function useSolver(transportFactory?: SolverTransportFactory) {
-  const activeJobRef = useRef<RunningSolverJob | null>(null);
+  const [owner] = useState(() => ({}));
 
   const solverStatus = useStudioStore((s) => s.solverStatus);
   const solverProgress = useStudioStore((s) => s.solverProgress);
   const solverError = useStudioStore((s) => s.solverError);
 
   const cancelSolve = useCallback(() => {
-    if (activeJobRef.current) {
-      activeJobRef.current.cancel();
-      activeJobRef.current = null;
-    }
+    stopActiveJob();
     const state = useStudioStore.getState();
     if (state.solverStatus === "solving") {
       state.setSolverStatus("cancelled");
@@ -224,12 +235,12 @@ export function useSolver(transportFactory?: SolverTransportFactory) {
 
   useEffect(() => {
     return () => {
-      if (activeJobRef.current) {
-        activeJobRef.current.cancel();
-        activeJobRef.current = null;
-      }
+      if (active?.owner !== owner) return;
+      stopActiveJob();
+      const state = useStudioStore.getState();
+      if (state.solverStatus === "solving") state.setSolverStatus("idle");
     };
-  }, []);
+  }, [owner]);
 
   const solveBlueprint = useCallback(
     async (
@@ -237,10 +248,8 @@ export function useSolver(transportFactory?: SolverTransportFactory) {
       options?: { terrainResolution?: number },
     ): Promise<WorldSolution | null> => {
       // Annule tout calcul précédent en cours
-      if (activeJobRef.current) {
-        activeJobRef.current.cancel();
-        activeJobRef.current = null;
-      }
+      stopActiveJob();
+      const mine = launch;
 
       const store = useStudioStore.getState();
       const targetBlueprint = blueprintOverride ?? store.blueprint;
@@ -253,6 +262,7 @@ export function useSolver(transportFactory?: SolverTransportFactory) {
       }
 
       const catalog = await store.ensureCatalog();
+      if (mine !== launch) return null;
       store.setBlueprint(targetBlueprint);
       store.setSolverProgress({
         stage: "terrain",
@@ -272,12 +282,11 @@ export function useSolver(transportFactory?: SolverTransportFactory) {
           useStudioStore.getState().setSolverProgress(progress);
         },
       });
-      activeJobRef.current = job;
+      active = { job, owner };
 
       const outcome = await job.promise;
-      if (activeJobRef.current?.requestId === job.requestId) {
-        activeJobRef.current = null;
-      }
+      if (mine !== launch) return null;
+      active = null;
 
       const latestStore = useStudioStore.getState();
       if (outcome.status === "done") {
@@ -294,7 +303,7 @@ export function useSolver(transportFactory?: SolverTransportFactory) {
       latestStore.setSolverStatus("error", outcome.message);
       return null;
     },
-    [transportFactory],
+    [owner, transportFactory],
   );
 
   /**

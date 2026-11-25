@@ -13,6 +13,7 @@ import {
   type SolveProgress,
   type WorldSolution,
 } from "@terraloom/contracts";
+import { loadCatalog, type CatalogOrigin } from "@/lib/catalog/loader";
 import { getEngine, mockLlmBlueprintResponse } from "@/lib/engine";
 import { exportWorldToZip, type ExportWorldZipResult } from "./download";
 
@@ -42,7 +43,7 @@ export type StudioLlmStatus = "idle" | "calling" | "error";
 /** Mode d'édition dans l'éditeur de Blueprint (formulaire structuré ou JSON brut). */
 export type BlueprintEditorMode = "form" | "json";
 
-/** État du cycle d'export World Package (.tlw.zip). */
+/** État du cycle d'export World Package (.tlw). */
 export type StudioExportStatus = "idle" | "exporting" | "done" | "error";
 
 export const DEFAULT_STUDIO_PROMPT =
@@ -254,6 +255,9 @@ export interface StudioState {
 
   // Catalogue, prompt construit et réponse brute
   catalog: CatalogSnapshot | null;
+  /** Provenance du catalogue chargé par `ensureCatalog` ; null tant qu'il ne l'est pas. */
+  catalogOrigin: CatalogOrigin | null;
+  catalogNotice: string | null;
   builtPrompt: LlmPrompt | null;
   rawResponseText: string;
   parseIssues: ContractIssue[];
@@ -272,7 +276,7 @@ export interface StudioState {
   solverProgress: SolveProgress | null;
   solverError: string | null;
 
-  // Export World Package (.tlw.zip) pour Godot / Unity / Unreal (G9)
+  // Export World Package (.tlw) pour Godot / Unity / Unreal (G9)
   exportTarget: ExportTarget;
   embedAssets: boolean;
   exportStatus: StudioExportStatus;
@@ -296,7 +300,7 @@ export interface StudioState {
   // Hydratation initiale et catalogue
   hydrateInitialData: (bundle: {
     blueprint: MapBlueprint;
-    world: WorldSolution;
+    world?: WorldSolution | null;
     catalog: CatalogSnapshot;
   }) => void;
   ensureCatalog: () => Promise<CatalogSnapshot>;
@@ -337,6 +341,8 @@ export interface StudioState {
     target?: ExportTarget;
     embedAssets?: boolean;
     autoDownload?: boolean;
+    /** Monde à exporter à la place de celui du Studio. */
+    world?: WorldSolution | null;
   }) => Promise<ExportWorldZipResult | null>;
 
   // Actions solveur & monde
@@ -358,6 +364,8 @@ const initialBaseState = {
   llmStatus: "idle" as StudioLlmStatus,
   llmError: null as string | null,
   catalog: null as CatalogSnapshot | null,
+  catalogOrigin: null as CatalogOrigin | null,
+  catalogNotice: null as string | null,
   builtPrompt: null as LlmPrompt | null,
   rawResponseText: "",
   parseIssues: [] as ContractIssue[],
@@ -453,7 +461,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({
       catalog,
       blueprint: current.blueprint ?? blueprint,
-      world: current.world ?? world,
+      world: current.world ?? world ?? null,
       prompt: current.blueprint ? current.prompt : blueprint.prompt,
       sizeM: current.blueprint ? current.sizeM : blueprint.world.sizeM,
       seed: current.blueprint ? current.seed : blueprint.seed,
@@ -466,9 +474,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   ensureCatalog: async () => {
     const existing = get().catalog;
     if (existing) return existing;
-    const loaded = await getEngine().loadCatalog();
-    set({ catalog: loaded });
-    return loaded;
+    const loaded = await loadCatalog();
+    set({
+      catalog: loaded.catalog,
+      catalogOrigin: loaded.origin,
+      catalogNotice: loaded.notice,
+    });
+    return loaded.catalog;
   },
 
   getRequest: () => {
@@ -697,7 +709,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setEmbedAssets: (embedAssets) => set({ embedAssets }),
 
   exportCurrentWorld: async (options) => {
-    const activeWorld = get().world;
+    const activeWorld =
+      options?.world !== undefined ? options.world : get().world;
     const target = options?.target ?? get().exportTarget;
     const embedAssets = options?.embedAssets ?? get().embedAssets;
 

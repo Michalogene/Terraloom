@@ -64,6 +64,7 @@ import {
   type SitesResult,
 } from "../src/stages/sites";
 import { anchorPoint, isMaritimeArchetype, solveTerrain, type TerrainStageResult } from "../src/stages/terrain";
+import { cpuTimer } from "./cpu-time";
 
 // =====================================================================================
 // outils
@@ -838,10 +839,10 @@ describe("robustesse — neuf archétypes", () => {
     const terrain = solveTerrain(bp, { resolution: 513 });
     const hydro = solveHydrology(terrain, bp);
     const biomes = solveBiomes(bp, MOCK_CATALOG, terrain, hydro);
-    const t0 = performance.now();
+    const elapsed = cpuTimer();
     const sites = solveSites(bp, MOCK_CATALOG, terrain, hydro, biomes);
     const roads = solveRoads(bp, MOCK_CATALOG, terrain, hydro, biomes, sites);
-    const ms = performance.now() - t0;
+    const ms = elapsed();
     expect(checkRoadsConnected(roads.network, requiredIds(sites)).passed).toBe(true);
     expect(checkRoadGrade(roads.network, 12).passed).toBe(true);
     expect(ms).toBeLessThan(3000);

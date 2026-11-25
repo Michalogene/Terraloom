@@ -8,8 +8,8 @@ export default defineConfig([
   globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
   {
     rules: {
-      // Règle de couloir : apps/ n'importe QUE les contrats, jamais les moteurs de packages/ par chemin.
-      // Le branchement des vrais moteurs se fait dans src/lib/engine.ts à la phase d'intégration.
+      // Les paquets s'importent par leur nom, jamais par un chemin vers packages/. Les moteurs
+      // (solveur, exporteurs) ne s'obtiennent que par src/lib/engine.ts.
       "no-restricted-imports": [
         "error",
         {

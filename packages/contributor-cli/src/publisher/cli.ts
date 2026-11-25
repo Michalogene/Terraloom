@@ -33,9 +33,9 @@ export interface PublisherCliDeps {
   fetch?: FetchLike;
 }
 
-const STEPS: readonly StepName[] = ["heartbeat", "load", "build", "textures", "snapshot", "sync", "purge", "archive"];
+const STEPS: readonly StepName[] = ["heartbeat", "maintenance", "load", "build", "textures", "snapshot", "sync", "purge", "archive"];
 /** Étapes qu'on peut sauter sans rendre les autres dangereuses. */
-const SKIPPABLE: readonly StepName[] = ["build", "textures", "sync", "purge", "archive"];
+const SKIPPABLE: readonly StepName[] = ["maintenance", "build", "textures", "sync", "purge", "archive"];
 
 export const PUBLISHER_HELP = `Publisher de Terraloom — reconstruit, met en ligne et archive (voir README).
 

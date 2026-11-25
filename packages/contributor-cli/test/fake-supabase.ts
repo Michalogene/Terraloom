@@ -211,6 +211,8 @@ export function createFakeSupabase(clock: Clock, options: { taskTypes?: TaskType
       if (daily >= maxDailySubmissions(profile.trust_level)) return fail(ERR.quota);
       const caps = (args.p_capabilities as Capability[] | null) ?? [];
       const typeIds = args.p_type_ids as TaskTypeId[] | null;
+      const excluded = (args.p_exclude_task_ids as string[] | null | undefined) ?? [];
+      if (excluded.length > 100) return { data: null, error: { code: "22023", message: "trop de tâches exclues (100 au plus)", details: null, hint: null }, status: 400 } as unknown as RpcResult;
       const candidates = [...tasks.values()]
         .filter((t) => {
           const type = types.get(t.type_id);
@@ -221,6 +223,7 @@ export function createFakeSupabase(clock: Clock, options: { taskTypes?: TaskType
             type.min_trust_level <= profile.trust_level &&
             t.required_capabilities.every((c) => caps.includes(c)) &&
             (typeIds === null || typeIds.includes(t.type_id)) &&
+            !excluded.includes(t.id) &&
             !submissions.some((s) => s.task_id === t.id && s.contributor_id === uid)
           );
         })

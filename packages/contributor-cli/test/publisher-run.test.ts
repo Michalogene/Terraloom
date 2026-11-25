@@ -102,7 +102,7 @@ function setup(builder: FakeBuilder = fakeBuilder(), store: MemoryStore = memory
 
 const steps = (r: RunReport) => Object.fromEntries(r.steps.map((s) => [s.name, s.status]));
 const detail = (r: RunReport, name: StepName) => r.steps.find((s) => s.name === name)?.detail ?? "";
-const ALL_OK = { heartbeat: "ok", load: "ok", build: "ok", textures: "ok", snapshot: "ok", sync: "ok", purge: "ok", archive: "ok" };
+const ALL_OK = { heartbeat: "ok", maintenance: "ok", load: "ok", build: "ok", textures: "ok", snapshot: "ok", sync: "ok", purge: "ok", archive: "ok" };
 const latest = (s: Setup): CatalogSnapshot => CatalogSnapshotSchema.parse(s.store.json("catalog/latest.json"));
 const catalogRow = async (slug: string, version = 1) => (await em.sql<{ id: string; status: string; data: JsonRecord; published_at: string | null; content_hash: string | null; source_submission_id: string | null }>("select * from public.catalog_items where slug = $1 and version = $2", [slug, version]))[0];
 
@@ -413,7 +413,7 @@ describe("reprise après interruption", () => {
     const before = new Map(s.store.files);
     em.intercept = () => new TypeError("fetch failed");
     const r = await s.run();
-    expect(steps(r)).toEqual({ heartbeat: "failed", load: "failed", build: "skipped", textures: "skipped", snapshot: "skipped", sync: "skipped", purge: "skipped", archive: "skipped" });
+    expect(steps(r)).toEqual({ heartbeat: "failed", maintenance: "failed", load: "failed", build: "skipped", textures: "skipped", snapshot: "skipped", sync: "skipped", purge: "skipped", archive: "skipped" });
     expect(s.store.files).toEqual(before);
   });
 
@@ -500,17 +500,22 @@ describe("garde-fous", () => {
   });
 
   it("sans privilèges pour service_role : message exploitable, rien de touché", async () => {
-    const poor = await createSupabaseEmulator({ grants: false });
+    const none = await createSupabaseEmulator({ grants: "none" });
     try {
       const s = setup();
-      const r = await s.run({}, { db: poor.db });
-      expect(steps(r)).toMatchObject({ heartbeat: "failed", load: "failed" });
+      const r = await s.run({}, { db: none.db });
+      expect(steps(r)).toMatchObject({ heartbeat: "failed", maintenance: "failed", load: "failed" });
       expect(detail(r, "load")).toMatch(/accès refusé par Supabase \(42501\).*service_role.*README/);
       expect(s.store.files.size).toBe(0);
+    } finally {
+      await none.close();
+    }
+  }, 60_000);
 
-      // Les privilèges minimaux du README suffisent à un passage complet, et à rien d'autre.
-      const readme = readFileSync(fileURLToPath(new URL("../README.md", import.meta.url)), "utf8");
-      await poor.pg.exec((/```sql\n([\s\S]*?)```/.exec(readme) as RegExpExecArray)[1] as string);
+  it("les privilèges posés par schema.sql suffisent à un passage complet, et à rien d'autre", async () => {
+    const poor = await createSupabaseEmulator({ grants: "schema" });
+    try {
+      const s = setup();
       const [a, b] = (await addUsers(poor, ["mira", "tom"])) as [string, string];
       const old = await contribute(poor, { author: a, reviewer: b, type: "asset.create", title: "Caisse", result: assetResult("prop.crate_a", recipe(1)), artifacts: artifactsOf(a, "x") });
       const fine = await s.run({}, { db: poor.db });
@@ -538,6 +543,16 @@ describe("garde-fous", () => {
       await poor.close();
     }
   }, 60_000);
+
+  it("ménage : un bail expiré retourne en file, la répétition n'y touche pas", async () => {
+    const [task] = await em.sql<{ id: string }>("insert into public.tasks (type_id, title, status, lease_owner, lease_expires_at) values ('lighting.author', 'Bail expiré', 'leased', $1, now() - interval '1 hour') returning id", [mira]);
+    const status = async () => (await em.sql<{ status: string }>("select status from public.tasks where id = $1", [task?.id]))[0]?.status;
+    const s = setup();
+    await s.run({ dryRun: true }, { db: createDryRunDb(em.db) });
+    expect(await status()).toBe("leased");
+    expect(steps(await s.run())).toEqual(ALL_OK);
+    expect(await status()).toBe("queued");
+  });
 
   it("étapes désactivées : consignées, les autres tournent", async () => {
     const r = await setup().run({ skip: ["build", "purge", "archive"] });
@@ -713,7 +728,7 @@ describe("archivage", () => {
     expect(line.submissions[0]?.result.recipe).toEqual(recipe(1));
     expect(line.reviews[0]).toMatchObject({ verdict: "accept", notes: "relu" });
     expect(line.reviewTasks.length).toBeGreaterThan(0);
-    expect((await em.sql("select id from public.tasks where origin <> 'seed' and target_submission_id is null")).map((r) => (r as { id: string }).id)).toEqual([recent.taskId]);
+    expect((await em.sql("select id from public.tasks where origin not in ('seed', 'system') and target_submission_id is null")).map((r) => (r as { id: string }).id)).toEqual([recent.taskId]);
     expect(await em.sql("select 1 from public.submissions where id = any($1)", [[old.submissionId, refused.submissionId]])).toEqual([]);
     expect(await em.sql("select 1 from public.tasks where target_submission_id = any($1)", [[old.submissionId, refused.submissionId]])).toEqual([]);
 

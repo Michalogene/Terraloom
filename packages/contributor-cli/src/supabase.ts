@@ -149,8 +149,11 @@ export function rpcClientFrom(client: SupabaseClient): RpcClient {
 }
 
 export interface TaskApi {
-  /** Réclame la meilleure tâche disponible ; null si la file est vide pour ce contributeur. */
-  claim(capabilities: readonly Capability[], typeIds: readonly TaskTypeId[] | null): Promise<TaskRow | null>;
+  /**
+   * Réclame la meilleure tâche disponible ; null si la file est vide pour ce contributeur.
+   * `excludeTaskIds` : tâches à ne pas resservir (MAX_EXCLUDED_TASKS au plus).
+   */
+  claim(capabilities: readonly Capability[], typeIds: readonly TaskTypeId[] | null, excludeTaskIds?: readonly string[]): Promise<TaskRow | null>;
   /** Prolonge le bail ; renvoie la nouvelle échéance (horodatage ISO du serveur). */
   heartbeat(taskId: string): Promise<string>;
   /** Rend la tâche à la file, sans pénalité. */
@@ -181,8 +184,12 @@ export function createTaskApi(client: RpcClient): TaskApi {
   }
 
   return {
-    async claim(capabilities, typeIds) {
-      const args: ClaimTaskArgs = { p_capabilities: [...capabilities], p_type_ids: typeIds === null ? null : [...typeIds] };
+    async claim(capabilities, typeIds, excludeTaskIds = []) {
+      const args: ClaimTaskArgs = {
+        p_capabilities: [...capabilities],
+        p_type_ids: typeIds === null ? null : [...typeIds],
+        ...(excludeTaskIds.length > 0 ? { p_exclude_task_ids: [...excludeTaskIds] } : {}),
+      };
       const data = await call(RPC.claimTask, args);
       const rows = data === null ? [] : Array.isArray(data) ? data : [data];
       if (rows.length === 0) return null;

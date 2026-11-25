@@ -235,7 +235,7 @@ export function PromptPanel({
             >
               {isSolving
                 ? "Résolution en cours dans le Worker…"
-                : "Générer le monde (simulation dev)"}
+                : "Générer le monde (réponse d’IA simulée)"}
             </Button>
           </div>
         </CardContent>

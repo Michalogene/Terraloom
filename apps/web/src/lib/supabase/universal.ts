@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { readPublicEnv } from "@/lib/public-env";
 import {
   createSupabaseBrowserClient,
   getSupabasePublicConfig,
@@ -14,7 +15,7 @@ import {
  * de la requête reste dans `./server`, réservé aux routes et composants serveur.
  */
 export function createSupabaseUniversalClient(
-  env: EnvRecord = process.env,
+  env: EnvRecord = readPublicEnv(),
 ): SupabaseClient | null {
   if (typeof window !== "undefined") {
     return createSupabaseBrowserClient(env);

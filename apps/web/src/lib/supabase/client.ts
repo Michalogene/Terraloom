@@ -1,5 +1,6 @@
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readPublicEnv } from "@/lib/public-env";
 
 /** Configuration publique minimale pour se connecter à Supabase. */
 export interface SupabasePublicConfig {
@@ -17,7 +18,7 @@ export type EnvRecord = Record<string, string | undefined>;
  * de retomber proprement sur les données simulées.
  */
 export function getSupabasePublicConfig(
-  env: EnvRecord = process.env,
+  env: EnvRecord = readPublicEnv(),
 ): SupabasePublicConfig | null {
   const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
@@ -33,7 +34,7 @@ export function getSupabasePublicConfig(
  * Renvoie `null` si les variables d'environnement publiques ne sont pas définies.
  */
 export function createSupabaseBrowserClient(
-  env: EnvRecord = process.env,
+  env: EnvRecord = readPublicEnv(),
 ): SupabaseClient | null {
   const config = getSupabasePublicConfig(env);
   if (!config) {
@@ -47,7 +48,7 @@ export function createSupabaseBrowserClient(
  * `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` manquent.
  */
 export function requireSupabaseBrowserClient(
-  env: EnvRecord = process.env,
+  env: EnvRecord = readPublicEnv(),
 ): SupabaseClient {
   const client = createSupabaseBrowserClient(env);
   if (!client) {

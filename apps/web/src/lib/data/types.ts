@@ -80,7 +80,7 @@ export interface TaskDetail {
   reviews: ReviewRow[];
 }
 
-/** Couple blueprint + solution 3D du monde de démonstration. */
+/** Couple blueprint + monde simulé (500 instances, fixture des tests du viewer). */
 export interface DemoWorldBundle {
   blueprint: MapBlueprint;
   world: WorldSolution;
@@ -124,7 +124,4 @@ export interface DataSource {
   getMapById(id: string): Promise<MapRow | null>;
   saveMap(input: CreateMapInput): Promise<MapRow>;
   toggleMapLike(mapId: string): Promise<number>;
-
-  // Monde de démonstration
-  getDemoWorld(): Promise<DemoWorldBundle>;
 }

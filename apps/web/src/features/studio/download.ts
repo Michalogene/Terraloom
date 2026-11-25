@@ -211,7 +211,7 @@ export function readZipArchive(zipBytes: Uint8Array): ExportedFile[] {
 }
 
 /**
- * Construit le nom de fichier `.tlw.zip` normalisé pour un monde et une cible d'export.
+ * Construit le nom de fichier `.tlw` (archive ZIP) attendu par les importeurs Godot, Unity et Unreal.
  */
 export function formatExportZipFilename(
   world: Pick<WorldSolution, "id" | "seed">,
@@ -222,7 +222,7 @@ export function formatExportZipFilename(
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, "-")
       .replace(/^-+|-+$/g, "") || "world";
-  return `${safeId}-${target}-seed-${world.seed >>> 0}.tlw.zip`;
+  return `${safeId}-${target}-seed-${world.seed >>> 0}.tlw`;
 }
 
 /**
@@ -232,7 +232,7 @@ export function formatExportZipFilename(
 export function triggerBrowserDownload(
   bytes: Uint8Array,
   filename: string,
-  mimeType = "application/zip",
+  mimeType = "application/octet-stream",
 ): boolean {
   if (
     typeof window === "undefined" ||
@@ -275,7 +275,7 @@ export interface ExportWorldZipResult {
 
 /**
  * Exporte une `WorldSolution` via `getEngine().exporters[target]`, assemble l'archive
- * `.tlw.zip` et déclenche son téléchargement dans le navigateur.
+ * `.tlw` et déclenche son téléchargement dans le navigateur.
  */
 export async function exportWorldToZip(
   solution: WorldSolution,

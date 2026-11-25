@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import {
   MapBlueprintSchema,
-  type CatalogSnapshot,
   type MapBlueprint,
   type MapRow,
 } from "@terraloom/contracts";
@@ -26,11 +25,12 @@ import {
   computeBlueprintByteSize,
   computeMapReproducibilityKey,
   formatByteSize,
+  type MapsCatalogSummary,
 } from "./maps-utils";
 
 export interface SaveMapPanelProps {
   initialBlueprint: MapBlueprint;
-  catalog: CatalogSnapshot;
+  catalog: MapsCatalogSummary;
   dataSource?: DataSource;
   onMapSaved?: (savedRow: MapRow) => void;
 }

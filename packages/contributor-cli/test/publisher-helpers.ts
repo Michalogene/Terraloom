@@ -132,8 +132,11 @@ const columnsOf = (select: string | null) => (!select || select === "*" ? "*" : 
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** `grants` : privilèges de `service_role` sur les tables, comme les pose un projet Supabase. */
-export async function createSupabaseEmulator(options: { grants?: boolean; clock?: Clock } = {}): Promise<SupabaseEmulator> {
+/**
+ * `grants` : privilèges de `service_role`. « supabase » = tous, comme les pose un projet Supabase ;
+ * « schema » = ceux de schema.sql seulement ; « none » = aucun (schéma d'avant les privilèges du Publisher).
+ */
+export async function createSupabaseEmulator(options: { grants?: "supabase" | "schema" | "none"; clock?: Clock } = {}): Promise<SupabaseEmulator> {
   const pg = new PGlite({ extensions: { pg_trgm } });
   await pg.exec(`
     create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -144,7 +147,9 @@ export async function createSupabaseEmulator(options: { grants?: boolean; clock?
     grant usage on schema auth to anon, authenticated, service_role;
   `);
   await pg.exec(schemaSql);
-  if (options.grants ?? true) await pg.exec("grant usage on schema public to service_role; grant all on all tables in schema public to service_role;");
+  const grants = options.grants ?? "supabase";
+  if (grants === "supabase") await pg.exec("grant all on all tables in schema public to service_role;");
+  if (grants === "none") await pg.exec("revoke all on all tables in schema public from service_role; revoke all on all functions in schema public from service_role; revoke usage on schema public from service_role;");
 
   const objects = new Map<string, StoredObject>();
   const requests: string[] = [];
@@ -166,7 +171,20 @@ export async function createSupabaseEmulator(options: { grants?: boolean; clock?
     });
 
   async function rest(method: string, url: URL, body: string): Promise<Response> {
-    const table = ident(url.pathname.slice("/rest/v1/".length));
+    const target = url.pathname.slice("/rest/v1/".length);
+    if (target.startsWith("rpc/")) {
+      const fn = ident(target.slice("rpc/".length));
+      try {
+        return await asService(async () => {
+          await pg.query(`select public.${fn}()`);
+          return json(200, null);
+        });
+      } catch (e) {
+        const code = (e as { code?: string }).code ?? "XX000";
+        return json(code === "42501" ? 403 : 400, { code, message: (e as Error).message, details: null, hint: null });
+      }
+    }
+    const table = ident(target);
     const p = url.searchParams;
     const values: unknown[] = [];
     try {

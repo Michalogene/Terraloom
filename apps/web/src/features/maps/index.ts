@@ -1,5 +1,6 @@
 export {
   ARCHETYPE_LABELS,
+  blueprintOfMap,
   buildMapShareUrl,
   computeBlueprintByteSize,
   computeMapReproducibilityKey,
@@ -13,6 +14,7 @@ export {
   type EnrichedMapEntry,
   type MapGalleryFacets,
   type MapGalleryFilter,
+  type MapsCatalogSummary,
   type ReconstructedMapWorld,
 } from "./maps-utils";
 

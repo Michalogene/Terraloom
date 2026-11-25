@@ -124,7 +124,7 @@ Toute pose d'objet passe par une seule fonction, `OccupancyIndex.tryInsert(empri
 
 ## 4. Défi 3 — Attribution des tâches et croissance infinie
 
-Tout est dans `supabase/schema.sql`, vérifié hors ligne par `npm run verify:db` (68 assertions sur un Postgres embarqué).
+Tout est dans `supabase/schema.sql`, vérifié hors ligne par `npm run verify:db` (82 assertions sur un Postgres embarqué).
 
 ### 4.1 Cycle de vie
 
@@ -138,6 +138,7 @@ Tout est dans `supabase/schema.sql`, vérifié hors ligne par `npm run verify:db
 - **Sans doublon** : `claim_task` choisit sa tâche par `SELECT … FOR UPDATE OF t SKIP LOCKED LIMIT 1`. Deux contributeurs simultanés ne voient jamais la même ligne et aucun n'attend l'autre.
 - **Bail** : une tâche réclamée est louée pour `lease_seconds` ; `heartbeat_task` prolonge ; un bail expiré retourne en file au prochain `claim_task` (ménage au fil de l'eau, donc pas besoin de tâche planifiée).
 - **Écriture par RPC uniquement** : RLS activée partout, privilèges révoqués, quatre fonctions `security definer`. Un client ne peut ni s'attribuer de la réputation, ni insérer une tâche, ni valider une soumission.
+- **Exclusion** : `p_exclude_task_ids` (100 au plus) écarte les tâches déjà essayées dans la session, pour qu'une tâche impossible en tête de file ne masque pas les autres.
 - **Capacités** : le CLI déclare `llm`, `vision`, `blender` ; il ne reçoit que des tâches qu'il peut exécuter.
 
 ### 4.2 Filtrage automatique des contributions
@@ -145,7 +146,8 @@ Tout est dans `supabase/schema.sql`, vérifié hors ligne par `npm run verify:db
 1. **G0 en SQL** : forme du résultat, taille, artefacts obligatoires.
 2. **Revues par des pairs** : chaque soumission engendre `quorum` tâches de revue. On ne relit jamais son propre travail, on ne vote jamais deux fois. Quorum d'acceptations ⇒ accepté ; quorum de rejets ⇒ rejeté ; égalité ⇒ un relecteur de départage est ajouté.
 3. **Réputation** : l'auteur accepté gagne des points ; le relecteur aligné sur la décision finale en gagne, le minoritaire en perd (voter au hasard coûte). Le niveau de confiance monte automatiquement (0 → 1 → 2) et réduit le quorum exigé.
-4. **Anti-abus** : baux simultanés et soumissions quotidiennes plafonnés selon le niveau ; revues invisibles tant que la décision n'est pas prise.
+4. **Publication** : une entrée acceptée reste `candidate` (`auto_publish = false`) jusqu'à sa reconstruction de confiance (G4) par le Publisher.
+5. **Anti-abus** : baux simultanés et soumissions quotidiennes plafonnés selon le niveau ; revues invisibles tant que la décision n'est pas prise.
 
 ### 4.3 Croissance infinie sans serveur d'IA
 
@@ -163,7 +165,7 @@ Une seconde méta-tâche, `meta.taxonomy_expand`, étend le vocabulaire lui-mêm
 - La base ne contient que du **travail en cours** et des recettes de quelques Ko. Le Publisher archive les lignes anciennes vers des fichiers statiques.
 - Les fichiers lourds transitent par le bucket `staging` (20 Mo max par fichier) puis partent sur R2 / Hugging Face ; le bucket est purgé à la décision.
 - Les utilisateurs lisent un instantané statique du catalogue : la génération de maps ne consomme aucune requête Supabase.
-- Un projet Supabase gratuit se met en pause après une semaine sans activité : le Publisher fait office de battement de cœur.
+- Un projet Supabase gratuit se met en pause après une semaine sans activité : le Publisher fait office de battement de cœur, et appelle `run_maintenance()` (réservée à `service_role`) à chaque passage.
 
 ---
 
@@ -223,11 +225,15 @@ L'éclairage voyage en unités physiques (lux, kelvins, EV100, densité en 1/m) 
 | `npm run verify:claude` | scellé des contrats, `tsc` et `vitest` sur `packages/` | tout `apps/` |
 | `npm run verify:gemini` | scellé des contrats, `tsc`, `eslint` et `vitest` sur `apps/` (+ `next build` avec `:full`) | tout `packages/` sauf `contracts/`, qui est gelé |
 
-`apps/` n'importe que `@terraloom/contracts` (règle ESLint). Un fichier à moitié écrit par Claude dans `packages/world-solver/` ne peut donc jamais casser la vérification de Gemini, et inversement.
+Pendant la phase parallèle, `apps/` n'importait que `@terraloom/contracts`. Depuis l'intégration, `apps/` importe aussi les moteurs (par leur nom de paquet, jamais par chemin) : `verify:gemini` dépend désormais de `packages/world-solver`, `packages/exporters` et `packages/starter-catalog`, et `npm run setup` doit installer les deux racines.
 
 ### 6.3 Le point d'intégration
 
-`apps/web/src/lib/engine.ts` est l'unique endroit où le site obtient ses moteurs (`getEngine(): EngineBundle`). Aujourd'hui il renvoie les moteurs simulés. À la phase d'intégration (§10), ce seul fichier est modifié pour brancher les vrais.
+`apps/web/src/lib/engine.ts` est l'unique endroit où le site obtient ses moteurs (`getEngine(): EngineBundle`). Depuis la phase d'intégration (§10), il renvoie les vrais : `@terraloom/world-solver` et `@terraloom/exporters`. Les mocks ne servent plus qu'aux données communautaires de démonstration (bandeau « Données simulées » sur tout le site) et à la réponse d'IA simulée du Studio, signalée comme telle.
+
+- **Aucun calcul sur le serveur.** Le Studio et `/maps/[id]` ne transportent que le blueprint ; le monde est résolu dans le Web Worker du visiteur.
+- **Catalogue.** `apps/web/src/lib/catalog/loader.ts` lit l'instantané statique (`NEXT_PUBLIC_CATALOG_URL`), jamais la base, et le complète par `@terraloom/starter-catalog` : le socle minimal (biomes, sols, un kit, ambiances) qui rend un monde calculable à froid. Version combinée : `<publiée>+starter-<n>`. Une map enregistrée relit l'instantané immuable de SA version ; s'il est introuvable, l'interface le dit.
+- **Variables publiques.** Next.js n'inscrit dans le bundle que les accès littéraux `process.env.NEXT_PUBLIC_*` : ils sont tous dans `apps/web/src/lib/public-env.ts`.
 
 ---
 
@@ -265,6 +271,7 @@ Les quotas exacts évoluent : les revérifier au moment du déploiement. Le dép
 ├─ packages/                  ══ COULOIR CLAUDE ══ (racine npm n° 1)
 │  ├─ contracts/              ⛔ gelé : index.ts · mocks.ts · src/*.ts · test/
 │  ├─ world-solver/           MapBlueprint → WorldSolution
+│  ├─ starter-catalog/        catalogue de départ (biomes, sols, kit, ambiances)
 │  ├─ blender-sdk/            src/ (TypeScript) · python/terraloom_blender/ (runtime Blender)
 │  ├─ contributor-cli/        outil local des contributeurs
 │  └─ exporters/              World Package + importers/{godot,unity,unreal}/
@@ -282,6 +289,7 @@ La source de vérité exécutable est `scripts/lanes.config.mjs`.
 | Chemin | Claude Opus 5.5 | Gemini Argon |
 |---|---|---|
 | `packages/world-solver/**` | ✍️ écrit | 🚫 ne lit pas |
+| `packages/starter-catalog/**` | ✍️ écrit | 🚫 ne lit pas |
 | `packages/blender-sdk/**` | ✍️ écrit | 🚫 ne lit pas |
 | `packages/contributor-cli/**` | ✍️ écrit | 🚫 ne lit pas |
 | `packages/exporters/**` | ✍️ écrit | 🚫 ne lit pas |
@@ -314,7 +322,7 @@ La source de vérité exécutable est `scripts/lanes.config.mjs`.
 |---|---|---|
 | **0 — Fondation** | architecte | ce dépôt : contrats, mocks, schéma, squelettes, garde-fous ✅ |
 | **1 — Parallèle** | Claude ∥ Gemini | chacun suit son `TRACK_*.md`, en simultané |
-| **2 — Intégration** | un seul agent à la fois | brancher les vrais moteurs dans `apps/web/src/lib/engine.ts` (le site ajoute alors `@terraloom/world-solver` et `@terraloom/exporters` à ses dépendances), brancher Supabase réel, test de bout en bout |
+| **2 — Intégration** | un seul agent à la fois | brancher les vrais moteurs dans `apps/web/src/lib/engine.ts` (le site ajoute alors `@terraloom/world-solver` et `@terraloom/exporters` à ses dépendances) ✅ en local ; Supabase réel et test de bout en bout en ligne restent à faire |
 | **3 — Ouverture** | — | déploiement, premiers contributeurs, Publisher |
 
 ---

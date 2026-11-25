@@ -1,0 +1,18 @@
+{
+  "name": "@terraloom/starter-catalog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Catalogue de départ : biomes, sols, kit et ambiances minimaux, pour qu'un monde se calcule avant toute contribution.",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@terraloom/contracts": "*"
+  },
+  "devDependencies": {
+    "@terraloom/contributor-cli": "*",
+    "@terraloom/world-solver": "*"
+  }
+}

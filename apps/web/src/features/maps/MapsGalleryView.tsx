@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type {
-  CatalogSnapshot,
   MapBlueprint,
   MapRow,
   ProfileRow,
@@ -33,12 +32,13 @@ import {
   filterAndSortMaps,
   formatByteSize,
   type MapGalleryFilter,
+  type MapsCatalogSummary,
 } from "./maps-utils";
 
 export interface MapsGalleryViewProps {
   initialMaps: MapRow[];
   profiles: ProfileRow[];
-  catalog: CatalogSnapshot;
+  catalog: MapsCatalogSummary;
   initialBlueprint: MapBlueprint;
   initialFilter?: MapGalleryFilter;
   dataSource?: DataSource;

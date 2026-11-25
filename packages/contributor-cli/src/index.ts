@@ -9,7 +9,7 @@
  * Publisher (C18) : src/publisher, pour GitHub Actions seulement ; il n'est pas exporté ici car aucun
  * contributeur n'a à manipuler la clé secrète du projet.
  */
-export const CLI_VERSION = "0.4.0";
+export const CLI_VERSION = "0.5.0";
 
 export * from "./config";
 export * from "./secrets";

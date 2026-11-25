@@ -24,7 +24,7 @@
  * La boucle ne lit ni l'environnement ni l'horloge système directement : tout est injecté
  * (`Clock`, `TaskApi`, exécuteurs), ce qui la rend testable en temps virtuel.
  */
-import { TASK_TYPE_IDS } from "@terraloom/contracts";
+import { MAX_EXCLUDED_TASKS, TASK_TYPE_IDS } from "@terraloom/contracts";
 import type { ArtifactRef, Capability, ModelInfo, SubmitTaskArgs, TaskRow, TaskTypeId } from "@terraloom/contracts";
 import { createSecretGuard } from "./secrets";
 import type { SecretGuard } from "./secrets";
@@ -590,21 +590,8 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
   let consecutiveFailures = 0;
   /** Tâches rendues ou échouées dans cette session : jamais réexécutées par cette boucle. */
   const declined = new Set<string>();
-  /**
-   * `claim_task` ne sait pas exclure une tâche : il resservirait sans fin la tâche déjà essayée
-   * en tête de file. On en GARDE donc le bail le temps de réclamer la suivante (dans la limite
-   * des baux autorisés par le niveau de confiance), puis on le rend, sans pénalité.
-   */
-  const held: string[] = [];
-  const releaseHeld = async (): Promise<string[]> => {
-    const ids = held.splice(0, held.length);
-    for (const id of ids) await release(id, "déjà essayée dans cette session");
-    return ids;
-  };
-  const stop = async (reason: StopReason, message: string | null = null) => {
-    await releaseHeld();
-    return finish(reason, message);
-  };
+  /** Les plus récentes d'abord écartées par `claim_task` (au plus MAX_EXCLUDED_TASKS). */
+  const excluded = () => [...declined].slice(-MAX_EXCLUDED_TASKS);
   const idleWait = async (skipped: string[]) => {
     const sleepMs = jitter(idleMs);
     emit(skipped.length ? { type: "skipped_repeat", taskIds: skipped, sleepMs } : { type: "idle", sleepMs });
@@ -613,12 +600,12 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
   };
 
   for (;;) {
-    if (signal.aborted) return stop("aborted");
-    if (options.maxTasks !== undefined && summary.processed >= options.maxTasks) return stop("max_tasks");
+    if (signal.aborted) return finish("aborted");
+    if (options.maxTasks !== undefined && summary.processed >= options.maxTasks) return finish("max_tasks");
 
     let task: TaskRow | null;
     try {
-      task = await api.claim(capabilities, typeIds);
+      task = await api.claim(capabilities, typeIds, excluded());
     } catch (e) {
       const err = asBackendError(e);
       if (err.retryable) {
@@ -630,13 +617,6 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
       }
       switch (err.kind) {
         case "too_many_leases": {
-          if (held.length) {
-            // Nos propres baux de tâches déjà essayées occupent les places : rien d'autre d'accessible.
-            const skipped = await releaseHeld();
-            if (options.exitWhenIdle) return finish("idle");
-            await idleWait(skipped);
-            continue;
-          }
           const sleepMs = jitter(slotMs);
           emit({
             type: "lease_slot_wait",
@@ -648,36 +628,39 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
           continue;
         }
         case "daily_quota":
-          return stop("daily_quota", err.message);
+          return finish("daily_quota", err.message);
         case "auth":
         case "profile_missing":
-          return stop("auth", err.message);
+          return finish("auth", err.message);
         case "protocol":
           if (err.details.taskId) await release(err.details.taskId, "tâche reçue non conforme");
-          return stop("protocol", err.message);
+          return finish("protocol", err.message);
         default:
-          return stop("server_error", err.message);
+          return finish("server_error", err.message);
       }
     }
     retryMs = t.retryInitialMs;
     slotMs = t.leaseSlotInitialMs;
 
     if (task === null) {
-      const skipped = await releaseHeld();
       if (options.exitWhenIdle) return finish("idle");
-      await idleWait(skipped);
+      await idleWait([]);
       continue;
     }
 
     if (!typeIds.includes(task.type_id) || !task.required_capabilities.every((c) => capabilities.includes(c))) {
       await release(task.id, "type ou capacités non demandés");
-      return stop("protocol", `le serveur a attribué une tâche « ${task.type_id} » hors de la demande`);
+      return finish("protocol", `le serveur a attribué une tâche « ${task.type_id} » hors de la demande`);
     }
     if (declined.has(task.id)) {
-      held.push(task.id);
+      // Plus de tâches déjà essayées que la base n'en sait écarter : celle-ci est rendue, puis on attend.
+      await release(task.id, "déjà essayée dans cette session");
+      declined.delete(task.id);
+      declined.add(task.id);
+      if (options.exitWhenIdle) return finish("idle");
+      await idleWait([task.id]);
       continue;
     }
-    await releaseHeld();
     idleMs = t.idleInitialMs;
 
     disabling = null;

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { sampleTerrainHeight, type MaterialDef } from "@terraloom/contracts";
-import { getDataSource } from "@/lib/data";
+import { createMockDataSource } from "@/lib/data";
 import {
   buildSplatTextureBuffers,
   createTerrainSplatMaterial,
@@ -18,7 +18,7 @@ import {
 
 describe("viewer 3D — G3 Terrain (géométrie et matériau splat)", () => {
   it("place chaque sommet (x, h, z) à index = row * resolution + col avec h === sampleTerrainHeight(terrain, x, z)", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const { terrain } = world;
     const geometry = buildTerrainGeometry(terrain);
 
@@ -52,7 +52,7 @@ describe("viewer 3D — G3 Terrain (géométrie et matériau splat)", () => {
   });
 
   it("oriente tous les triangles et toutes les normales de sommets vers +Y", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const { terrain } = world;
     const geometry = buildTerrainGeometry(terrain);
 
@@ -106,7 +106,7 @@ describe("viewer 3D — G3 Terrain (géométrie et matériau splat)", () => {
   });
 
   it("mélange jusqu'à 4 couches par la carte splat avec les couleurs fallback des matériaux", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const { terrain, palette } = world;
 
     const layers = resolveTerrainLayers(terrain, palette.materials);

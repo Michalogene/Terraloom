@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { StudioShell } from "@/features/studio/StudioShell";
-import { getDataSource } from "@/lib/data";
+import { getDemoBlueprint } from "@/lib/demo-blueprint";
 import { buildPageMetadata } from "@/lib/site-metadata";
 
 export const metadata: Metadata = buildPageMetadata({
@@ -10,18 +10,10 @@ export const metadata: Metadata = buildPageMetadata({
   path: "/studio",
 });
 
-export default async function StudioPage() {
-  const dataSource = getDataSource();
-  const [{ blueprint, world }, catalog] = await Promise.all([
-    dataSource.getDemoWorld(),
-    dataSource.getCatalogSnapshot(),
-  ]);
-
-  return (
-    <StudioShell
-      initialBlueprint={blueprint}
-      initialWorld={world}
-      initialCatalog={catalog}
-    />
-  );
+/**
+ * La page ne calcule ni ne transporte aucun monde : le catalogue est lu et le monde de démonstration
+ * résolu dans le navigateur (Web Worker).
+ */
+export default function StudioPage() {
+  return <StudioShell initialBlueprint={getDemoBlueprint()} />;
 }

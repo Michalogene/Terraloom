@@ -2,6 +2,7 @@
  * Un passage du Publisher (GitHub Actions, jalon C18) :
  *
  *   heartbeat  requête légère : le projet Supabase gratuit ne se met pas en pause
+ *   maintenance `run_maintenance` : baux expirés, dépouillements bloqués, file réalimentée
  *   load       état, instantané précédent, index du catalogue
  *   build      porte G4 : reconstruction de confiance des assets acceptés, mise en ligne
  *   textures   recopie des cartes PBR
@@ -177,6 +178,13 @@ export async function runPublisher(deps: PublisherDeps, options: PublisherOption
   await step("heartbeat", true, async () => {
     const stats = await query("battement de cœur", () => deps.db.heartbeat());
     return stats ? `file : ${stats.queued} en attente, ${stats.leased} en cours, ${stats.in_review} en revue ; ${stats.catalog_published} entrées publiées` : "base joignable";
+  });
+
+  // ------------------------------------------------------------------ ménage de la base
+  // Rejouable sans danger ; sans pg_cron, c'est le seul appel régulier de `maintenance()`.
+  await step("maintenance", true, async () => {
+    await query("ménage de la base", () => deps.db.maintenance());
+    return "baux expirés, dépouillements et file à jour";
   });
 
   // ------------------------------------------------------------------ chargement

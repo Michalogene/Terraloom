@@ -20,7 +20,6 @@ import type { PythonLocation } from "@terraloom/blender-sdk";
 import {
   BLENDER_TYPES,
   ExpressionError,
-  NO_METRICS_HASH,
   RepairExhausted,
   TaskDeclined,
   assetIdFor,
@@ -287,7 +286,7 @@ describe("asset.verify.replay", () => {
 
   it("recette inconstructible : rejet à empreinte nulle ; générateur inconnu, autre SDK, autre Blender : ne juge pas", async () => {
     const broken = rig("asset.verify.replay", [], () => recipeInvalid("params.ops : vide."), { content: withSubmission() });
-    expect(submitted(await broken.run(payload())).result).toMatchObject({ verdict: "reject", metricsHash: NO_METRICS_HASH, notes: expect.stringMatching(/ne se reconstruit pas.*params\.ops : vide/) });
+    expect(submitted(await broken.run(payload())).result).toMatchObject({ verdict: "reject", metricsHash: null, notes: expect.stringMatching(/ne se reconstruit pas.*params\.ops : vide/) });
     const unknown = rig("asset.verify.replay", [], () => recipeInvalid("inconnu", "recipe.generator_unknown"), { content: withSubmission() });
     expect(released(await unknown.run(payload())).reason).toMatch(/générateur inconnu de ce SDK/);
     const sdk = rig("asset.verify.replay", [], () => ({ hash: sha256("autre") }), { content: withSubmission("9.9.9") });
@@ -580,7 +579,7 @@ describe.skipIf(!python)("moteur réel (Python pur)", () => {
     const forged = { ...r.recipe, params: { ops: [{ op: "box", id: "body", size: [0.9, 0.81, 0.9], at: [0, 0.405, 0], material: "wood.planks" }] } };
     expect(submitted(await verify(forged)).result).toMatchObject({ verdict: "reject" });
     const empty = { ...r.recipe, params: { ops: [] } };
-    expect(submitted(await verify(empty)).result).toMatchObject({ verdict: "reject", metricsHash: NO_METRICS_HASH });
+    expect(submitted(await verify(empty)).result).toMatchObject({ verdict: "reject", metricsHash: null });
     expect(released(await verify({ ...r.recipe, generatorId: "veg.palm" })).reason).toMatch(/générateur inconnu/);
     expect(readdirSync(root)).toEqual([]);
   }, 120_000);

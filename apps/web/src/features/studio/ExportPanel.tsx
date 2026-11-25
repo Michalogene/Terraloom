@@ -53,10 +53,11 @@ export const EXPORT_TARGETS_METADATA: readonly TargetMetadata[] = [
 ];
 
 export interface ExportPanelProps {
-  initialWorld?: WorldSolution;
+  /** Monde à exporter (fiche d'une map) ; sinon celui du Studio. */
+  world?: WorldSolution | null;
 }
 
-export function ExportPanel({ initialWorld }: ExportPanelProps = {}) {
+export function ExportPanel({ world: worldProp }: ExportPanelProps = {}) {
   const liveState = useStudioStore.getState();
   const subWorld = useStudioStore((s) => s.world);
   const subExportTarget = useStudioStore((s) => s.exportTarget);
@@ -65,7 +66,8 @@ export function ExportPanel({ initialWorld }: ExportPanelProps = {}) {
   const subExportError = useStudioStore((s) => s.exportError);
   const subLastExportResult = useStudioStore((s) => s.lastExportResult);
 
-  const world = subWorld ?? liveState.world ?? initialWorld ?? null;
+  const world =
+    worldProp !== undefined ? worldProp : (subWorld ?? liveState.world ?? null);
   const exportTarget =
     subExportTarget !== "godot" ? subExportTarget : liveState.exportTarget;
   const embedAssets = subEmbedAssets || liveState.embedAssets;
@@ -88,6 +90,7 @@ export function ExportPanel({ initialWorld }: ExportPanelProps = {}) {
     await exportCurrentWorld({
       target: targetOverride ?? exportTarget,
       embedAssets,
+      world: worldProp,
     });
   };
 
@@ -103,7 +106,7 @@ export function ExportPanel({ initialWorld }: ExportPanelProps = {}) {
     <Card data-testid="studio-export-panel">
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Badge variant="emerald">Export World Package (.tlw.zip)</Badge>
+          <Badge variant="emerald">Export World Package (.tlw)</Badge>
           <span
             className="font-mono text-xs text-slate-400"
             data-testid="studio-export-status"
@@ -210,7 +213,7 @@ export function ExportPanel({ initialWorld }: ExportPanelProps = {}) {
           >
             {isExporting
               ? `Génération de l'archive ${selectedMeta.title}…`
-              : `Exporter & Télécharger .tlw.zip (${selectedMeta.title})`}
+              : `Exporter & Télécharger .tlw (${selectedMeta.title})`}
           </Button>
 
           <div className="grid grid-cols-3 gap-1.5">

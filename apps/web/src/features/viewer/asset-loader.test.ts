@@ -7,7 +7,7 @@ import type {
   LodLevel,
   MaterialDef,
 } from "@terraloom/contracts";
-import { getDataSource } from "@/lib/data";
+import { createMockDataSource } from "@/lib/data";
 import {
   buildInstancedAssetsGroup,
   disposeInstancedAssetsGroup,
@@ -36,7 +36,7 @@ import {
 
 describe("viewer 3D — G6 Vrais assets GLB, LOD et matériaux PBR", () => {
   it("conserve le comportement proxy intact lorsque asset.lods est vide", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     let fetchCalls = 0;
 
     const bundle = buildInstancedAssetsGroup(
@@ -145,7 +145,7 @@ describe("viewer 3D — G6 Vrais assets GLB, LOD et matériaux PBR", () => {
   });
 
   it("lie les textures PBR par emplacement (materialSlots -> MaterialDef.maps) avec ORM = R occlusion, G rugosité, B métal", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const houseAsset = world.palette.assets["bld.house.timber_a"]!;
 
     // Vérifie la résolution des emplacements matériaux
@@ -253,7 +253,7 @@ describe("viewer 3D — G6 Vrais assets GLB, LOD et matériaux PBR", () => {
   });
 
   it("charge un vrai GLB local sous apps/web/public/, remplace le proxy à l'arrivée et commute de LOD selon minScreenHeight", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const publicDir = path.resolve(process.cwd(), "public");
 
     // Chargeur binaire lisant directement depuis apps/web/public/

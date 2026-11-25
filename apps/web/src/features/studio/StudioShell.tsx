@@ -15,16 +15,19 @@ import {
   CardTitle,
 } from "@/components/ui";
 import { WorldCanvas } from "@/features/viewer/WorldCanvas";
+import { getEngine } from "@/lib/engine";
 import { BlueprintEditor } from "./BlueprintEditor";
 import { ExportPanel } from "./ExportPanel";
 import { PromptPanel } from "./PromptPanel";
 import { useStudioStore } from "./store";
-import type { SolverTransportFactory } from "./use-solver";
+import { useSolver, type SolverTransportFactory } from "./use-solver";
 
 export interface StudioShellProps {
   initialBlueprint: MapBlueprint;
-  initialWorld: WorldSolution;
-  initialCatalog: CatalogSnapshot;
+  /** Monde déjà résolu (tests) ; sinon il est calculé à l'ouverture dans le Web Worker. */
+  initialWorld?: WorldSolution;
+  /** Catalogue déjà chargé (tests) ; sinon il est lu à l'ouverture. */
+  initialCatalog?: CatalogSnapshot;
   transportFactory?: SolverTransportFactory;
   /** Permet aux tests unitaires sans contexte WebGL de vérifier la coquille sans monter Canvas. */
   disableWebGLCanvas?: boolean;
@@ -40,32 +43,56 @@ export function StudioShell({
   const storeWorld = useStudioStore((s) => s.world);
   const storeBlueprint = useStudioStore((s) => s.blueprint);
   const solverStatus = useStudioStore((s) => s.solverStatus);
+  const solverError = useStudioStore((s) => s.solverError);
+  const solverProgress = useStudioStore((s) => s.solverProgress);
+  const storeCatalog = useStudioStore((s) => s.catalog);
+  const catalogOrigin = useStudioStore((s) => s.catalogOrigin);
+  const catalogNotice = useStudioStore((s) => s.catalogNotice);
   const hydrateInitialData = useStudioStore((s) => s.hydrateInitialData);
   const hydrateBrowserCredentials = useStudioStore(
     (s) => s.hydrateBrowserCredentials,
   );
+  const { solveBlueprint } = useSolver(transportFactory);
 
   useEffect(() => {
-    hydrateInitialData({
-      blueprint: initialBlueprint,
-      world: initialWorld,
-      catalog: initialCatalog,
-    });
+    let cancelled = false;
     hydrateBrowserCredentials();
+
+    void (async () => {
+      const store = useStudioStore.getState();
+      const catalog = initialCatalog ?? (await store.ensureCatalog());
+      if (cancelled) return;
+      hydrateInitialData({
+        blueprint: initialBlueprint,
+        world: initialWorld,
+        catalog,
+      });
+      // Première visite : le monde de démonstration est calculé par le vrai solveur.
+      const current = useStudioStore.getState();
+      if (!current.world && current.solverStatus !== "solving") {
+        await solveBlueprint(current.blueprint ?? initialBlueprint);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     hydrateInitialData,
     hydrateBrowserCredentials,
+    solveBlueprint,
     initialBlueprint,
     initialWorld,
     initialCatalog,
   ]);
 
-  const activeWorld = storeWorld ?? initialWorld;
+  const activeWorld = storeWorld ?? initialWorld ?? null;
   const activeBlueprint = storeBlueprint ?? initialBlueprint;
-  const totalInstances = countInstances(activeWorld);
-  const passedInvariants = activeWorld.report.invariants.filter(
-    (inv) => inv.passed,
-  ).length;
+  const activeCatalog = storeCatalog ?? initialCatalog ?? null;
+  const totalInstances = activeWorld ? countInstances(activeWorld) : 0;
+  const invariants = activeWorld?.report.invariants ?? [];
+  const passedInvariants = invariants.filter((inv) => inv.passed).length;
+  const engineInfo = getEngine().solver;
 
   return (
     <div
@@ -78,20 +105,33 @@ export function StudioShell({
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="emerald">Studio Terraloom</Badge>
             <Badge variant="amber">
-              {activeWorld.solver.name} v{activeWorld.solver.version}
+              {engineInfo.name} v{engineInfo.version}
             </Badge>
+            {activeCatalog ? (
+              <Badge
+                variant={catalogOrigin === "published" ? "emerald" : "sky"}
+                data-testid="studio-catalog-badge"
+                title={`Version ${activeCatalog.version}`}
+              >
+                {catalogOrigin === "published"
+                  ? `Catalogue ${activeCatalog.version.slice(0, 24)}`
+                  : catalogOrigin === "starter"
+                    ? "Catalogue de départ"
+                    : `Catalogue ${activeCatalog.version}`}
+              </Badge>
+            ) : null}
             <span
               className="font-mono text-xs text-slate-400"
               data-testid="studio-active-seed"
             >
-              seed {activeWorld.seed}
+              seed {activeWorld?.seed ?? activeBlueprint.seed}
             </span>
           </div>
           <h1
             className="mt-1.5 text-xl font-semibold text-slate-50 sm:text-2xl"
             data-testid="studio-active-world-title"
           >
-            {activeWorld.title}
+            {activeWorld?.title ?? activeBlueprint.title}
           </h1>
           <p className="mt-0.5 line-clamp-1 text-xs text-slate-400">
             {activeBlueprint.prompt}
@@ -105,7 +145,9 @@ export function StudioShell({
               className="font-mono text-sm font-semibold text-slate-100"
               data-testid="studio-active-size"
             >
-              {activeWorld.bounds.sizeM} m ({activeWorld.terrain.resolution}²)
+              {activeWorld
+                ? `${activeWorld.bounds.sizeM} m (${activeWorld.terrain.resolution}²)`
+                : `${activeBlueprint.world.sizeM} m`}
             </dd>
           </div>
           <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 px-3 py-2">
@@ -114,7 +156,9 @@ export function StudioShell({
               className="font-mono text-sm font-semibold text-emerald-300"
               data-testid="studio-active-instances"
             >
-              {totalInstances} ({activeWorld.instances.length} lots)
+              {activeWorld
+                ? `${totalInstances} (${activeWorld.instances.length} lots)`
+                : "—"}
             </dd>
           </div>
           <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 px-3 py-2">
@@ -123,7 +167,7 @@ export function StudioShell({
               className="font-mono text-sm font-semibold text-sky-300"
               data-testid="studio-active-invariants"
             >
-              {passedInvariants}/{activeWorld.report.invariants.length}
+              {activeWorld ? `${passedInvariants}/${invariants.length}` : "—"}
             </dd>
           </div>
           <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 px-3 py-2">
@@ -135,6 +179,16 @@ export function StudioShell({
         </dl>
       </div>
 
+      {catalogNotice ? (
+        <div
+          role="status"
+          className="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+          data-testid="studio-catalog-notice"
+        >
+          {catalogNotice}
+        </div>
+      ) : null}
+
       {/* Grille principale : Panneau de prompt à gauche, Viewer 3D + éditeur + export à droite */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-4">
@@ -142,7 +196,25 @@ export function StudioShell({
         </div>
 
         <div className="space-y-6 lg:col-span-8">
-          {disableWebGLCanvas ? (
+          {!activeWorld ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex h-[60vh] min-h-[360px] w-full flex-col items-center justify-center rounded-2xl border border-[#223042] bg-[#0b0f14] p-6 text-center sm:h-[640px]"
+              data-testid="studio-viewer-pending"
+            >
+              <p className="font-mono text-sm text-emerald-300">
+                {solverError ??
+                  (solverStatus === "cancelled"
+                    ? "Calcul annulé : lancez « Résoudre le Blueprint »."
+                    : solverProgress?.message ??
+                      "Chargement du catalogue et calcul du monde…")}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Le solveur tourne dans votre navigateur, hors du fil principal.
+              </p>
+            </div>
+          ) : disableWebGLCanvas ? (
             <div
               className="flex h-[60vh] min-h-[360px] w-full flex-col items-center justify-center rounded-2xl border border-[#223042] bg-[#0b0f14] p-6 text-center sm:h-[640px]"
               data-testid="studio-viewer-placeholder"
@@ -166,6 +238,7 @@ export function StudioShell({
           )}
 
           {/* Synthèse des invariants, avertissements et lieux résolus */}
+          {activeWorld ? (
           <Card>
             <CardHeader className="pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -232,19 +305,20 @@ export function StudioShell({
               </div>
             </CardContent>
           </Card>
+          ) : null}
 
-          {/* G9 : Éditeur de Blueprint (formulaire + JSON) et Export World Package (.tlw.zip) */}
+          {/* G9 : Éditeur de Blueprint (formulaire + JSON) et Export World Package (.tlw) */}
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             <div className="xl:col-span-7">
               <BlueprintEditor
                 transportFactory={transportFactory}
                 initialBlueprint={activeBlueprint}
-                initialWorld={activeWorld}
-                initialCatalog={initialCatalog}
+                initialWorld={activeWorld ?? undefined}
+                initialCatalog={activeCatalog ?? undefined}
               />
             </div>
             <div className="xl:col-span-5">
-              <ExportPanel initialWorld={activeWorld} />
+              <ExportPanel />
             </div>
           </div>
         </div>

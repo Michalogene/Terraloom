@@ -59,6 +59,7 @@ import {
   type Yaw,
 } from "../src/urban/building-grammar";
 import { LOCK_ROAD, PadGrid, clipHalfPlane, footprintSamples, rectInPolygon, subdivideBlock, tanDeg } from "../src/urban/parcels";
+import { cpuTimer } from "./cpu-time";
 
 // =====================================================================================
 // kit modulaire d'essai (sockets conformes à la grammaire documentée)
@@ -1107,9 +1108,9 @@ describe("robustesse — neuf archétypes, natures et tailles variées", () => {
     const biomes = solveBiomes(bp, MOCK_CATALOG, terrain, hydro);
     const sites = solveSites(bp, MOCK_CATALOG, terrain, hydro, biomes);
     const roads = solveRoads(bp, MOCK_CATALOG, terrain, hydro, biomes, sites);
-    const t0 = performance.now();
+    const elapsed = cpuTimer();
     const urban = solveUrban(bp, MOCK_CATALOG, terrain, hydro, biomes, sites, roads);
-    const ms = performance.now() - t0;
+    const ms = elapsed();
     expect(urban.buildings.length).toBeGreaterThan(5);
     expect(ms).toBeLessThan(2000);
   }, 60_000);

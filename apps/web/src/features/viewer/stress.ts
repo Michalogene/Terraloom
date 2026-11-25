@@ -8,7 +8,6 @@ import {
   type InstanceBatch,
   type WorldSolution,
 } from "@terraloom/contracts";
-import { getDataSource } from "@/lib/data";
 
 /** Nombre cible d'instances par défaut pour le test de charge G7. */
 export const STRESS_TARGET_INSTANCES = 50_000;
@@ -314,15 +313,4 @@ export function createStressWorldSolution(
       estimatedTriangles,
     },
   };
-}
-
-/**
- * Charge le monde de démonstration via `getDataSource()` et fabrique le monde
- * synthétique de 50 000 instances.
- */
-export async function loadStressWorldSolution(
-  options: StressWorldOptions = {},
-): Promise<WorldSolution> {
-  const { world } = await getDataSource().getDemoWorld();
-  return createStressWorldSolution(world, options);
 }

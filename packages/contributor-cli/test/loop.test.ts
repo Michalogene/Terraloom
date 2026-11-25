@@ -337,15 +337,16 @@ describe("boucle de tâches — échecs d'exécution", () => {
     expect(brokenRuns).toBe(1);
     expect(summary).toMatchObject({ stopReason: "max_tasks", failed: 1, submitted: 1 });
     expect(summary.submissions.map((x) => x.taskId)).toEqual([fine.id]);
-    expect(types(s.events)).toContain("skipped_repeat");
+    // La tâche échouée est écartée par la base elle-même : jamais resservie, jamais bloquante.
+    expect(types(s.events)).not.toContain("skipped_repeat");
     // Le message d'erreur est masqué avant d'être émis.
     expect(JSON.stringify(s.events)).not.toContain(FAKE_ANTHROPIC_KEY);
     const failed = s.events.find((e) => e.type === "execution_failed");
     expect(failed && failed.type === "execution_failed" && failed.message).toContain("[masqué:ANTHROPIC_API_KEY]");
   });
 
-  it("niveau ≥ 1 : passe outre une tâche déjà essayée en tête de file, sans pénalité pour elle", async () => {
-    const s = setup({ trust: 2 });
+  it.each([0, 2])("niveau %i : une tâche déjà essayée en tête de file est écartée, sans pénalité pour elle", async (trust) => {
+    const s = setup({ trust });
     const broken = s.fake.addTask({ type_id: "material.define", priority: 900 });
     const fine = s.fake.addTask({ type_id: "material.define", priority: 100 });
     const summary = await s.run({
@@ -359,26 +360,27 @@ describe("boucle de tâches — échecs d'exécution", () => {
     });
     expect(summary).toMatchObject({ stopReason: "max_tasks", failed: 1, submitted: 1 });
     expect(summary.submissions.map((x) => x.taskId)).toEqual([fine.id]);
-    // La tâche cassée a été gardée le temps d'atteindre la suivante, puis rendue : essais intacts.
     expect(s.fake.tasks.get(broken.id)).toMatchObject({ status: "queued", attempts: 0, lease_owner: null });
-    expect(s.fake.callsOf("claim_task")).toHaveLength(3);
+    expect(s.fake.callsOf("claim_task").map((c) => c.args.p_exclude_task_ids)).toEqual([undefined, [broken.id]]);
   });
 
-  it("un arrêt pendant qu'une tâche déjà essayée est gardée la rend", async () => {
-    const s = setup({ trust: 2 });
-    const broken = s.fake.addTask({ type_id: "material.define", priority: 900 });
-    s.fake.addTask({ type_id: "material.define", priority: 100 });
+  it("au-delà de 100 tâches essayées, les plus récentes sont écartées et une ancienne resservie est rendue", async () => {
+    const s = setup({ trust: 3 });
+    for (let i = 0; i < 102; i++) s.fake.addTask({ type_id: "material.define", priority: 900 - i });
+    const ran: string[] = [];
     const summary = await s.run({
       executors: {
-        "material.define": async () => {
-          // La 1re réclamation suivante passe normalement (tâche cassée gardée), la 2de est refusée.
-          s.fake.inject("claim_task", { kind: "latency", ms: 0 }, { kind: "error", code: "PGRST301", message: "JWT expired", status: 401 });
-          throw new Error("recette impossible");
+        "material.define": async (ctx) => {
+          ran.push(ctx.task.id);
+          return { kind: "release", reason: "brief impossible" };
         },
       },
+      exitWhenIdle: true,
     });
-    expect(summary.stopReason).toBe("auth");
-    expect(s.fake.tasks.get(broken.id)).toMatchObject({ status: "queued", lease_owner: null, attempts: 0 });
+    expect(summary.stopReason).toBe("idle");
+    expect(new Set(ran).size).toBe(ran.length);
+    expect(Math.max(...s.fake.callsOf("claim_task").map((c) => (c.args.p_exclude_task_ids as string[] | undefined)?.length ?? 0))).toBe(100);
+    expect([...s.fake.tasks.values()].every((t) => t.status === "queued" && t.lease_owner === null)).toBe(true);
   });
 
   it("avec --once, une tâche déjà rendue seule en file termine la boucle", async () => {
@@ -386,14 +388,14 @@ describe("boucle de tâches — échecs d'exécution", () => {
     s.fake.addTask({ type_id: "material.define" });
     const summary = await s.run({ executors: { "material.define": async () => ({ kind: "release", reason: "brief impossible" }) }, exitWhenIdle: true });
     expect(summary).toMatchObject({ stopReason: "idle", released: 1, failed: 0 });
-    expect(s.fake.callsOf("release_task")).toHaveLength(2);
+    expect(s.fake.callsOf("release_task")).toHaveLength(1);
     const released = s.events.find((e) => e.type === "released");
     expect(released && released.type === "released" && released.reason).toBe("brief impossible");
   });
 
   it("s'arrête après le nombre maximal d'échecs consécutifs, chaque tâche essayée une seule fois", async () => {
-    // Niveau 3 : assez de baux pour garder les tâches déjà essayées et atteindre les suivantes.
-    const s = setup({ trust: 3 });
+    // Niveau 0 (un seul bail) : la base écarte les tâches déjà essayées.
+    const s = setup();
     for (let i = 0; i < 8; i++) s.fake.addTask({ type_id: "material.define" });
     const ran: string[] = [];
     const summary = await s.run({
@@ -408,8 +410,7 @@ describe("boucle de tâches — échecs d'exécution", () => {
     expect(summary).toMatchObject({ stopReason: "too_many_failures", failed: max });
     expect(new Set(ran).size).toBe(max);
     expect(ran).toHaveLength(max);
-    // Un relâchement par échec, plus ceux des tâches gardées pour passer outre (1 + 2 + … + max − 1).
-    expect(s.fake.callsOf("release_task")).toHaveLength(max + (max * (max - 1)) / 2);
+    expect(s.fake.callsOf("release_task")).toHaveLength(max);
     expect([...s.fake.tasks.values()].every((t) => t.status === "queued" && t.attempts === 0 && t.lease_owner === null)).toBe(true);
   });
 

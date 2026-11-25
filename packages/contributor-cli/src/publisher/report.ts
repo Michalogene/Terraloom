@@ -8,7 +8,7 @@ import type { SecretGuard } from "../secrets";
 import type { ArchiveOutcome } from "./archive";
 import type { Withheld } from "./snapshot";
 
-export type StepName = "heartbeat" | "load" | "build" | "textures" | "snapshot" | "sync" | "purge" | "archive";
+export type StepName = "heartbeat" | "maintenance" | "load" | "build" | "textures" | "snapshot" | "sync" | "purge" | "archive";
 
 export interface StepReport {
   name: StepName;

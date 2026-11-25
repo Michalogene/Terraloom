@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET, handleAuthCallbackRequest } from "@/app/auth/callback/route";
 import {
   SupabaseDataSource,
-  buildCatalogSnapshotFromItems,
   createDataSource,
   createMockDataSource,
   createSupabaseDataSource,
@@ -12,6 +11,7 @@ import {
   resetDataSourceCache,
   resolveDataSourceKind,
 } from "@/lib/data";
+import { getDemoBlueprint } from "@/lib/demo-blueprint";
 import {
   createSupabaseBrowserClient,
   createSupabaseServerClient,
@@ -380,25 +380,22 @@ describe("Supabase réel (G12) — Client SSR, SupabaseDataSource validée par Z
     const coverage = await sbSource.getCatalogCoverage();
     expect(coverage).toHaveLength(catalogCoverage.length);
 
+    // L'instantané vient du fichier statique et du catalogue de départ : aucune lecture de la base.
     const snapshot = await sbSource.getCatalogSnapshot();
     expect(snapshot.assets.length).toBeGreaterThan(0);
     expect(snapshot.materials.length).toBeGreaterThan(0);
-    expect(
-      buildCatalogSnapshotFromItems(catalogItems, snapshot).assets.length,
-    ).toBeGreaterThan(0);
+    expect(snapshot.assets.map((a) => a.id)).not.toContain("veg.tree.oak_a");
 
     // 5. Galerie de maps : listMaps, getMapById, saveMap (colonnes autorisées), toggle_map_like (RPC)
     const publicMaps = await sbSource.listMaps({ onlyPublic: true });
     expect(publicMaps.length).toBeGreaterThan(0);
 
-    const demo = await sbSource.getDemoWorld();
-    expect(demo.blueprint.title).toBeDefined();
-    expect(demo.world.terrain.resolution).toBe(129);
+    const demoBlueprint = getDemoBlueprint();
 
     const savedMap = await sbSource.saveMap({
       title: "Archipel des Brumes",
       description: "Map enregistrée via SupabaseDataSource.",
-      blueprint: demo.blueprint,
+      blueprint: demoBlueprint,
       seed: 777888,
       isPublic: true,
     });
@@ -427,6 +424,30 @@ describe("Supabase réel (G12) — Client SSR, SupabaseDataSource validée par Z
     expect(store.rpcCalls).toEqual([
       { fn: "toggle_map_like", args: { p_map_id: savedMap.id } },
     ]);
+  });
+
+  it("écarte une ligne isolée malformée du catalogue ou des maps, sans faire échouer la page", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const mockDs = createMockDataSource();
+    const [items, maps] = await Promise.all([
+      mockDs.listCatalogItems(),
+      mockDs.listMaps(),
+    ]);
+    const brokenMap = { ...maps[0]!, id: "99999999-0000-4000-8000-000000000001", blueprint: { terrain: "cassé" } };
+    const { client } = createFakeSupabaseClient({
+      catalog_items: [
+        { ...items[0]!, id: "pas-un-uuid" },
+        ...items.slice(1),
+      ] as unknown as RowRecord[],
+      maps: [brokenMap, ...maps] as unknown as RowRecord[],
+    });
+    const sbSource = createSupabaseDataSource(client);
+
+    expect(await sbSource.listCatalogItems()).toHaveLength(items.length - 1);
+    expect((await sbSource.listMaps()).map((m) => m.id)).toEqual(maps.map((m) => m.id));
+    expect(await sbSource.getMapById(brokenMap.id)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
   it("rejette immédiatement toute ligne Supabase malformée grâce aux schémas Zod *RowSchema", async () => {

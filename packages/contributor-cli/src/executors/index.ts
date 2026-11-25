@@ -38,7 +38,7 @@ export {
 } from "./core";
 export type { BlenderToolkit, BuildRequest, BuiltAsset, CheckResult, ExecutorContext, ExecutorLimits, ExecutorOutput, ExecutorServices, StructuredRequest, StructuredResult } from "./core";
 export { createBlenderToolkit, isPinnedBlender } from "./blender";
-export { NO_METRICS_HASH, assetIdFor, briefIssues, uploadArtifacts } from "./assets";
+export { assetIdFor, briefIssues, uploadArtifacts } from "./assets";
 export {
   ExpressionError,
   GeneratorTemplateSchema,

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Footer } from "@/components/site/Footer";
 import { Header } from "@/components/site/Header";
+import { SimulatedDataBanner } from "@/components/site/SimulatedDataBanner";
 import { MAIN_CONTENT_ID, SITE_VIEWPORT, buildRootMetadata } from "@/lib/site-metadata";
 import "./globals.css";
 
@@ -17,6 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Aller au contenu principal
         </a>
         <Header />
+        <SimulatedDataBanner />
         <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 focus:outline-none">
           {children}
         </main>

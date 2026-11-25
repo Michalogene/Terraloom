@@ -20,6 +20,7 @@ import { MOCK_BLUEPRINT, MOCK_CATALOG } from "@terraloom/contracts/mocks";
 import { WATER_SEA, solveHydrology, type HydrologyResult } from "../src/stages/hydrology";
 import { MAX_BIOMES, chamferDistance, nicheFit, quantizeTo255, solveBiomes, type BiomeStageResult } from "../src/stages/biomes";
 import { isMaritimeArchetype, solveTerrain, type TerrainStageResult } from "../src/stages/terrain";
+import { cpuTimer } from "./cpu-time";
 
 const ARCHETYPES = TerrainArchetypeSchema.options;
 
@@ -582,9 +583,9 @@ describe("sortie conforme et déterministe", () => {
   it("513² : biomes et sols en moins d'une seconde", () => {
     const terrain = solveTerrain(MOCK_BLUEPRINT, { resolution: 513 });
     const hydro = solveHydrology(terrain, MOCK_BLUEPRINT);
-    const t0 = performance.now();
+    const elapsed = cpuTimer();
     const biomes = solveBiomes(MOCK_BLUEPRINT, MOCK_CATALOG, terrain, hydro);
-    const ms = performance.now() - t0;
+    const ms = elapsed();
     expect(biomes.splatResolution).toBe(512);
     expect(ms).toBeLessThan(1000);
   });

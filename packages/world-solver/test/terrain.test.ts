@@ -38,6 +38,7 @@ import {
   solveTerrain,
   type TerrainStageResult,
 } from "../src/stages/terrain";
+import { cpuTimer } from "./cpu-time";
 
 const ARCHETYPES = TerrainArchetypeSchema.options;
 
@@ -649,9 +650,9 @@ describe("performance", () => {
         b.terrain.features.push({ id: "silver-river", kind: "river", anchor: "west", magnitude: "very_high" });
       }),
     ]) {
-      const t0 = performance.now();
+      const elapsed = cpuTimer();
       const { hydro } = solveBoth(bp, 513);
-      const ms = performance.now() - t0;
+      const ms = elapsed();
       expect(hydro.heights.data.length).toBe(513 * 513);
       expect(ms, `${bp.terrain.archetype} en ${ms.toFixed(0)} ms`).toBeLessThan(2000);
     }

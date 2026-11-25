@@ -55,7 +55,8 @@ import {
   resetWebGLSupportCache,
   type CanvasFactory,
 } from "@/features/viewer/webgl-support";
-import { getDataSource } from "@/lib/data";
+import { SimulatedDataBanner } from "@/components/site/SimulatedDataBanner";
+import { createMockDataSource, getDataSource } from "@/lib/data";
 import type { DataSource } from "@/lib/data/types";
 import {
   MAIN_CONTENT_ID,
@@ -211,6 +212,24 @@ describe("G14 — accessibilité et mise en page", () => {
     expect(html).toContain(`href="#${MAIN_CONTENT_ID}"`);
     expect(html).toContain("Aller au contenu principal");
     expect(html).toMatch(new RegExp(`<main[^>]*id="${MAIN_CONTENT_ID}"[^>]*tabindex="-1"`, "i"));
+    // Données simulées : signalées sur toutes les pages, et seulement dans ce mode.
+    expect(html).toContain('data-testid="simulated-data-banner"');
+    expect(
+      renderToStaticMarkup(
+        <SimulatedDataBanner
+          env={{
+            NEXT_PUBLIC_DATA_SOURCE: "supabase",
+            NEXT_PUBLIC_SUPABASE_URL: "https://exemple.supabase.co",
+            NEXT_PUBLIC_SUPABASE_ANON_KEY: "sb_publishable_exemple",
+          }}
+        />,
+      ),
+    ).toBe("");
+    expect(
+      renderToStaticMarkup(
+        <SimulatedDataBanner env={{ NEXT_PUBLIC_DATA_SOURCE: "supabase" }} />,
+      ),
+    ).toContain("variables publiques manquent");
     // Le lien d'évitement précède l'en-tête.
     expect(html.indexOf("Aller au contenu principal")).toBeLessThan(html.indexOf("<header"));
     // Bouton du menu mobile : état et cible annoncés.
@@ -219,7 +238,7 @@ describe("G14 — accessibilité et mise en page", () => {
   });
 
   it("décrit un monde 3D en texte et dimensionne le viewer pour le mobile", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const a11y = describeWorldForAccessibility(world);
     expect(a11y.label).toContain(world.title);
     expect(a11y.label).toContain(String(world.seed));

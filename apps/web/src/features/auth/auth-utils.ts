@@ -1,3 +1,4 @@
+import { readPublicEnv } from "@/lib/public-env";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProfileRowSchema, type ProfileRow } from "@terraloom/contracts";
 import { hasSupabaseEnv, resolveDataSourceKind, type DataSourceEnv } from "@/lib/data";
@@ -126,7 +127,7 @@ export async function signOutFromSupabase(
  */
 export async function resolveAuthenticatedSession(
   client: SupabaseClient | null,
-  env: DataSourceEnv = process.env,
+  env: DataSourceEnv = readPublicEnv(),
 ): Promise<AuthenticatedSessionInfo> {
   const mode = resolveDataSourceKind(env);
   if (!client || !hasSupabaseEnv(env)) {

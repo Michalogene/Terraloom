@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   SharedMapDetailView,
-  reconstructWorldFromMap,
+  blueprintOfMap,
+  computeBlueprintByteSize,
 } from "@/features/maps";
 import { getDataSource } from "@/lib/data";
 import { buildPageMetadata } from "@/lib/site-metadata";
@@ -76,21 +77,17 @@ export default async function SharedMapPage({
       ? Math.trunc(seedOverrideRaw)
       : undefined;
 
-  const [owner, reconstructed] = await Promise.all([
-    ds.getProfileById(mapRow.owner_id),
-    reconstructWorldFromMap(mapRow, { seedOverride }),
-  ]);
+  const owner = await ds.getProfileById(mapRow.owner_id);
+  const blueprint = blueprintOfMap(mapRow, seedOverride);
 
+  // Aucun calcul ici : le monde est résolu dans le Web Worker du visiteur.
   return (
     <div className="tl-topo-grid">
       <SharedMapDetailView
-        mapRow={reconstructed.row}
+        mapRow={mapRow}
         owner={owner}
-        initialBlueprint={reconstructed.blueprint}
-        initialWorld={reconstructed.world}
-        catalog={reconstructed.catalog}
-        reproducibilityKey={reconstructed.reproducibilityKey}
-        blueprintBytes={reconstructed.blueprintBytes}
+        initialBlueprint={blueprint}
+        blueprintBytes={computeBlueprintByteSize(blueprint)}
       />
     </div>
   );

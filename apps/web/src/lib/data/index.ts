@@ -1,6 +1,6 @@
+import { readPublicEnv } from "@/lib/public-env";
 import { createMockDataSource, MockDataSource } from "./mock-source";
 import {
-  buildCatalogSnapshotFromItems,
   createSupabaseDataSource,
   SupabaseDataSource,
 } from "./supabase-source";
@@ -8,7 +8,6 @@ import type { DataSource, DataSourceKind } from "./types";
 
 export * from "./types";
 export {
-  buildCatalogSnapshotFromItems,
   createMockDataSource,
   createSupabaseDataSource,
   MockDataSource,
@@ -26,14 +25,14 @@ let cachedSource: DataSource | null = null;
 let cachedSignature: string | null = null;
 
 /** Vérifie si les variables publiques de connexion à Supabase sont renseignées. */
-export function hasSupabaseEnv(env: DataSourceEnv = process.env): boolean {
+export function hasSupabaseEnv(env: DataSourceEnv = readPublicEnv()): boolean {
   const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
   return Boolean(url && anonKey);
 }
 
 /** Lit la source de données demandée dans `NEXT_PUBLIC_DATA_SOURCE` ("mock" par défaut). */
-export function getRequestedDataSourceKind(env: DataSourceEnv = process.env): DataSourceKind {
+export function getRequestedDataSourceKind(env: DataSourceEnv = readPublicEnv()): DataSourceKind {
   const raw = env.NEXT_PUBLIC_DATA_SOURCE?.trim().toLowerCase();
   return raw === "supabase" ? "supabase" : "mock";
 }
@@ -42,7 +41,7 @@ export function getRequestedDataSourceKind(env: DataSourceEnv = process.env): Da
  * Résout le genre effectif de `DataSource` selon `NEXT_PUBLIC_DATA_SOURCE` et la
  * présence des variables Supabase (retombe proprement sur `"mock"` en leur absence).
  */
-export function resolveDataSourceKind(env: DataSourceEnv = process.env): DataSourceKind {
+export function resolveDataSourceKind(env: DataSourceEnv = readPublicEnv()): DataSourceKind {
   if (
     getRequestedDataSourceKind(env) === "supabase" &&
     hasSupabaseEnv(env) &&
@@ -71,7 +70,7 @@ export function resetDataSourceCache(): void {
 }
 
 /** Instancie une `DataSource` selon l'environnement fourni. */
-export function createDataSource(env: DataSourceEnv = process.env): DataSource {
+export function createDataSource(env: DataSourceEnv = readPublicEnv()): DataSource {
   if (
     getRequestedDataSourceKind(env) === "supabase" &&
     hasSupabaseEnv(env) &&
@@ -96,7 +95,7 @@ function computeEnvSignature(env: DataSourceEnv): string {
  * Sélectionne l'implémentation selon `NEXT_PUBLIC_DATA_SOURCE` (`"mock"` ou `"supabase"`),
  * avec repli automatique sur la source simulée si l'environnement Supabase est absent.
  */
-export function getDataSource(env: DataSourceEnv = process.env): DataSource {
+export function getDataSource(env: DataSourceEnv = readPublicEnv()): DataSource {
   const sig = computeEnvSignature(env);
   if (!cachedSource || cachedSignature !== sig) {
     cachedSource = createDataSource(env);

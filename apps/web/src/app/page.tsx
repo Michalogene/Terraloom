@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { countInstances, SOLVER_STAGES } from "@terraloom/contracts";
+import { SOLVER_STAGES } from "@terraloom/contracts";
 import {
   Badge,
   Card,
@@ -13,6 +13,18 @@ import {
   buttonStyles,
 } from "@/components/ui";
 import { getDataSource } from "@/lib/data";
+import { getDemoBlueprint } from "@/lib/demo-blueprint";
+import { getEngine } from "@/lib/engine";
+
+/** Invariants que le solveur prouve à chaque calcul (ARCHITECTURE.md §3.3). */
+const PROVEN_INVARIANTS = [
+  "no_overlap",
+  "instances_on_ground",
+  "roads_connected",
+  "road_grade",
+  "spawn_reachable",
+  "budget",
+] as const;
 
 const CONTRIBUTION_STEPS = [
   {
@@ -75,12 +87,12 @@ const GUARANTEES = [
 
 export default async function HomePage() {
   const dataSource = getDataSource();
-  const [{ blueprint, world }, catalog, queueStats] = await Promise.all([
-    dataSource.getDemoWorld(),
+  const blueprint = getDemoBlueprint();
+  const { solver } = getEngine();
+  const [catalog, queueStats] = await Promise.all([
     dataSource.getCatalogSnapshot(),
     dataSource.getQueueStats(),
   ]);
-  const instanceCount = countInstances(world);
 
   const statItems = [
     {
@@ -165,43 +177,42 @@ export default async function HomePage() {
                   <Badge variant="amber">Monde de démonstration</Badge>
                   <span className="font-mono text-xs text-slate-400">seed {blueprint.seed}</span>
                 </div>
-                <CardTitle className="mt-2 text-lg">{world.title}</CardTitle>
+                <CardTitle className="mt-2 text-lg">{blueprint.title}</CardTitle>
                 <CardDescription className="line-clamp-3">{blueprint.prompt}</CardDescription>
               </CardHeader>
 
               <CardContent className="space-y-4">
                 <dl className="grid grid-cols-2 gap-3 text-sm">
                   <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 p-3">
-                    <dt className="text-xs text-slate-400">Instances placées</dt>
-                    <dd className="mt-1 font-mono text-xl font-semibold text-emerald-300">{instanceCount}</dd>
+                    <dt className="text-xs text-slate-400">Taille du monde</dt>
+                    <dd className="mt-1 font-mono text-xl font-semibold text-emerald-300">{blueprint.world.sizeM} m</dd>
                   </div>
                   <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 p-3">
-                    <dt className="text-xs text-slate-400">Lots InstancedMesh</dt>
-                    <dd className="mt-1 font-mono text-xl font-semibold text-sky-300">{world.instances.length}</dd>
+                    <dt className="text-xs text-slate-400">Budget d&apos;instances</dt>
+                    <dd className="mt-1 font-mono text-xl font-semibold text-sky-300">{blueprint.world.maxInstances.toLocaleString("fr-FR")}</dd>
                   </div>
                   <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 p-3">
-                    <dt className="text-xs text-slate-400">Grille terrain</dt>
+                    <dt className="text-xs text-slate-400">Biomes</dt>
                     <dd className="mt-1 font-mono text-base font-medium text-slate-100">
-                      {world.terrain.resolution}² ({world.terrain.sizeM} m)
+                      {blueprint.climate.biomes.map((b) => b.biomeId).join(" · ")}
                     </dd>
                   </div>
                   <div className="rounded-lg border border-[#223042] bg-[#0b0f14]/80 p-3">
-                    <dt className="text-xs text-slate-400">Réseau &amp; eau</dt>
+                    <dt className="text-xs text-slate-400">Lieux &amp; relations</dt>
                     <dd className="mt-1 font-mono text-base font-medium text-slate-100">
-                      {world.roads.segments.length} routes · {world.water.lakes.length} lac
+                      {blueprint.settlements.length + blueprint.pois.length} lieux · {blueprint.relations.length} relations
                     </dd>
                   </div>
                 </dl>
 
                 <div className="space-y-2">
                   <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                    Invariants prouvés ({world.report.invariants.filter((i) => i.passed).length}/
-                    {world.report.invariants.length})
+                    Invariants prouvés à chaque calcul ({PROVEN_INVARIANTS.length})
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {world.report.invariants.map((inv) => (
-                      <Badge key={inv.id} variant={inv.passed ? "emerald" : "rose"}>
-                        {inv.id}
+                    {PROVEN_INVARIANTS.map((id) => (
+                      <Badge key={id} variant="emerald">
+                        {id}
                       </Badge>
                     ))}
                   </div>
@@ -209,8 +220,8 @@ export default async function HomePage() {
               </CardContent>
 
               <CardFooter>
-                <span>~{world.report.estimatedTriangles.toLocaleString("fr-FR")} triangles estimés</span>
-                <span className="font-mono text-slate-300">{world.solver.name}</span>
+                <span>Calculé dans votre navigateur</span>
+                <span className="font-mono text-slate-300">{solver.name} v{solver.version}</span>
               </CardFooter>
             </Card>
           </div>

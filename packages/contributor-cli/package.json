@@ -1,6 +1,6 @@
 {
   "name": "@terraloom/contributor-cli",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Outil local du contributeur : réclame des micro-tâches, appelle SON IA avec SA clé, lance Blender, soumet.",

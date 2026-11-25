@@ -9,7 +9,7 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CatalogKindSchema, CatalogStatusSchema, IsoDateSchema, JsonRecordSchema, QueueStatsRowSchema, SubmissionStatusSchema, TaskStatusSchema, UuidSchema, z } from "@terraloom/contracts";
+import { CatalogKindSchema, CatalogStatusSchema, IsoDateSchema, JsonRecordSchema, MAINTENANCE_RPC, QueueStatsRowSchema, SubmissionStatusSchema, TaskStatusSchema, UuidSchema, z } from "@terraloom/contracts";
 import type { CatalogStatus, JsonRecord, QueueStatsRow } from "@terraloom/contracts";
 import { BackendError, DEFAULT_REQUEST_TIMEOUT_MS, STAGING_BUCKET, STORAGE_TIMEOUT_FACTOR, classifyError, fetchWithTimeout } from "../supabase";
 import type { FetchLike } from "../supabase";
@@ -102,6 +102,8 @@ export interface StagingListing {
 export interface PublisherDb {
   /** Requête légère : garde le projet actif (ARCHITECTURE.md §4.4) et donne l'état de la file. */
   heartbeat(): Promise<QueueStatsRow | null>;
+  /** Ménage de la base (`run_maintenance`) : baux expirés, dépouillements bloqués, réalimentation. */
+  maintenance(): Promise<void>;
   /** Entrées candidates et publiées du catalogue. */
   catalogIndex(): Promise<CatalogIndex>;
   /** `data` d'entrées précises. */
@@ -251,6 +253,10 @@ export function createPublisherDb(client: SupabaseClient): PublisherDb {
       const parsed = QueueStatsRowSchema.safeParse(r.data);
       return parsed.success ? parsed.data : null;
     },
+    async maintenance() {
+      const r = await client.rpc(MAINTENANCE_RPC);
+      if (r.error) throw classifyError(r.error, r.status);
+    },
     async catalogIndex() {
       const rows: IndexRow[] = [];
       const malformed: string[] = [];
@@ -393,6 +399,7 @@ export function createPublisherDb(client: SupabaseClient): PublisherDb {
 export function createDryRunDb(db: PublisherDb): PublisherDb {
   return {
     ...db,
+    maintenance: async () => undefined,
     updateCatalog: async () => true,
     removeStaging: async (paths) => paths.length,
     deleteTasks: async (ids) => [...ids],

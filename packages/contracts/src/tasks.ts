@@ -376,7 +376,8 @@ export const TASK_RESULT_SCHEMAS = {
   }),
   "asset.review.visual": ReviewResultSchema,
   "asset.verify.replay": ReviewResultSchema.extend({
-    metricsHash: Sha256Schema,
+    /** null : la recette ne se reconstruit pas, il n'y a donc aucune empreinte (verdict `reject`). */
+    metricsHash: Sha256Schema.nullable(),
     blenderVersion: z.string(),
   }),
   "logic.review": ReviewResultSchema,
@@ -410,10 +411,18 @@ export const RPC = {
   submitTask: "submit_task",
 } as const;
 
+/** RPC réservée au Publisher (`service_role`) : ménage des baux, dépouillement, réalimentation. */
+export const MAINTENANCE_RPC = "run_maintenance";
+
+/** Nombre maximal de tâches écartées par `claim_task` (contrôlé aussi en SQL). */
+export const MAX_EXCLUDED_TASKS = 100;
+
 export interface ClaimTaskArgs {
   p_capabilities: Capability[];
   /** null = tous les types. */
   p_type_ids: TaskTypeId[] | null;
+  /** Tâches à ne pas resservir (déjà essayées dans la session), MAX_EXCLUDED_TASKS au plus. */
+  p_exclude_task_ids?: string[] | null;
 }
 export interface HeartbeatTaskArgs {
   p_task_id: string;

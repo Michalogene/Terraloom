@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { sampleTerrainHeight } from "@terraloom/contracts";
-import { getDataSource } from "@/lib/data";
+import { createMockDataSource } from "@/lib/data";
 import {
   applyCameraRigStateToCamera,
   CAMERA_MODES,
@@ -36,7 +36,7 @@ import {
 
 describe("viewer 3D — G5 Routes, eau, éclairage, caméra", () => {
   it("plaque les rubans de route sur le terrain avec la bonne largeur et les triangles orientés vers +Y", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const { roads, terrain, palette } = world;
 
     expect(roads.segments.length).toBeGreaterThan(0);
@@ -111,7 +111,7 @@ describe("viewer 3D — G5 Routes, eau, éclairage, caméra", () => {
   });
 
   it("construit les plans d'eau des lacs à la cote surfaceLevelM avec normales orientées vers +Y", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const { water, bounds } = world;
 
     expect(water.lakes.length).toBeGreaterThan(0);
@@ -163,7 +163,7 @@ describe("viewer 3D — G5 Routes, eau, éclairage, caméra", () => {
   });
 
   it("configure LightingRig : direction vers le soleil, lux, exposition 1/(1.2*2^ev100), ACES, brouillard, lanternes et cascades", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const { lighting, bounds } = world;
 
     const bundle = buildLightingRigGroup(lighting, { worldSizeM: bounds.sizeM });
@@ -247,7 +247,7 @@ describe("viewer 3D — G5 Routes, eau, éclairage, caméra", () => {
   });
 
   it("gère les 3 modes de caméra (orbite, survol, marche au sol collée au terrain depuis spawnPoints[0])", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const spawn = world.gameplay.spawnPoints[0]!;
 
     expect(CAMERA_MODES).toEqual(["orbit", "fly", "walk"]);

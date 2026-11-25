@@ -309,9 +309,6 @@ export function assetCreateExecutor(services: ExecutorServices): TaskExecutor {
 // asset.verify.replay
 // =====================================================================================
 
-/** Empreinte conventionnelle d'un rejeu qui n'a produit aucun asset (le contrat exige un SHA-256). */
-export const NO_METRICS_HASH = "0".repeat(64);
-
 /** Codes du runtime qui disent « ce SDK ne connaît pas ce générateur » : impossible de juger. */
 export const UNKNOWN_GENERATOR: ReadonlySet<string> = new Set(["recipe.generator_unknown", "recipe.generator_version"]);
 
@@ -323,7 +320,8 @@ export function replayExecutor(services: ExecutorServices): TaskExecutor {
     const description = await blender.describe(signal);
     const sameSdk = !declared.success || declared.data.sdkVersion === description.sdkVersion;
 
-    type Replay = { hash: string; version: string; passed: boolean; failure: string | null };
+    /** `hash` nul : la recette ne se reconstruit pas, il n'y a aucune empreinte. */
+    type Replay = { hash: string | null; version: string; passed: boolean; failure: string | null };
     const replay = async (): Promise<Replay> => {
       let built: BuiltAsset;
       try {
@@ -332,7 +330,7 @@ export function replayExecutor(services: ExecutorServices): TaskExecutor {
         if (e instanceof BlenderBridgeError && (e.code === "recipe.invalid" || e.code === "build.failed")) {
           const issues = bridgeIssues(e);
           if (issues.some((i) => UNKNOWN_GENERATOR.has(i.code))) throw new TaskDeclined(`générateur inconnu de ce SDK : ${summarizeIssues(issues, 1)}`);
-          return { hash: NO_METRICS_HASH, version: PINNED_BLENDER_VERSION, passed: false, failure: summarizeIssues(issues) };
+          return { hash: null, version: PINNED_BLENDER_VERSION, passed: false, failure: summarizeIssues(issues) };
         }
         throw e;
       }
@@ -360,7 +358,7 @@ export function replayExecutor(services: ExecutorServices): TaskExecutor {
     const notes = match
       ? `Empreinte identique (Blender ${first.version}, SDK ${description.sdkVersion}).`
       : first.failure !== null
-        ? `La recette ne se reconstruit pas (Blender ${first.version}, SDK ${description.sdkVersion}) : ${first.failure}. Empreinte conventionnelle nulle.`
+        ? `La recette ne se reconstruit pas (Blender ${first.version}, SDK ${description.sdkVersion}) : ${first.failure}. Aucune empreinte.`
         : `Empreinte différente au rejeu, deux fois de suite (Blender ${first.version}, SDK ${description.sdkVersion}) : ${first.hash} au lieu de ${payload.expectedMetricsHash}.`;
     return {
       result: {

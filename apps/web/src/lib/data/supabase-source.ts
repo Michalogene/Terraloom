@@ -1,46 +1,33 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  AssetManifestSchema,
-  BiomeRuleSchema,
   CatalogCoverageRowSchema,
   CatalogItemRowSchema,
-  CatalogSnapshotSchema,
-  GeneratorSpecSchema,
   LeaderboardRowSchema,
-  LightingPresetSchema,
   MapBlueprintSchema,
   MapRowSchema,
-  MaterialDefSchema,
   ProfileRowSchema,
   QueueStatsRowSchema,
   ReviewRowSchema,
-  StyleKitSchema,
   SubmissionRowSchema,
   TaskRowSchema,
   TaskTypeRowSchema,
-  WorldSolutionSchema,
   z,
-  type AssetManifest,
-  type BiomeRule,
   type CatalogCoverageRow,
   type CatalogItemRow,
   type CatalogKind,
   type CatalogSnapshot,
-  type GeneratorSpec,
   type LeaderboardRow,
-  type LightingPreset,
   type MapRow,
-  type MaterialDef,
   type ProfileRow,
   type QueueStatsRow,
   type ReviewRow,
-  type StyleKit,
   type SubmissionRow,
   type TaskRow,
   type TaskTypeId,
   type TaskTypeRow,
 } from "@terraloom/contracts";
 import { getEngine } from "@/lib/engine";
+import { readPublicEnv } from "@/lib/public-env";
 import type { EnvRecord } from "@/lib/supabase/client";
 import { createSupabaseUniversalClient } from "@/lib/supabase/universal";
 import { createMockDataSource } from "./mock-source";
@@ -48,7 +35,6 @@ import type {
   CatalogItemFilter,
   CreateMapInput,
   DataSource,
-  DemoWorldBundle,
   MapFilter,
   SubmissionFilter,
   TaskDetail,
@@ -63,7 +49,6 @@ const ProfileRowListSchema = z.array(ProfileRowSchema);
 const LeaderboardRowListSchema = z.array(LeaderboardRowSchema);
 const CatalogItemRowListSchema = z.array(CatalogItemRowSchema);
 const CatalogCoverageRowListSchema = z.array(CatalogCoverageRowSchema);
-const MapRowListSchema = z.array(MapRowSchema);
 const NonNegativeIntSchema = z.number().int().nonnegative();
 
 function assertNoError(
@@ -76,95 +61,38 @@ function assertNoError(
 }
 
 /**
- * Fusionne les entrées publiées de `catalog_items` (validées par leurs schémas
- * respectifs) avec l'instantané statique de base afin de produire un
- * `CatalogSnapshot` complet et validé par `CatalogSnapshotSchema`.
+ * Lit une liste ligne par ligne : une ligne isolée qui ne respecte pas son contrat est écartée et
+ * signalée, jamais bloquante. Réservé aux tables alimentées par la communauté (catalogue, maps), dont
+ * SQL ne valide pas tout le contenu ; ailleurs, une ligne malformée reste une erreur.
  */
-export function buildCatalogSnapshotFromItems(
-  publishedRows: CatalogItemRow[],
-  baseSnapshot: CatalogSnapshot,
-): CatalogSnapshot {
-  const validRows = CatalogItemRowListSchema.parse(publishedRows).filter(
-    (row) => row.status === "published",
-  );
-
-  if (validRows.length === 0) {
-    return CatalogSnapshotSchema.parse(baseSnapshot);
+function parseRowsLeniently<T>(
+  context: string,
+  rows: readonly unknown[],
+  parse: (row: unknown) => T | null,
+): T[] {
+  const out: T[] = [];
+  let dropped = 0;
+  for (const row of rows) {
+    const parsed = parse(row);
+    if (parsed === null) dropped += 1;
+    else out.push(parsed);
   }
-
-  // Conserver uniquement la version la plus récente par couple (kind, slug)
-  const latestByKey = new Map<string, CatalogItemRow>();
-  for (const row of validRows) {
-    const key = `${row.kind}:${row.slug}`;
-    const existing = latestByKey.get(key);
-    if (!existing || row.version > existing.version) {
-      latestByKey.set(key, row);
-    }
+  if (dropped > 0) {
+    console.warn(`[${context}] ${dropped} ligne(s) invalide(s) écartée(s).`);
   }
+  return out;
+}
 
-  const assetsById = new Map<string, AssetManifest>(
-    baseSnapshot.assets.map((a) => [a.id, a]),
-  );
-  const materialsById = new Map<string, MaterialDef>(
-    baseSnapshot.materials.map((m) => [m.id, m]),
-  );
-  const biomesById = new Map<string, BiomeRule>(
-    baseSnapshot.biomes.map((b) => [b.id, b]),
-  );
-  const styleKitsById = new Map<string, StyleKit>(
-    baseSnapshot.styleKits.map((s) => [s.id, s]),
-  );
-  const lightingById = new Map<string, LightingPreset>(
-    baseSnapshot.lightingPresets.map((l) => [l.id, l]),
-  );
-  const generatorsById = new Map<string, GeneratorSpec>(
-    baseSnapshot.generators.map((g) => [g.id, g]),
-  );
-
-  for (const row of latestByKey.values()) {
-    switch (row.kind) {
-      case "asset": {
-        const parsed = AssetManifestSchema.parse(row.data);
-        assetsById.set(parsed.id, parsed);
-        break;
-      }
-      case "material": {
-        const parsed = MaterialDefSchema.parse(row.data);
-        materialsById.set(parsed.id, parsed);
-        break;
-      }
-      case "biome_rule": {
-        const parsed = BiomeRuleSchema.parse(row.data);
-        biomesById.set(parsed.id, parsed);
-        break;
-      }
-      case "style_kit": {
-        const parsed = StyleKitSchema.parse(row.data);
-        styleKitsById.set(parsed.id, parsed);
-        break;
-      }
-      case "lighting_preset": {
-        const parsed = LightingPresetSchema.parse(row.data);
-        lightingById.set(parsed.id, parsed);
-        break;
-      }
-      case "generator": {
-        const parsed = GeneratorSpecSchema.parse(row.data);
-        generatorsById.set(parsed.id, parsed);
-        break;
-      }
-    }
-  }
-
-  return CatalogSnapshotSchema.parse({
-    ...baseSnapshot,
-    assets: Array.from(assetsById.values()),
-    materials: Array.from(materialsById.values()),
-    biomes: Array.from(biomesById.values()),
-    styleKits: Array.from(styleKitsById.values()),
-    lightingPresets: Array.from(lightingById.values()),
-    generators: Array.from(generatorsById.values()),
-  });
+/** Ligne de `public.maps` au blueprint validé, ou null. */
+function parseMapRow(raw: unknown): MapRow | null {
+  const row = MapRowSchema.safeParse(raw);
+  if (!row.success) return null;
+  const blueprint = MapBlueprintSchema.safeParse(row.data.blueprint);
+  if (!blueprint.success) return null;
+  return {
+    ...row.data,
+    blueprint: blueprint.data as unknown as Record<string, unknown>,
+  };
 }
 
 /**
@@ -418,12 +346,9 @@ export class SupabaseDataSource implements DataSource {
     return ReviewRowListSchema.parse(data ?? []);
   }
 
+  /** Instantané statique (CDN + catalogue de départ) : aucune lecture de la base. */
   public async getCatalogSnapshot(): Promise<CatalogSnapshot> {
-    const baseSnapshot = CatalogSnapshotSchema.parse(
-      await getEngine().loadCatalog(),
-    );
-    const publishedItems = await this.listCatalogItems({ status: "published" });
-    return buildCatalogSnapshotFromItems(publishedItems, baseSnapshot);
+    return getEngine().loadCatalog();
   }
 
   public async listCatalogItems(
@@ -455,7 +380,10 @@ export class SupabaseDataSource implements DataSource {
     const { data, error } = await query;
     assertNoError("catalog_items.list", error);
 
-    const parsed = CatalogItemRowListSchema.parse(data ?? []);
+    const parsed = parseRowsLeniently("catalog_items", data ?? [], (raw) => {
+      const row = CatalogItemRowSchema.safeParse(raw);
+      return row.success ? row.data : null;
+    });
     const search = filter?.search?.trim().toLowerCase();
     if (!search) {
       return parsed;
@@ -516,13 +444,7 @@ export class SupabaseDataSource implements DataSource {
     const { data, error } = await query;
     assertNoError("maps.list", error);
 
-    let parsed = MapRowListSchema.parse(data ?? []).map((row) => {
-      const validatedBlueprint = MapBlueprintSchema.parse(row.blueprint);
-      return {
-        ...row,
-        blueprint: validatedBlueprint as unknown as Record<string, unknown>,
-      };
-    });
+    let parsed = parseRowsLeniently("maps", data ?? [], parseMapRow);
 
     if (search) {
       parsed = parsed.filter(
@@ -546,12 +468,7 @@ export class SupabaseDataSource implements DataSource {
     assertNoError("maps.byId", error);
     if (!data) return null;
 
-    const row = MapRowSchema.parse(data);
-    const validatedBlueprint = MapBlueprintSchema.parse(row.blueprint);
-    return {
-      ...row,
-      blueprint: validatedBlueprint as unknown as Record<string, unknown>,
-    };
+    return parseMapRow(data);
   }
 
   public async saveMap(input: CreateMapInput): Promise<MapRow> {
@@ -590,23 +507,6 @@ export class SupabaseDataSource implements DataSource {
     assertNoError("rpc.toggle_map_like", error);
     return NonNegativeIntSchema.parse(data);
   }
-
-  public async getDemoWorld(): Promise<DemoWorldBundle> {
-    const publicMaps = await this.listMaps({ onlyPublic: true, limit: 1 });
-    const firstMap = publicMaps[0];
-    if (firstMap) {
-      const parsedBlueprint = MapBlueprintSchema.parse(firstMap.blueprint);
-      const blueprint = { ...parsedBlueprint, seed: firstMap.seed };
-      const catalog = await this.getCatalogSnapshot();
-      const solved = await getEngine().solver.solve(blueprint, catalog);
-      return {
-        blueprint,
-        world: WorldSolutionSchema.parse(solved),
-      };
-    }
-
-    return createMockDataSource().getDemoWorld();
-  }
 }
 
 /**
@@ -627,7 +527,7 @@ export function createSupabaseDataSource(
     return new SupabaseDataSource(envOrClient as SupabaseClient);
   }
 
-  const env = (envOrClient as EnvRecord | undefined) ?? process.env;
+  const env = (envOrClient as EnvRecord | undefined) ?? readPublicEnv();
   const client = createSupabaseUniversalClient(env);
   if (!client) {
     return createMockDataSource();

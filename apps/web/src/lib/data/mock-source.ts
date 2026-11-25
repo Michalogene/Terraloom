@@ -305,6 +305,7 @@ export class MockDataSource implements DataSource {
     return target.likes;
   }
 
+  /** Monde simulé des contrats : fixture des tests, jamais affiché par le site. */
   public async getDemoWorld(): Promise<DemoWorldBundle> {
     return {
       blueprint: MapBlueprintSchema.parse(MOCK_BLUEPRINT),
@@ -314,6 +315,6 @@ export class MockDataSource implements DataSource {
 }
 
 /** Crée une nouvelle instance isolée de la source de données simulée. */
-export function createMockDataSource(): DataSource {
+export function createMockDataSource(): DataSource & Pick<MockDataSource, "getDemoWorld"> {
   return new MockDataSource();
 }

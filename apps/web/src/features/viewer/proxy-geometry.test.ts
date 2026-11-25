@@ -6,7 +6,7 @@ import {
   sampleTerrainHeight,
   type ProxyShape,
 } from "@terraloom/contracts";
-import { getDataSource } from "@/lib/data";
+import { createMockDataSource } from "@/lib/data";
 import {
   buildInstancedAssetsGroup,
   disposeInstancedAssetsGroup,
@@ -103,7 +103,7 @@ describe("viewer 3D — G4 Instances (géométries proxy et lots InstancedMesh)"
   });
 
   it("fusionne ProxyShape[] en une seule BufferGeometry pour chaque asset du catalogue", async () => {
-    const dataSource = getDataSource();
+    const dataSource = createMockDataSource();
     const [{ world }, catalog] = await Promise.all([
       dataSource.getDemoWorld(),
       dataSource.getCatalogSnapshot(),
@@ -135,7 +135,7 @@ describe("viewer 3D — G4 Instances (géométries proxy et lots InstancedMesh)"
   });
 
   it("compose les matrices 4×4 depuis les TRS et les couleurs depuis tints sans divergence", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
 
     const pos = new THREE.Vector3();
     const quat = new THREE.Quaternion();
@@ -209,7 +209,7 @@ describe("viewer 3D — G4 Instances (géométries proxy et lots InstancedMesh)"
   });
 
   it("affiche les 500 instances posées sur le sol en un nombre de draw calls égal au nombre de lots", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const bundle = buildInstancedAssetsGroup(
       world.instances,
       world.palette.assets,

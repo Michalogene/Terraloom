@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { SOLVER_STAGES } from "@terraloom/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import MapsPage from "@/app/maps/page";
@@ -9,6 +12,9 @@ import {
   createMockDataSource,
   createSupabaseDataSource,
 } from "@/lib/data";
+import type { SolverWorkerIncomingMessage } from "@/features/studio/solver.worker";
+import type { SolverTransportFactory } from "@/features/studio/use-solver";
+import { loadCatalog } from "@/lib/catalog/loader";
 import {
   MapsGalleryView,
   SaveMapPanel,
@@ -23,6 +29,9 @@ import {
   loadMapsWorkspaceData,
   reconstructWorldFromMap,
 } from "./index";
+
+/** Résolution réduite : le vrai solveur, en un temps compatible avec des tests unitaires. */
+const TEST_RESOLUTION = 129;
 
 describe("Galerie de maps (G13) — Enregistrement du blueprint seul, publication, lien de partage déterministe et RPC toggle_map_like", () => {
   it("enregistre une map (le blueprint seul, zéro coordonnée), gère sa visibilité publique/privée et génère son lien de partage", async () => {
@@ -100,25 +109,32 @@ describe("Galerie de maps (G13) — Enregistrement du blueprint seul, publicatio
     const sharedRow = data.maps[0]!;
 
     // Deux visiteurs ouvrent le même lien de partage et recalculent le monde séparément
+    const progress: string[] = [];
     const runA = await reconstructWorldFromMap(sharedRow, {
-      catalog: data.catalog,
+      terrainResolution: TEST_RESOLUTION,
+      onProgress: (p) => progress.push(p.stage),
     });
     const runB = await reconstructWorldFromMap(sharedRow, {
-      catalog: data.catalog,
+      terrainResolution: TEST_RESOLUTION,
     });
+    expect([...new Set(progress)]).toEqual([...SOLVER_STAGES]);
+    expect(runA.world.solver.name).toBe("terraloom-world-solver");
+    // La map simulée cite un catalogue qui n'est pas publié : on le dit au lieu de le cacher.
+    expect(runA.exactCatalog).toBe(false);
+    expect(runA.catalogNotice).toContain(sharedRow.catalog_version);
 
     expect(runA.reproducibilityKey).toBe(runB.reproducibilityKey);
     expect(runA.reproducibilityKey).toBe(
       computeMapReproducibilityKey(
         runA.blueprint,
         sharedRow.seed,
-        sharedRow.catalog_version,
+        runA.catalog.version,
         runA.world.solver.version,
       ),
     );
 
     // Hauteurs du terrain identiques à l'octet sur les 16 641 sommets
-    expect(runA.world.terrain.heights.length).toBe(129 * 129);
+    expect(runA.world.terrain.heights.length).toBe(TEST_RESOLUTION ** 2);
     expect(Array.from(runA.world.terrain.heights)).toEqual(
       Array.from(runB.world.terrain.heights),
     );
@@ -140,6 +156,46 @@ describe("Galerie de maps (G13) — Enregistrement du blueprint seul, publicatio
 
     // Invariants tous prouvés
     expect(runA.world.report.invariants.every((inv) => inv.passed)).toBe(true);
+
+    // Le lien peut imposer une autre graine
+    const other = await reconstructWorldFromMap(sharedRow, {
+      terrainResolution: TEST_RESOLUTION,
+      seedOverride: 99,
+    });
+    expect(other.world.seed).toBe(99);
+    expect(other.reproducibilityKey).not.toBe(runA.reproducibilityKey);
+  }, 60_000);
+
+  it("passe par le Web Worker (jamais par le fil principal), s'annule et rend une erreur lisible", async () => {
+    const row = (await createMockDataSource().listMaps())[0]!;
+    const { catalog } = await loadCatalog();
+    const sent: SolverWorkerIncomingMessage[] = [];
+    let disposed = 0;
+    const silentWorker: SolverTransportFactory = () => ({
+      send: (msg) => void sent.push(msg),
+      dispose: () => void (disposed += 1),
+    });
+
+    const controller = new AbortController();
+    const pending = reconstructWorldFromMap(row, {
+      catalog,
+      signal: controller.signal,
+      transportFactory: silentWorker,
+    });
+    const aborted = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await Promise.resolve();
+    controller.abort();
+    await aborted;
+    expect(sent.map((m) => m.type)).toEqual(["solve", "cancel"]);
+    expect(disposed).toBe(1);
+
+    const brokenWorker: SolverTransportFactory = (_onMessage, onFatalError) => ({
+      send: () => onFatalError("Worker indisponible"),
+      dispose: () => undefined,
+    });
+    await expect(
+      reconstructWorldFromMap(row, { catalog, transportFactory: brokenWorker }),
+    ).rejects.toThrow("Worker indisponible");
   });
 
   it("met à jour le compteur « j'aime » en local (MockDataSource) et par la RPC toggle_map_like (SupabaseDataSource)", async () => {
@@ -205,7 +261,7 @@ describe("Galerie de maps (G13) — Enregistrement du blueprint seul, publicatio
     expect(galleryHtml).toContain("Val de Brume");
 
     const reconstructed = await reconstructWorldFromMap(firstEntry.row, {
-      catalog: data.catalog,
+      terrainResolution: TEST_RESOLUTION,
     });
     const detailHtml = renderToStaticMarkup(
       <SharedMapDetailView
@@ -213,8 +269,6 @@ describe("Galerie de maps (G13) — Enregistrement du blueprint seul, publicatio
         owner={firstEntry.owner}
         initialBlueprint={reconstructed.blueprint}
         initialWorld={reconstructed.world}
-        catalog={reconstructed.catalog}
-        reproducibilityKey={reconstructed.reproducibilityKey}
         blueprintBytes={reconstructed.blueprintBytes}
         disableWebGLCanvas
       />,
@@ -241,5 +295,20 @@ describe("Galerie de maps (G13) — Enregistrement du blueprint seul, publicatio
       searchParams: Promise.resolve({ seed: String(firstEntry.row.seed) }),
     });
     expect(sharedMapPageEl).toBeTruthy();
+
+    // Aucun calcul côté serveur : la page ne transporte que le blueprint, jamais un monde.
+    const pageHtml = renderToStaticMarkup(sharedMapPageEl);
+    expect(pageHtml).toContain("shared-map-pending");
+    expect(pageHtml.length).toBeLessThan(60_000);
+    expect(galleryHtml.length).toBeLessThan(100_000);
+  }, 60_000);
+
+  it("aucune page ni source de données ne lance le solveur côté serveur", () => {
+    const src = path.resolve(import.meta.dirname, "../..");
+    const files = ["app/maps/[id]/page.tsx", "app/maps/page.tsx", "app/studio/page.tsx", "app/page.tsx", "lib/data/supabase-source.ts", "lib/data/mock-source.ts"];
+    for (const file of files) {
+      const code = fs.readFileSync(path.join(src, file), "utf8");
+      expect(code, file).not.toMatch(/solver\.solve\(|reconstructWorldFromMap|startSolverWorkerJob/);
+    }
   });
 });

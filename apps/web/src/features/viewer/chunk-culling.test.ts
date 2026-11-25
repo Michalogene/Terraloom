@@ -9,7 +9,7 @@ import {
   sampleTerrainHeight,
   worldToChunk,
 } from "@terraloom/contracts";
-import { getDataSource } from "@/lib/data";
+import { createMockDataSource } from "@/lib/data";
 import {
   DebugOverlay,
   buildFootprintsWireframeGeometry,
@@ -45,12 +45,11 @@ import {
 import {
   STRESS_TARGET_INSTANCES,
   createStressWorldSolution,
-  loadStressWorldSolution,
 } from "./stress";
 
 describe("viewer 3D — G7 Performance et outils du viewer", () => {
   it("indexe les lots par chunk et élimine les chunks hors du frustum de la caméra ou au-delà de maxDistanceM", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const bundle = buildInstancedAssetsGroup(
       world.instances,
       world.palette.assets,
@@ -140,7 +139,8 @@ describe("viewer 3D — G7 Performance et outils du viewer", () => {
   });
 
   it("fabrique un monde synthétique de 50 000 instances valide, posé sur le sol, et supporte le culling par chunk", async () => {
-    const stressWorld = await loadStressWorldSolution();
+    const { world: demoWorld } = await createMockDataSource().getDemoWorld();
+    const stressWorld = createStressWorldSolution(demoWorld);
 
     expect(STRESS_TARGET_INSTANCES).toBe(50_000);
     expect(countInstances(stressWorld)).toBe(50_000);
@@ -214,7 +214,7 @@ describe("viewer 3D — G7 Performance et outils du viewer", () => {
     expect(stats.visibleChunks).toBeLessThan(expectedTotalChunks);
 
     // Vérifie le déterminisme à graine identique
-    const { world: baseWorld } = await getDataSource().getDemoWorld();
+    const { world: baseWorld } = await createMockDataSource().getDemoWorld();
     const copyA = createStressWorldSolution(baseWorld, {
       targetInstances: 1000,
       seed: 42,
@@ -232,7 +232,7 @@ describe("viewer 3D — G7 Performance et outils du viewer", () => {
   });
 
   it("génère les calques d'affichage (biomes, pente, emprises) et la géométrie filaire des emprises", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
     const { terrain, palette, settlements, roads, water, instances } = world;
 
     // 1. Vérifie la progression chromatique de la pente (plat -> modéré -> raide)
@@ -303,7 +303,7 @@ describe("viewer 3D — G7 Performance et outils du viewer", () => {
   });
 
   it("rend la Minimap (eau, routes, lieux) et le panneau DebugOverlay (FPS, instances, lots, triangles, calques)", async () => {
-    const { world } = await getDataSource().getDemoWorld();
+    const { world } = await createMockDataSource().getDemoWorld();
 
     // 1. Vérifie les projections 2D de la minimap (Nord = -Z -> y = 0, Est = +X -> x = sizePx)
     const sizeM = world.bounds.sizeM;

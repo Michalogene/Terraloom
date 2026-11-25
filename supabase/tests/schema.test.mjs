@@ -60,6 +60,13 @@ await as(B);
 const t1b = await one(`select * from claim_task('{llm}')`);
 ok(t1b && t1b.id !== t1.id, "B reçoit une AUTRE tâche (pas de doublon)");
 await q(`select release_task($1)`, [t1b.id]);
+const t1c = await one(`select * from claim_task('{llm}', null, $1)`, [[t1b.id]]);
+ok(t1c && t1c.id !== t1b.id && t1c.id !== t1.id, "claim_task écarte la tâche exclue (p_exclude_task_ids)");
+await q(`select release_task($1)`, [t1c.id]);
+ok((await one(`select * from claim_task('{llm}', null, '{}')`))?.id === t1b.id, "liste d'exclusion vide : sans effet");
+await q(`select release_task($1)`, [t1b.id]);
+ok(/100 au plus/.test(await fails(() => q(`select * from claim_task('{llm}', null, $1)`, [Array.from({ length: 101 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`)]))), "plus de 100 exclusions refusées");
+ok((await q(`select 1 from pg_proc where proname = 'claim_task'`)).length === 1, "une seule signature de claim_task (pas de surcharge ambiguë)");
 ok((await one(`select status, attempts from tasks where id = $1`, [t1b.id])).status === "queued", "release_task remet la tâche en file");
 ok(/aucun bail/.test(await fails(() => q(`select submit_task($1, '{}'::jsonb)`, [t1.id]))), "B ne peut pas soumettre la tâche de A");
 
@@ -81,7 +88,7 @@ ok(/verdict/.test(await fails(() => q(`select submit_task($1, '{"verdict":"maybe
 await q(`select submit_task($1, $2::jsonb)`, [bRev.id, JSON.stringify({ verdict: "accept", scores: { plausibility: 4 }, notes: "ok" })]);
 ok((await one(`select status from submissions where id = $1`, [sub1])).status === "accepted", "soumission acceptée au quorum");
 const cat1 = await one(`select * from catalog_items where slug = 'ground.grass.meadow'`);
-ok(cat1?.status === "published" && cat1.kind === "material" && cat1.category === "ground.grass" && cat1.author_id === A, "entrée publiée dans le catalogue");
+ok(cat1?.status === "candidate" && cat1.published_at === null && cat1.kind === "material" && cat1.category === "ground.grass" && cat1.author_id === A, "entrée candidate au catalogue (auto_publish = false)");
 const pa = await one(`select accepted_count, reputation from profiles where id = $1`, [A]);
 const pb = await one(`select review_count, reputation from profiles where id = $1`, [B]);
 ok(pa.accepted_count === 1 && pa.reputation === 6 && pb.review_count === 1 && pb.reputation === 1, "réputation mise à jour (auteur +6, relecteur aligné +1)", JSON.stringify({ pa, pb }));
@@ -190,11 +197,11 @@ ok((await one(`select quorum from submissions where id = $1`, [sub5])).quorum ==
 
 console.log("9. Vues");
 const cov = await q(`select * from catalog_coverage order by kind`);
-ok(cov.some((c) => c.kind === "asset" && c.category === "prop" && c.published === 1) && cov.some((c) => c.kind === "generator" && c.published === 1), "catalog_coverage", JSON.stringify(cov));
+ok(cov.some((c) => c.kind === "asset" && c.category === "prop" && c.published === 0 && c.candidates === 1) && cov.some((c) => c.kind === "generator" && c.published === 1), "catalog_coverage", JSON.stringify(cov));
 const lb = await q(`select handle, rank, points_30d from leaderboard order by rank`);
 ok(lb.length === 5 && lb[0].rank === 1 && lb[0].handle === "mira-voxel", "leaderboard", JSON.stringify(lb.slice(0, 2)));
 const qs = await one(`select * from queue_stats`);
-ok(qs.catalog_published === 4 && qs.accepted_24h >= 3 && qs.active_contributors_24h >= 4 && typeof qs.queued === "number", "queue_stats", JSON.stringify(qs));
+ok(qs.catalog_published === 2 && qs.accepted_24h >= 3 && qs.active_contributors_24h >= 4 && typeof qs.queued === "number", "queue_stats", JSON.stringify(qs));
 
 console.log("10. Sécurité RLS (rôle authenticated)");
 await as(A);
@@ -225,7 +232,31 @@ await db.exec(`reset role; set role anon`);
 await as(null);
 ok((await q(`select 1 from catalog_items`)).length === 4 && (await q(`select 1 from tasks limit 1`)).length === 1, "lecture publique anonyme du catalogue et des tâches");
 ok(/permission denied/.test(await fails(() => q(`select * from claim_task('{llm}')`))), "anon ne peut pas appeler claim_task");
+ok(/permission denied/.test(await fails(() => q(`select run_maintenance()`))), "anon ne peut pas appeler run_maintenance");
+await db.exec(`reset role; set role authenticated`);
+ok(/permission denied/.test(await fails(() => q(`select run_maintenance()`))), "authenticated ne peut pas appeler run_maintenance");
 await db.exec(`reset role`);
+
+console.log("11. Publisher (rôle service_role)");
+await db.query(`insert into tasks (type_id, title, status, lease_owner, lease_expires_at) values ('lighting.author', 'Bail expiré', 'leased', $1, now() - interval '1 hour')`, [A]);
+// Comme sur Supabase, service_role contourne la RLS ; les privilèges viennent du schéma seul.
+await db.exec(`alter role service_role bypassrls; set role service_role`);
+ok((await fails(() => q(`select run_maintenance()`))) === null, "service_role appelle run_maintenance");
+ok((await q(`select 1 from submissions`)).length > 0, "service_role lit les tables");
+ok((await q(`update catalog_items set status = 'published', published_at = now() where slug = 'ground.grass.meadow' returning 1 as ok`)).length === 1, "service_role publie une entrée candidate");
+ok(/permission denied/.test(await fails(() => q(`update catalog_items set slug = 'x.y'`))), "service_role ne renomme pas une entrée");
+ok(/permission denied/.test(await fails(() => q(`update profiles set reputation = 9`))), "service_role ne touche pas aux profils");
+ok(/permission denied/.test(await fails(() => q(`insert into tasks (type_id, title) values ('asset.create', 'intrus')`))), "service_role n'insère aucune tâche");
+await db.exec(`reset role`);
+ok((await one(`select status from tasks where title = 'Bail expiré'`)).status === "queued", "run_maintenance a rendu le bail expiré à la file");
+
+console.log("12. auto_publish = true (développement) publie aussitôt");
+await q(`update app_config set value = 'true' where key = 'auto_publish'`);
+await as(D);
+const tp = await one(`select * from claim_task('{llm}', '{lighting.author}')`);
+const sub6 = (await one(`select submit_task($1, $2::jsonb) id`, [tp.id, JSON.stringify({ item: { id: "test_dawn", title: "Aube d'essai" } })])).id;
+await q(`select app_private.decide_submission($1, true)`, [sub6]);
+ok((await one(`select status from catalog_items where slug = 'test_dawn'`)).status === "published", "publication immédiate quand auto_publish est vrai");
 
 console.log(`\n${failed === 0 ? "RÉSULTAT : OK" : "RÉSULTAT : ÉCHEC"} — ${passed} réussis, ${failed} échoués`);
 process.exit(failed === 0 ? 0 : 1);

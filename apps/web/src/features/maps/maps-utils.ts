@@ -10,7 +10,10 @@ import {
   type TerrainArchetype,
   type WorldSolution,
 } from "@terraloom/contracts";
+import { startSolverWorkerJob, type RunningSolverJob, type SolverTransportFactory } from "@/features/studio/use-solver";
+import { loadCatalog } from "@/lib/catalog/loader";
 import { getDataSource, type DataSource } from "@/lib/data";
+import { getDemoBlueprint } from "@/lib/demo-blueprint";
 import { getEngine } from "@/lib/engine";
 
 export const ARCHETYPE_LABELS: Record<TerrainArchetype, string> = {
@@ -63,8 +66,17 @@ export interface ReconstructedMapWorld {
   blueprint: MapBlueprint;
   world: WorldSolution;
   catalog: CatalogSnapshot;
+  /** Faux : l'instantané de catalogue de la map est introuvable, le monde peut différer. */
+  exactCatalog: boolean;
+  catalogNotice: string | null;
   reproducibilityKey: string;
   blueprintBytes: number;
+}
+
+/** Ce que la galerie utilise du catalogue : l'instantané complet n'est jamais envoyé au navigateur. */
+export interface MapsCatalogSummary {
+  version: string;
+  biomes: Array<{ id: string; title: string }>;
 }
 
 function canonicalizeJson(value: unknown): string {
@@ -296,10 +308,24 @@ export function filterAndSortMaps(
   });
 }
 
+/** Blueprint d'une ligne `MapRow`, à la graine enregistrée (ou imposée par le lien de partage). */
+export function blueprintOfMap(row: MapRow, seedOverride?: number): MapBlueprint {
+  const seed =
+    typeof seedOverride === "number" && Number.isFinite(seedOverride)
+      ? seedOverride >>> 0
+      : row.seed >>> 0;
+  return {
+    ...MapBlueprintSchema.parse(row.blueprint),
+    title: row.title,
+    seed,
+  };
+}
+
 /**
- * Recalcule le monde 3D complet (`WorldSolution`) de manière 100 % déterministe
- * à partir d'une ligne `MapRow` stockée en base (qui ne contient que le `MapBlueprint`
- * déclaratif et la graine `seed`).
+ * Recalcule le monde 3D complet (`WorldSolution`) de manière 100 % déterministe à partir d'une ligne
+ * `MapRow` (qui ne contient que le `MapBlueprint` déclaratif et la graine), DANS LE WEB WORKER du
+ * navigateur, avec l'instantané de catalogue immuable enregistré avec la map.
+ * Jamais appelé par le serveur.
  */
 export async function reconstructWorldFromMap(
   rawRow: MapRow,
@@ -308,58 +334,71 @@ export async function reconstructWorldFromMap(
     seedOverride?: number;
     terrainResolution?: number;
     onProgress?: (progress: SolveProgress) => void;
+    /** Reçoit le calcul en cours, pour pouvoir l'annuler. */
+    onJob?: (job: RunningSolverJob) => void;
     signal?: AbortSignal;
+    transportFactory?: SolverTransportFactory;
   } = {},
 ): Promise<ReconstructedMapWorld> {
   const row = MapRowSchema.parse(rawRow);
-  const parsedBlueprint = MapBlueprintSchema.parse(row.blueprint);
-  const effectiveSeed =
-    typeof options.seedOverride === "number" &&
-    Number.isFinite(options.seedOverride)
-      ? options.seedOverride >>> 0
-      : row.seed >>> 0;
+  const blueprint = blueprintOfMap(row, options.seedOverride);
 
-  const blueprint: MapBlueprint = {
-    ...parsedBlueprint,
-    title: row.title,
-    seed: effectiveSeed,
-  };
+  const loaded = options.catalog
+    ? { catalog: options.catalog, exact: true, notice: null }
+    : await loadCatalog({ version: row.catalog_version });
+  if (options.signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
 
-  const catalog =
-    options.catalog ?? (await getDataSource().getCatalogSnapshot());
-  const engine = getEngine();
-  const solved = await engine.solver.solve(blueprint, catalog, {
+  const job = startSolverWorkerJob({
+    blueprint,
+    catalog: loaded.catalog,
     terrainResolution: options.terrainResolution,
     onProgress: options.onProgress,
-    signal: options.signal,
+    transportFactory: options.transportFactory,
   });
-  const world = WorldSolutionSchema.parse(solved);
+  options.onJob?.(job);
+  const onAbort = () => job.cancel();
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+  const outcome = await job.promise;
+  options.signal?.removeEventListener("abort", onAbort);
 
-  const reproducibilityKey = computeMapReproducibilityKey(
-    blueprint,
-    effectiveSeed,
-    row.catalog_version || catalog.version,
-    engine.solver.version,
-  );
+  if (outcome.status === "cancelled") {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  if (outcome.status === "error") {
+    throw new Error(outcome.message);
+  }
+  const world = WorldSolutionSchema.parse(outcome.world);
 
   return {
-    row: { ...row, seed: effectiveSeed },
+    row: { ...row, seed: blueprint.seed },
     blueprint,
     world,
-    catalog,
-    reproducibilityKey,
+    catalog: loaded.catalog,
+    exactCatalog: loaded.exact,
+    catalogNotice: loaded.notice,
+    reproducibilityKey: computeMapReproducibilityKey(
+      blueprint,
+      blueprint.seed,
+      loaded.catalog.version,
+      world.solver.version,
+    ),
     blueprintBytes: computeBlueprintByteSize(blueprint),
   };
 }
 
 /** Charge l'ensemble des données nécessaires à la galerie de maps via `DataSource`. */
 export async function loadMapsWorkspaceData(ds: DataSource = getDataSource()) {
-  const [maps, profiles, catalog, demoWorld] = await Promise.all([
+  const [maps, profiles, snapshot] = await Promise.all([
     ds.listMaps(),
     ds.listProfiles(),
-    ds.getCatalogSnapshot(),
-    ds.getDemoWorld(),
+    getEngine().loadCatalog(),
   ]);
+  const catalog: MapsCatalogSummary = {
+    version: snapshot.version,
+    biomes: snapshot.biomes.map(({ id, title }) => ({ id, title })),
+  };
 
   const entries = enrichMapRows(maps, profiles);
   const facets = extractMapGalleryFacets(entries);
@@ -368,8 +407,7 @@ export async function loadMapsWorkspaceData(ds: DataSource = getDataSource()) {
     maps,
     profiles,
     catalog,
-    demoBlueprint: demoWorld.blueprint,
-    demoWorld: demoWorld.world,
+    demoBlueprint: getDemoBlueprint(),
     entries,
     facets,
   };
