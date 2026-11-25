@@ -1,11 +1,11 @@
-# @terraloom/agent
+# Terraloom (`@terraloom/agent`)
 
 Cœur local de Terraloom pour l'IA de code du développeur. **Une bibliothèque** (`createTerraloom`), deux façades :
-le CLI (ici) et le serveur MCP (étape 1B). Aucun modèle appelé, aucune clé, aucune télémétrie, aucune base de données.
+le CLI et le serveur MCP. Aucun modèle appelé, aucune clé, aucune télémétrie, aucune base de données.
 
 ## CLI
 
-Depuis le dépôt (les chemins sont relatifs au dossier d'où npm est lancé) :
+Paquet installé : `terraloom <commande>`. Depuis le dépôt (les chemins sont relatifs au dossier d'où npm est lancé) :
 
 ```
 npm --prefix packages run --silent terraloom -- <commande>
@@ -17,13 +17,65 @@ npm --prefix packages run --silent terraloom -- <commande>
 | `describe <id> [--kind]` | fiche complète d'une entrée |
 | `brief --prompt "…" [--size 1024] [--seed 1] [--no-schema]` | consignes, ids disponibles et JSON Schema du blueprint |
 | `validate --blueprint <fichier\|->` | problèmes à corriger, champ par champ (code 1 si invalide) |
-| `preview --blueprint <fichier\|-> [--out x.png] [--overwrite] [--image-size 768]` | plan PNG vu du dessus + rapport du solveur |
+| `preview --blueprint <fichier\|-> [--out x.png] [--overwrite] [--image-size 640]` | plan PNG vu du dessus + rapport du solveur |
 | `build --blueprint <fichier\|-> [--godot dossier] [--create] [--enable-plugin] [--overwrite \| --overwrite-path …]` | écrit le monde dans un projet Godot 4.4+ |
 | `lock [--update]` | affiche, crée ou remplace `terraloom.lock` |
 | `schema [opération]` | JSON Schema des entrées |
+| `mcp` | serveur MCP sur stdio (ci-dessous) |
 
 Communs : `--project <dossier>` (défaut : dossier courant), `--catalog-url`, `--catalog-sha256`, `--quiet`.
 Sortie standard : un objet JSON. Codes : 0 réussite, 1 échec, 2 mauvaise utilisation, 130 interruption.
+
+## Serveur MCP
+
+`terraloom mcp [--project dossier]` sert les mêmes opérations sur stdio, pour l'IA de code. Le dossier de projet est fixé au
+lancement (`--project`, sinon le dossier courant) : aucun outil ne peut le changer, et les « roots » du client sont ignorées.
+
+Chaque appel rend un bloc de texte JSON (`ok`, `data`, `catalog`, `notices`, ou `error`) ; `preview` et `build` y ajoutent
+l'image en bloc MCP. Progression et annulation sont prises en charge ; la sortie standard ne porte que le protocole.
+
+### Essayer en local (rien n'est publié)
+
+Le plus court : un dossier de démonstration **hors du dépôt**, outil installé et `.mcp.json` écrit.
+
+```
+npm --prefix packages run --silent demo:agent -- C:/Workspace/terraloom-demo C:/chemin/vers/Godot_v4.7.2-stable_win64.exe
+```
+
+Ouvrir ensuite `terraloom-demo/projet` dans Claude Code, accepter le serveur `terraloom`, et demander un monde.
+
+À la main : fabriquer l'archive autonome (un fichier JavaScript sans dépendance, le greffon Godot, les licences) :
+
+```
+npm --prefix packages run --silent pack:agent
+```
+
+L'archive est `packages/agent/build/terraloom-0.1.0.tgz`. L'installer dans un dossier d'outils, **hors** du projet Godot :
+
+```
+npm install --prefix C:/outils/terraloom C:/chemin/vers/terraloom-0.1.0.tgz
+```
+
+Puis, à la racine du projet à ouvrir dans Claude Code, un fichier `.mcp.json` :
+
+```json
+{
+  "mcpServers": {
+    "terraloom": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["C:/outils/terraloom/node_modules/terraloom/dist/terraloom.mjs", "mcp", "--project", "C:/chemin/du/projet"],
+      "env": { "TERRALOOM_GODOT": "C:/chemin/vers/Godot_v4.7.2-stable_win64.exe" }
+    }
+  }
+}
+```
+
+`TERRALOOM_GODOT` est facultatif : Terraloom ne lance jamais Godot, il rend la commande à l'agent (`open` et `run` dans la
+réponse de `build`). Sans installation, par npx : `npx --yes --package C:/chemin/vers/terraloom-0.1.0.tgz terraloom mcp --project …`
+(sous Windows, dans `.mcp.json` : `"command": "cmd"`, `"args": ["/c", "npx", …]`).
+
+Une demande comme « Crée un hameau en forêt et ouvre-le dans Godot » suffit ensuite.
 
 ## Bibliothèque
 
@@ -34,7 +86,7 @@ if (r.ok) r.attachments[0].bytes; // PNG
 else r.error; // { code, message, hint, details }
 ```
 
-`OPERATIONS` (titre, description, schéma Zod, `writes`) et `operationJsonSchema(nom)` suffisent à déclarer les outils MCP ;
+`OPERATIONS` (titre, description, schéma Zod, `writes`) et `operationJsonSchema(nom)` ont suffi à déclarer les outils MCP ;
 `callUnknown(nom, entrée)` valide une entrée non typée.
 
 ## Catalogue et verrou

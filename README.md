@@ -11,13 +11,13 @@ La conception complète est dans [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Où en est le projet
 
-En développement, pas encore utilisable de bout en bout par un agent.
+En développement. Le parcours d'un agent fonctionne en local jusqu'à une scène Godot, mais le rendu est encore en boîtes et couleurs unies.
 
 | Brique | État |
 |---|---|
 | Solveur de mondes, kit de rédaction, exporteurs | existent, testés |
 | Recettes d'assets, normalisation et LOD (Blender) | existent ; trois générateurs |
-| CLI + serveur MCP locaux | à venir (étape 1) |
+| CLI + serveur MCP locaux, paquet autonome | existent, testés ; pas encore publiés ([mode d'emploi](packages/agent/README.md)) |
 | Rendu : feuillage, LOD et imposteurs, textures du sol | insuffisant aujourd'hui (étape 2) |
 | Biome vitrine « forêt tempérée » | à venir (étape 3) |
 | Contribution par Pull Request | à venir (étape 4) |
@@ -56,6 +56,8 @@ Cela installe les deux racines séparément (`packages/` puis `apps/`). La racin
 | `npm run verify:gemini` | contrats scellés + typecheck + lint + tests de `apps/` (`:full` ajoute `next build`) |
 | `npm run verify:db` | exécute `supabase/schema.sql` (gelé) sur un Postgres embarqué et déroule un scénario complet |
 | `npm run dev` | site en local |
+| `npm --prefix packages run pack:agent` | archive autonome du CLI et du serveur MCP (rien n'est publié) |
+| `npm --prefix packages run demo:agent -- <dossier neuf>` | projet de démonstration prêt à ouvrir dans Claude Code |
 | `npm run lane:claude` / `lane:gemini` | fichiers modifiés, et alerte si l'un sort du couloir |
 | `npm run commit:claude -- "msg"` / `commit:gemini -- "msg"` | commit limité au couloir |
 | `npm run contracts:seal -- --architect` | re-scelle les contrats (humain ou architecte uniquement) |

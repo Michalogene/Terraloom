@@ -7,7 +7,7 @@
 ## 0. L'essentiel en une minute
 
 - **Agent-first.** Le développeur demande à **son** IA de code (Claude Code, Cursor, Codex), en local, de créer un monde 3D à partir du catalogue communautaire : modèles, matériaux PBR, biomes, styles, ambiances. Le résultat visé est cohérent, texturé en PBR et exploitable dans un moteur de jeu. Le photoréalisme n'est pas promis.
-- **L'entrée principale est locale** : un CLI **[existe]** et un serveur MCP **[étape 1]**, façades de `packages/agent`, au-dessus des moteurs qui existent déjà. Le site est secondaire : trois pages (Accueil, Studio, Catalogue) **[étape 5]**.
+- **L'entrée principale est locale** : un CLI et un serveur MCP **[existe]**, façades de `packages/agent`, au-dessus des moteurs qui existent déjà. Le site est secondaire : trois pages (Accueil, Studio, Catalogue) **[étape 5]**.
 - **L'agent EST l'IA.** Terraloom n'appelle aucun modèle, ne demande et ne stocke aucune clé d'API.
 - **L'IA n'écrit ni géométrie, ni coordonnées, ni code exécuté.** Elle écrit des recettes JSON validées : une intention (`MapBlueprint`) ou les paramètres d'un générateur testé (`AssetRecipe`). Un solveur déterministe calcule tout le reste, en local.
 - **Aucun serveur de calcul.** Tout tourne sur la machine du développeur ; le centre n'est qu'un dépôt Git et des fichiers statiques.
@@ -320,7 +320,7 @@ Deux points restent ouverts. `LicenseSchema` accepte encore `CC-BY-4.0`, `MIT` e
 │  ├─ blender-sdk/            src/ (TypeScript) · python/terraloom_blender/ (runtime Blender)
 │  ├─ contributor-cli/        outil de la file de tâches [gelé] ; contrôles de plausibilité et Publisher à adapter
 │  ├─ exporters/              World Package + importers/{godot,unity,unreal}/
-│  └─ agent/                  cœur local de l'agent : catalogue, verrou, aperçu, construction Godot ; CLI (puis MCP)
+│  └─ agent/                  cœur local de l'agent : catalogue, verrou, aperçu, construction Godot ; CLI, serveur MCP, paquet autonome
 ├─ apps/                      ══ COULOIR GEMINI ══ (racine npm n° 2)
 │  └─ web/                    Next.js : le site (secondaire)
 └─ .github/workflows/         Publisher [gelé]
@@ -387,7 +387,7 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 | Étape | Contenu | Fini quand |
 |---|---|---|
 | **0 — Décisions** | vision, canal de contribution, gel de Supabase, moteurs, licences | décisions écrites, vérifications vertes, commit local |
-| **1 — Tranche agent** | CLI + MCP locaux, aperçu image rendu à l'agent, chargeur de catalogue partagé, cache vérifié par SHA-256, `terraloom.lock`, sortie Godot | une phrase dans Claude Code produit une scène Godot ouverte (critère fonctionnel ; la beauté relève de l'étape 2) |
+| **1 — Tranche agent** | CLI + MCP locaux, aperçu image rendu à l'agent, chargeur de catalogue partagé, cache vérifié par SHA-256, `terraloom.lock`, sortie Godot, paquet autonome (`npm pack`). **Code terminé** ; le critère de fin reste à constater par l'humain dans Claude Code | une phrase dans Claude Code produit une scène Godot ouverte (critère fonctionnel ; la beauté relève de l'étape 2) |
 | **2 — Rendu** | contrats v2, feuillage, LOD et imposteurs, textures du sol dans le Studio, importeur Godot aligné | **un** arbre et **un** sol convaincants, prouvés par des captures Godot validées par l'humain, avant toute série |
 | **3 — Vitrine** | import CC0, forêt tempérée (~30 modèles, ~8 matériaux), hameau en `core.shape_program` texturé | captures validées par l'humain |
 | **4 — Contribution** | canal de Pull Requests (§4.0), calque local, banc d'essai | une contribution légère va du prompt à la publication |
@@ -415,7 +415,8 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 
 ### Distribution et outillage
 
-- **Paquet installable** : tous les paquets sont `"private": true` et exportent du TypeScript non compilé. La disponibilité du nom npm n'a pas été vérifiée.
+- **Paquet installable** : `npm --prefix packages run pack:agent` produit une archive autonome, `"private": true`, jamais publiée. Les autres paquets exportent du TypeScript non compilé. Nom npm `terraloom` : non attribué le 2026-11-25, à revérifier à l'étape 6.
+- **Vue de l'éditeur Godot** : à l'ouverture, elle part de l'origine, souvent sous le terrain. Godot ne range pas ce point de vue dans la scène : `build` rend aussi la commande `run`, qui montre le monde par la caméra.
 - **Importeurs distribués seuls** (Godot, Unity, Unreal) : chaque archive devra embarquer le texte d'Apache-2.0 (étape 6).
 - **`contributor-cli`** suppose une IA par clé ou Ollama et le catalogue Supabase, et ignore `starter-catalog`.
 - **Version de Blender** : `ASSET_STANDARD.blenderVersion` épingle 4.5 (CI : 4.5.17) ; la machine de développement a 5.2.3. Le rejeu déterministe (G2) n'a de sens qu'à version identique. `python -m terraloom_blender.runtime --dry-run` construit les générateurs purs sans Blender ; biseau et booléen l'exigent.
@@ -423,6 +424,7 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 
 ### Jamais vérifié
 
+- **Agent réel** : l'échange MCP est testé avec le client officiel (révisions 2025 et 2026-07-28), pas encore avec Claude Code, Cursor ou Codex. macOS, Linux, Godot 4.4 à 4.6 et un vrai CDN ne l'ont pas été non plus.
 - **Unity** : jamais compilé par Unity. **Unreal** : jamais exécuté. Leurs conventions d'axes restent à valider par l'asset de calibration (§5).
 - **Publisher** : jamais passé dans GitHub Actions ni contre un vrai R2, Hugging Face ou Supabase.
 - **Supabase [gelé]** : concurrence réelle de `claim_task` (le test hors ligne n'a qu'une connexion), stockage et `pg_cron`.

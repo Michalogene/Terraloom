@@ -23,6 +23,8 @@ import { renderPreview } from "./preview/render";
 import { messageOf, safeMessage } from "./text";
 
 export const AGENT_VERSION = "0.1.0";
+/** Exécutable Godot de la machine, donné par l'hôte. Jamais lancé par Terraloom : seulement rendu à l'agent. */
+export const ENV_GODOT = "TERRALOOM_GODOT";
 
 // =====================================================================================
 // configuration et résultats
@@ -37,7 +39,7 @@ export interface TerraloomConfig {
   cacheDir?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
-  /** Dossier du greffon Godot à recopier (un paquet publié l'embarquera ailleurs). */
+  /** Dossier du greffon Godot à recopier (le paquet autonome l'embarque ailleurs). */
   godotAddonDir?: string;
 }
 
@@ -181,7 +183,8 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
           package: { bytes: packed.tlw.byteLength, files: packed.files, catalogFiles: packed.stats },
           written: { created: of("create"), replaced: of("replace"), unchanged: of("identical").length, kept: of("keep"), lockCreated },
           pluginEnabled: plan.pluginEnabled,
-          next: `Ouvrir le projet dans l'éditeur Godot 4.4+ (l'import du monde se fait à l'ouverture), puis la scène res://${plan.paths.scene}.`,
+          ...godotCommands(env, target.root.dir, plan.paths.scene),
+          next: "Ouvrir la scène dans l'éditeur Godot 4.4+ : lancer `open.command` avec `open.args`, en arrière-plan (l'éditeur reste ouvert ; il importe le monde à la première ouverture). Sa vue part de l'origine, souvent sous le terrain : pour VOIR le monde par la caméra, une fois l'import fini, lancer `run` (ou F6 dans l'éditeur).",
           preview: previewData(preview),
           report,
           timingsMs: timings(world.report),
@@ -228,6 +231,13 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
   }
 
   return { projectDir: root.dir, call: run, callUnknown: run };
+}
+
+/** Godot à lancer : celui que l'hôte désigne (`TERRALOOM_GODOT`), sinon celui du PATH. Arguments séparés : rien à échapper. */
+function godotCommands(env: Readonly<Record<string, string | undefined>>, dir: string, scene: string): Record<"open" | "run", { command: string; args: string[] }> {
+  const command = env[ENV_GODOT]?.trim() || "godot";
+  const args = ["--path", dir, `res://${scene}`];
+  return { open: { command, args: ["--editor", ...args] }, run: { command, args } };
 }
 
 function timings(report: { durationMs: number }): { solve: number } {

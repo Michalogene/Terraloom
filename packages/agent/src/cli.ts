@@ -9,7 +9,7 @@ import { parseArgs, type ParseArgsConfig } from "node:util";
 import { TerraloomError } from "./errors";
 import { ProjectRoot, readBounded } from "./io/project-root";
 import { MAX_BLUEPRINT_CHARS } from "./ops/authoring-ops";
-import { AGENT_VERSION, OPERATIONS, createTerraloom, operationJsonSchema, type OperationName, type TerraloomConfig } from "./terraloom";
+import { AGENT_VERSION, OPERATIONS, createTerraloom, operationJsonSchema, type OperationName, type Terraloom, type TerraloomConfig } from "./terraloom";
 import { messageOf } from "./text";
 
 export interface CliDeps {
@@ -19,8 +19,10 @@ export interface CliDeps {
   err: (text: string) => void;
   /** Contenu de l'entrée standard, borné (pour `--blueprint -`). */
   readStdin: (maxBytes: number) => Promise<string>;
+  /** Sert le protocole MCP jusqu'au départ du client. */
+  serveMcp?: (terraloom: Terraloom) => Promise<void>;
   signal?: AbortSignal;
-  /** Réglages de test (réseau, cache, greffon). */
+  /** Réglages de l'hôte (réseau, cache, greffon). */
   config?: Partial<Omit<TerraloomConfig, "projectDir">>;
 }
 
@@ -34,15 +36,18 @@ const COMMON = {
   quiet: { type: "boolean", short: "q" },
 } as const satisfies Options;
 
-const COMMANDS: Record<OperationName | "schema", { usage: string; options: Options; positionals: number }> = {
+type Command = OperationName | "schema" | "mcp";
+
+const COMMANDS: Record<Command, { usage: string; options: Options; positionals: number }> = {
   search: { usage: "search [mots…] [--kind K] [--category C] [--tag T]… [--biome B] [--limit N] [--offset N]", options: { kind: { type: "string" }, category: { type: "string" }, tag: { type: "string", multiple: true }, biome: { type: "string" }, limit: { type: "string" }, offset: { type: "string" } }, positionals: Infinity },
   describe: { usage: "describe <id> [--kind K]", options: { kind: { type: "string" } }, positionals: 1 },
   brief: { usage: 'brief --prompt "la demande" [--size 1024] [--seed 1] [--no-schema]', options: { prompt: { type: "string" }, size: { type: "string" }, seed: { type: "string" }, "no-schema": { type: "boolean" } }, positionals: 0 },
   validate: { usage: "validate --blueprint <fichier|->", options: { blueprint: { type: "string", short: "b" } }, positionals: 0 },
-  preview: { usage: "preview --blueprint <fichier|-> [--out apercu.png] [--overwrite] [--image-size 768]", options: { blueprint: { type: "string", short: "b" }, out: { type: "string", short: "o" }, overwrite: { type: "boolean" }, "image-size": { type: "string" } }, positionals: 0 },
+  preview: { usage: "preview --blueprint <fichier|-> [--out apercu.png] [--overwrite] [--image-size 640]", options: { blueprint: { type: "string", short: "b" }, out: { type: "string", short: "o" }, overwrite: { type: "boolean" }, "image-size": { type: "string" } }, positionals: 0 },
   build: { usage: "build --blueprint <fichier|-> [--godot dossier] [--create] [--enable-plugin] [--overwrite] [--overwrite-path chemin]…", options: { blueprint: { type: "string", short: "b" }, godot: { type: "string" }, create: { type: "boolean" }, "enable-plugin": { type: "boolean" }, overwrite: { type: "boolean" }, "overwrite-path": { type: "string", multiple: true }, "image-size": { type: "string" } }, positionals: 0 },
   lock: { usage: "lock [--update]", options: { update: { type: "boolean" } }, positionals: 0 },
   schema: { usage: "schema [opération]", options: {}, positionals: 1 },
+  mcp: { usage: "mcp [--project dossier]", options: {}, positionals: 0 },
 };
 
 export const CLI_HELP = [
@@ -52,6 +57,7 @@ export const CLI_HELP = [
   "",
   ...Object.entries(OPERATIONS).map(([name, o]) => `  ${COMMANDS[name as OperationName].usage}\n      ${o.description}`),
   `  ${COMMANDS.schema.usage}\n      JSON Schema des entrées (toutes les opérations, ou une seule).`,
+  `  ${COMMANDS.mcp.usage}\n      Serveur MCP sur stdio : les mêmes opérations, pour l'IA de code. Le dossier de projet est fixé ici.`,
   "",
   "Options communes :",
   "  -p, --project <dossier>      dossier du projet, seule zone lue et écrite (défaut : dossier courant)",
@@ -60,7 +66,7 @@ export const CLI_HELP = [
   "  -q, --quiet                  pas de progression sur la sortie d'erreur",
   "  -h, --help · --version",
   "",
-  "La sortie standard est toujours un objet JSON. Aucune clé d'API n'est lue ni demandée.",
+  "La sortie standard est un objet JSON (pour mcp : le protocole seul). Aucune clé d'API n'est lue ni demandée.",
 ].join("\n");
 
 class UsageError extends Error {}
@@ -125,12 +131,13 @@ function writePreview(root: ProjectRoot, out: string | undefined, name: string, 
 }
 
 export async function runCli(deps: CliDeps, argv: readonly string[]): Promise<number> {
-  const json = (v: unknown) => deps.out(`${JSON.stringify(v, null, 2)}\n`);
-  const usage = (message: string, command?: OperationName | "schema"): number => {
+  const [name, ...rest] = argv;
+  // En mode MCP, la sortie standard n'appartient qu'au protocole : un échec de démarrage va sur l'autre.
+  const json = (v: unknown) => (name === "mcp" ? deps.err : deps.out)(`${JSON.stringify(v, null, 2)}\n`);
+  const usage = (message: string, command?: Command): number => {
     json({ ok: false, error: { code: "usage", message, hint: command ? `terraloom ${COMMANDS[command].usage}` : "terraloom --help", details: null } });
     return 2;
   };
-  const [name, ...rest] = argv;
   if (name === undefined || name === "help" || name === "--help" || name === "-h") {
     deps.out(`${CLI_HELP}\n`);
     return name === undefined ? 2 : 0;
@@ -140,7 +147,7 @@ export async function runCli(deps: CliDeps, argv: readonly string[]): Promise<nu
     return 0;
   }
   if (!Object.hasOwn(COMMANDS, name)) return usage(`commande inconnue ; commandes : ${Object.keys(COMMANDS).join(", ")}`);
-  const command = name as OperationName | "schema";
+  const command = name as Command;
   const spec = COMMANDS[command];
 
   try {
@@ -167,7 +174,7 @@ export async function runCli(deps: CliDeps, argv: readonly string[]): Promise<nu
       return 0;
     }
 
-    const input = await inputOf(command, values, positionals, deps);
+    const input = command === "mcp" ? {} : await inputOf(command, values, positionals, deps);
     const projectDir = resolve(deps.cwd, typeof values.project === "string" ? values.project : ".");
     const env = {
       ...deps.env,
@@ -176,6 +183,11 @@ export async function runCli(deps: CliDeps, argv: readonly string[]): Promise<nu
     };
     if (typeof values.out === "string" && isAbsolute(values.out)) throw new UsageError("--out : chemin relatif au dossier du projet attendu");
     const terraloom = createTerraloom({ ...deps.config, env, projectDir });
+    if (command === "mcp") {
+      if (!deps.serveMcp) throw new UsageError("mcp : indisponible dans cet hôte");
+      await deps.serveMcp(terraloom);
+      return 0;
+    }
     let last = "";
     const result = await terraloom.callUnknown(command, input, {
       ...(deps.signal ? { signal: deps.signal } : {}),

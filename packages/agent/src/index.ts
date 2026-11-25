@@ -1,14 +1,16 @@
 /**
  * @terraloom/agent — cœur local de Terraloom pour l'IA de code du développeur.
  *
- *   createTerraloom({ projectDir }).call(opération, entrée)   une bibliothèque, deux façades (CLI ici, MCP ensuite)
+ *   createTerraloom({ projectDir }).call(opération, entrée)   une bibliothèque, deux façades (CLI et MCP)
  *   OPERATIONS / operationJsonSchema(nom)                     registre : titre, description, schéma d'entrée
  *   runCli(deps, argv)                                        façade en ligne de commande
+ *   createMcpServer(terraloom) / serveMcpOverStdio(…)        façade MCP
  *
  * `world-solver` reste pur : toutes les E/S (disque, réseau, cache) sont dans ce paquet.
  */
 export {
   AGENT_VERSION,
+  ENV_GODOT,
   OPERATIONS,
   OPERATION_NAMES,
   createTerraloom,
@@ -33,3 +35,5 @@ export { ProjectRoot, type OverwriteConsent, type PlannedWrite, type WritePlan, 
 export { renderPreview, type Preview, type PreviewLegendItem } from "./preview/render";
 export type { WorldReport } from "./ops/world-ops";
 export { CLI_HELP, runCli, type CliDeps } from "./cli";
+export { MCP_INSTRUCTIONS, createMcpServer, toToolResult } from "./mcp/server";
+export { serveMcpOverStdio, type StdioOptions } from "./mcp/stdio";

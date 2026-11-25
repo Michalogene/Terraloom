@@ -11,7 +11,8 @@ import { Canvas, scaleRgb, toRgb, type Rgb } from "./canvas";
 
 export const PREVIEW_MIN_PX = 256;
 export const PREVIEW_MAX_PX = 1536;
-export const PREVIEW_DEFAULT_PX = 768;
+/** Une réponse MCP (texte et image en base64) doit rester sous 1 Mio : limite de certains hôtes. */
+export const PREVIEW_DEFAULT_PX = 640;
 
 export interface PreviewLegendItem {
   number: number;

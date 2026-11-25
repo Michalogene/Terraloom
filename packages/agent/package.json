@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Cœur local de Terraloom pour l'IA de code du développeur : catalogue, consignes, validation, aperçu, construction Godot. Une bibliothèque, un CLI (et le serveur MCP à venir).",
+  "description": "Cœur local de Terraloom pour l'IA de code du développeur : catalogue, consignes, validation, aperçu, construction Godot. Une bibliothèque, deux façades : CLI et serveur MCP.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -14,9 +14,14 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
     "@terraloom/contracts": "*",
     "@terraloom/exporters": "*",
     "@terraloom/starter-catalog": "*",
     "@terraloom/world-solver": "*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "esbuild": "^0.28.2"
   }
 }

@@ -7,7 +7,7 @@ import type { PlannedWrite } from "../io/project-root";
 import { byCodeUnit } from "../text";
 import { ADDON_PATH } from "./project";
 
-/** Emplacement dans le dépôt ; un paquet publié en donnera un autre (`TerraloomConfig.godotAddonDir`). */
+/** Emplacement dans le dépôt ; le paquet autonome en donne un autre (`TerraloomConfig.godotAddonDir`). */
 export const repositoryAddonDir = (): string => fileURLToPath(new URL("../../../exporters/importers/godot/addons/terraloom/", import.meta.url));
 
 const SHIPPED = /\.(?:gd|cfg|gdshader|svg)$/;
