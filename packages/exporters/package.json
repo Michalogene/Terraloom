@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "description": "WorldSolution -> World Package, et importeurs légers Godot / Unity / Unreal.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "packages/exporters"
+  },
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts"

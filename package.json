@@ -2,7 +2,12 @@
   "name": "terraloom",
   "version": "0.1.0",
   "private": true,
-  "description": "Terraloom (nom de code) — bibliothèque communautaire d'assets 3D modulaires + solveur de mondes pour Godot, Unity et Unreal.",
+  "description": "Terraloom — mondes 3D cohérents demandés à votre IA de code, en local : recettes JSON validées, solveur déterministe, catalogue communautaire CC0.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.12"

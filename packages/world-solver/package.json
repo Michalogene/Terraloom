@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Moteur déterministe : MapBlueprint + catalogue -> WorldSolution. Pur TypeScript, tourne dans un Web Worker.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "packages/world-solver"
+  },
   "sideEffects": false,
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
