@@ -22,8 +22,12 @@ import {
 } from "./config";
 import type { ConfigFs, ConfigPaths, ContributorConfig, ResolvedSettings, SessionStorage } from "./config";
 import { LoginError, loginWithEmailCode, loginWithGitHub } from "./login";
+import { executableTypes } from "./executors";
+import type { ExecutorSetup, ExecutorSetupRequest } from "./executors";
 import { claimableTypes, runTaskLoop, systemClock } from "./loop";
-import type { Clock, ExecutorRegistry, LoopEvent, LoopSummary, LoopTiming, StopReason } from "./loop";
+import type { Clock, LoopEvent, LoopSummary, LoopTiming, StopReason } from "./loop";
+import { AiError, describeAiSettings, resolveAiSettings } from "./providers";
+import type { AiProbeResult, AiSettingOverrides } from "./providers";
 import { createSecretGuard, presentAiKeyNames } from "./secrets";
 import type { Env, SecretGuard } from "./secrets";
 import { BackendError } from "./supabase";
@@ -63,8 +67,12 @@ export interface CliDeps {
   findBlender(): BlenderLocation | null;
   /** Précise la version par `blender --version` (facultatif, plus lent). */
   probeBlender?(location: BlenderLocation): Promise<BlenderLocation>;
-  /** Exécuteurs par type de tâche (jalon C17). */
-  executors: ExecutorRegistry;
+  /** Prépare les exécuteurs (IA, Blender, catalogue) au démarrage de `run`. */
+  createExecutors(request: ExecutorSetupRequest): Promise<ExecutorSetup>;
+  /** Vérifie la clé et le modèle d'IA sans rien générer (`doctor`). */
+  probeAi?(): Promise<AiProbeResult>;
+  /** Version du CLI (`client_report` des soumissions). */
+  version: string;
   /** Ctrl+C. */
   signal?: AbortSignal;
   /** Réglages fins de la boucle (tests). */
@@ -151,6 +159,11 @@ export function describeEvent(event: LoopEvent): { level: "info" | "warn" | "err
             ? `Tâche ${short(event.taskId)} : bail déjà rendu ou expiré.`
             : `Relâche de ${short(event.taskId)} impossible (${event.error.message}) : le bail expirera de lui-même.`,
       };
+    case "types_disabled":
+      return {
+        level: "warn",
+        text: `Types retirés pour cette session (${event.typeIds.join(", ") || "aucun en cours"}) : ${event.message}${event.remaining.length ? ` Restent : ${event.remaining.join(", ")}.` : ""}`,
+      };
     case "stopped":
       return null;
   }
@@ -164,6 +177,9 @@ const STOP_TEXT: Record<StopReason, string> = {
   auth: "session refusée",
   daily_quota: "quota quotidien atteint",
   too_many_failures: "trop d'échecs consécutifs",
+  ai_budget: "plafond de dépense d'IA atteint",
+  ai_unavailable: "IA indisponible",
+  blender_unavailable: "Blender indisponible",
   protocol: "réponse du serveur incompatible",
   server_error: "erreur du serveur",
 };
@@ -180,6 +196,7 @@ export function exitCodeFor(reason: StopReason): number {
     case "auth":
       return EXIT.auth;
     case "daily_quota":
+    case "ai_budget":
       return EXIT.quota;
     default:
       return EXIT.failure;
@@ -547,13 +564,16 @@ export async function runDoctorChecks(deps: CliDeps): Promise<DoctorCheck[]> {
   const declared = settings?.capabilities ?? [];
   add("capabilities", "Capacités déclarées", declared.length ? "ok" : "warn", declared.length ? declared.join(", ") : "aucune : « terraloom run --capabilities llm,vision,blender --save »");
 
+  const usable = new Set<Capability>(declared);
   try {
     let blender = deps.findBlender();
     if (blender && deps.probeBlender) blender = await deps.probeBlender(blender);
+    if (!blender || blender.pinned === false) usable.delete("blender");
     if (!blender) add("blender", "Blender", declared.includes("blender") ? "fail" : "warn", `introuvable (Blender ${PINNED_BLENDER_VERSION} LTS attendu, ou TERRALOOM_BLENDER) : capacité « blender » indisponible`);
-    else if (blender.pinned === false) add("blender", "Blender", "warn", `${blender.command} — version ${blender.version}, différente de la version épinglée ${PINNED_BLENDER_VERSION} (le rejeu déterministe exige la même version)`);
+    else if (blender.pinned === false) add("blender", "Blender", "warn", `${blender.command} — version ${blender.version}, différente de la version épinglée ${PINNED_BLENDER_VERSION} (le rejeu déterministe exige la même version : capacité « blender » inutilisable)`);
     else add("blender", "Blender", "ok", `${blender.command}${blender.version ? ` — version ${blender.version}` : " — version inconnue"}`);
   } catch (e) {
+    usable.delete("blender");
     add("blender", "Blender", "fail", (e as Error).message);
   }
 
@@ -566,13 +586,27 @@ export async function runDoctorChecks(deps: CliDeps): Promise<DoctorCheck[]> {
     keys.length ? `présentes : ${keys.join(", ")} (valeurs jamais affichées ni envoyées à Supabase)` : "aucune variable de clé d'IA (Ollama, local, n'en demande pas)",
   );
 
-  const claimable = claimableTypes(deps.executors, settings?.typeIds ?? null);
-  add(
-    "executors",
-    "Exécuteurs de tâches",
-    claimable.length ? "ok" : "warn",
-    claimable.length ? claimable.join(", ") : "aucun dans cette version du CLI (exécuteurs livrés au jalon C17)",
-  );
+  let aiOk = false;
+  if (!needsAi) add("ai", "Fournisseur d'IA", "skip", "aucune capacité « llm » ou « vision » déclarée");
+  else {
+    try {
+      const ai = resolveAiSettings(deps.env);
+      const probe = deps.probeAi ? await deps.probeAi() : null;
+      aiOk = probe === null || probe.ok;
+      if (aiOk && ai.vision === false) usable.delete("vision");
+      if (probe?.ok && probe.vision === false && ai.vision === null) usable.delete("vision");
+      add("ai", "Fournisseur d'IA", aiOk ? "ok" : "fail", `${describeAiSettings(ai)}${probe ? ` — ${probe.detail}` : ""}`);
+    } catch (e) {
+      add("ai", "Fournisseur d'IA", e instanceof AiError ? "warn" : "fail", (e as Error).message);
+    }
+  }
+  if (!aiOk) {
+    usable.delete("llm");
+    usable.delete("vision");
+  }
+
+  const types = executableTypes(declared.filter((c) => usable.has(c))).filter((t) => settings?.typeIds === null || settings?.typeIds === undefined || settings.typeIds.includes(t));
+  add("executors", "Tâches exécutables ici", types.length ? "ok" : "warn", types.length ? types.join(", ") : "aucune : vérifiez les capacités déclarées, l'IA et Blender ci-dessus");
   return checks;
 }
 
@@ -602,6 +636,8 @@ export interface RunOptions {
   once?: boolean | undefined;
   /** Mémoriser capacités et types dans config.json. */
   save?: boolean | undefined;
+  /** Réglages de l'IA (priment sur l'environnement ; jamais une clé). */
+  ai?: AiSettingOverrides | undefined;
 }
 
 export function run(deps: CliDeps, options: RunOptions = {}): Promise<number> {
@@ -613,24 +649,43 @@ export function run(deps: CliDeps, options: RunOptions = {}): Promise<number> {
     if (settings.capabilities.length === 0) {
       throw new UsageError("Déclarez les capacités de cette machine : « --capabilities llm,vision,blender » (ajoutez --save pour les mémoriser).");
     }
+    let blender: BlenderLocation | null = null;
     if (settings.capabilities.includes("blender")) {
-      const blender = deps.findBlender();
+      blender = deps.findBlender();
       if (!blender) throw new UsageError(`Capacité « blender » déclarée mais Blender est introuvable (installez Blender ${PINNED_BLENDER_VERSION} LTS ou indiquez TERRALOOM_BLENDER).`);
-      if (blender.pinned === false) ctx.err(`Attention : Blender ${blender.version} n'est pas la version épinglée ${PINNED_BLENDER_VERSION}.`);
     }
-    const claimable = claimableTypes(deps.executors, settings.typeIds);
-    if (claimable.length === 0) {
-      ctx.err("Aucun exécuteur disponible pour les types demandés dans cette version du CLI (les exécuteurs sont livrés au jalon C17) : rien n'est réclamé.");
+    const nothing = (): number => {
+      ctx.err("Aucun type demandé n'est exécutable avec les capacités disponibles : rien n'est réclamé.");
       return EXIT.noExecutor;
-    }
-    if (settings.typeIds) {
-      const missing = settings.typeIds.filter((t) => !claimable.includes(t));
-      if (missing.length) ctx.err(`Sans exécuteur dans cette version, ignorés : ${missing.join(", ")}.`);
-    }
+    };
+    // Contrôle sans réseau : les types demandés sont-ils à la portée des capacités déclarées ?
+    if (!executableTypes(settings.capabilities).some((t) => settings.typeIds === null || settings.typeIds.includes(t))) return nothing();
 
     const { backend } = connect(ctx, settings);
     const user = await backend.account.currentUser();
     if (!user) throw new UsageError("Non connecté : lancez d'abord « terraloom login ».", EXIT.auth);
+
+    if (blender && deps.probeBlender) blender = await deps.probeBlender(blender);
+    const setup = await deps.createExecutors({
+      env: deps.env,
+      capabilities: settings.capabilities,
+      ai: options.ai ?? {},
+      backend,
+      user,
+      profile: await backend.account.profile(user.id),
+      taskTypes: (await backend.account.taskTypes()).known,
+      blender,
+      clock: ctx.clock,
+      cliVersion: deps.version,
+      ...(deps.signal ? { signal: deps.signal } : {}),
+    });
+    for (const n of setup.notes) (n.level === "info" ? ctx.out : ctx.err)(n.text);
+    const claimable = claimableTypes(setup.executors, settings.typeIds);
+    if (claimable.length === 0) return nothing();
+    if (settings.typeIds) {
+      const missing = settings.typeIds.filter((t) => !claimable.includes(t));
+      if (missing.length) ctx.err(`Hors de portée des capacités disponibles, ignorés : ${missing.join(", ")}.`);
+    }
 
     if (options.save) {
       saveConfig(deps.fs, ctx.paths.config, { ...ctx.config, capabilities: settings.capabilities, typeIds: settings.typeIds });
@@ -639,8 +694,8 @@ export function run(deps: CliDeps, options: RunOptions = {}): Promise<number> {
 
     const summary = await runTaskLoop({
       api: backend.tasks,
-      executors: deps.executors,
-      capabilities: settings.capabilities,
+      executors: setup.executors,
+      capabilities: setup.capabilities,
       typeIds: settings.typeIds,
       clock: ctx.clock,
       guard: ctx.guard,
@@ -657,6 +712,8 @@ export function run(deps: CliDeps, options: RunOptions = {}): Promise<number> {
       },
     });
     ctx.out(describeSummary(summary));
+    const spending = setup.spending?.();
+    if (spending) ctx.out(spending);
     return exitCodeFor(summary.stopReason);
   });
 }
@@ -721,7 +778,7 @@ export function createProgram(deps: CliDeps, meta: { version: string; onExit(cod
 
   program
     .command("doctor")
-    .description("diagnostiquer l'installation (Node, Supabase, session, Blender, clés d'IA, exécuteurs)")
+    .description("diagnostiquer l'installation (Node, Supabase, session, Blender, IA, tâches exécutables)")
     .option("--json", "sortie JSON")
     .action(async (o: { json?: boolean }) => {
       meta.onExit(await doctor(deps, o));
@@ -735,8 +792,12 @@ export function createProgram(deps: CliDeps, meta: { version: string; onExit(cod
     .option("-n, --max-tasks <n>", "s'arrêter après n tâches", positiveInt("--max-tasks"))
     .option("--once", "s'arrêter dès que la file est vide")
     .option("--save", "mémoriser capacités et types dans la configuration")
-    .action(async (o: { capabilities?: string; types?: string; maxTasks?: number; once?: boolean; save?: boolean }) => {
-      meta.onExit(await run(deps, o));
+    .option("--ai-provider <nom>", "fournisseur d'IA : anthropic, openai, google ou ollama")
+    .option("--model <modèle>", "modèle d'IA")
+    .option("--max-usd <montant>", "plafond de dépense d'IA de la session, en dollars")
+    .action(async (o: { capabilities?: string; types?: string; maxTasks?: number; once?: boolean; save?: boolean; aiProvider?: string; model?: string; maxUsd?: string }) => {
+      const { aiProvider, model, maxUsd, ...rest } = o;
+      meta.onExit(await run(deps, { ...rest, ai: { provider: aiProvider, model, maxUsd } }));
     });
 
   return program;

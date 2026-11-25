@@ -9,21 +9,27 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  CatalogItemRowSchema,
   IsoDateSchema,
   ProfileRowSchema,
   QueueStatsRowSchema,
   RPC,
+  SubmissionRowSchema,
   TaskRowSchema,
   TaskTypeRowSchema,
   UuidSchema,
+  z,
 } from "@terraloom/contracts";
 import type {
   Capability,
+  CatalogItemRow,
+  CatalogKind,
   ClaimTaskArgs,
   HeartbeatTaskArgs,
   ProfileRow,
   QueueStatsRow,
   ReleaseTaskArgs,
+  SubmissionRow,
   SubmitTaskArgs,
   TaskRow,
   TaskTypeId,
@@ -373,6 +379,163 @@ export function createAccountApi(client: SupabaseClient, auth: AuthClient): Acco
 }
 
 // =====================================================================================
+// Contenu lu par les exécuteurs (jalon C17)
+// =====================================================================================
+
+/** Ligne légère du catalogue (sans `data`). */
+export const CatalogIndexRowSchema = CatalogItemRowSchema.pick({
+  kind: true,
+  slug: true,
+  version: true,
+  status: true,
+  title: true,
+  category: true,
+  tags: true,
+  biomes: true,
+});
+export type CatalogIndexRow = z.infer<typeof CatalogIndexRowSchema>;
+
+export interface ContentApi {
+  submission(id: string): Promise<SubmissionRow | null>;
+  task(id: string): Promise<TaskRow | null>;
+  /** Entrées non dépréciées du catalogue, sans leurs données, triées par genre, identifiant, version. */
+  catalogIndex(kinds: readonly CatalogKind[]): Promise<CatalogIndexRow[]>;
+  /** Entrées complètes d'un genre, pour des identifiants précis (toutes versions non dépréciées). */
+  catalogItems(kind: CatalogKind, slugs: readonly string[]): Promise<CatalogItemRow[]>;
+}
+
+const PAGE_SIZE = 1000;
+/** Garde-fou : nombre maximal de lignes lues dans une table. */
+const MAX_ROWS = 50_000;
+/** Identifiants par requête (l'adresse d'une requête PostgREST reste courte). */
+const SLUGS_PER_QUERY = 50;
+
+export function createContentApi(client: SupabaseClient): ContentApi {
+  async function one<T>(table: string, schema: z.ZodType<T>, id: string): Promise<T | null> {
+    const r = await client.from(table).select("*").eq("id", id).maybeSingle();
+    if (r.error) throw classifyError(r.error, r.status);
+    if (r.data === null) return null;
+    const parsed = schema.safeParse(r.data);
+    if (!parsed.success) throw new BackendError("protocol", `${table} : ligne non conforme au contrat.`);
+    return parsed.data;
+  }
+  return {
+    submission: (id) => one("submissions", SubmissionRowSchema, id),
+    task: (id) => one("tasks", TaskRowSchema, id),
+    async catalogIndex(kinds) {
+      const out: CatalogIndexRow[] = [];
+      if (kinds.length === 0) return out;
+      for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
+        const r = await client
+          .from("catalog_items")
+          .select("kind,slug,version,status,title,category,tags,biomes")
+          .in("kind", [...kinds])
+          .neq("status", "deprecated")
+          .order("kind", { ascending: true })
+          .order("slug", { ascending: true })
+          .order("version", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1);
+        if (r.error) throw classifyError(r.error, r.status);
+        const rows = parseRows(CatalogIndexRowSchema, r.data, "catalog_items");
+        out.push(...rows);
+        if (rows.length < PAGE_SIZE) return out;
+      }
+      throw new BackendError("protocol", `catalog_items : plus de ${MAX_ROWS} lignes.`);
+    },
+    async catalogItems(kind, slugs) {
+      const out: CatalogItemRow[] = [];
+      const wanted = [...new Set(slugs)].sort();
+      for (let i = 0; i < wanted.length; i += SLUGS_PER_QUERY) {
+        const r = await client
+          .from("catalog_items")
+          .select("*")
+          .eq("kind", kind)
+          .neq("status", "deprecated")
+          .in("slug", wanted.slice(i, i + SLUGS_PER_QUERY))
+          .order("slug", { ascending: true })
+          .order("version", { ascending: true });
+        if (r.error) throw classifyError(r.error, r.status);
+        out.push(...parseRows(CatalogItemRowSchema, r.data, "catalog_items"));
+      }
+      return out;
+    },
+  };
+}
+
+// =====================================================================================
+// Transit des artefacts (bucket `staging`, supabase/schema.sql §10)
+// =====================================================================================
+
+export const STAGING_BUCKET = "staging";
+/** Taille maximale d'un fichier du bucket (`file_size_limit` du schéma). */
+export const MAX_ARTIFACT_BYTES = 20_971_520;
+
+export interface ArtifactStorage {
+  /** Dépose un fichier (jamais d'écrasement). */
+  upload(path: string, data: Uint8Array, contentType: string): Promise<void>;
+  /** Contenu d'un fichier, ou null s'il n'existe pas. */
+  download(path: string): Promise<Uint8Array | null>;
+  remove(paths: readonly string[]): Promise<void>;
+}
+
+/** Chemin sûr du bucket : segments simples, jamais de remontée ni de caractère à échapper. */
+export function isSafeArtifactPath(path: string): boolean {
+  return path.length <= 512 && /^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$/.test(path) && !path.includes("..");
+}
+
+interface StorageLikeError {
+  message: string;
+  status?: number | undefined;
+  statusCode?: string | undefined;
+}
+
+function classifyStorageError(error: StorageLikeError): BackendError {
+  // Supabase Storage répond souvent 400 avec le vrai code dans `statusCode` (« 404 », « 403 »…).
+  const code = Number(error.statusCode ?? Number.NaN);
+  const status = Number.isInteger(code) ? code : error.status;
+  const d = { code: error.statusCode, status };
+  const message = `Stockage : ${error.message}`;
+  if (status === undefined) return new BackendError("network", message, d);
+  if (status === 401 || status === 403) return new BackendError("auth", `${message}. Lancez « terraloom login ».`, d);
+  if (status >= 500 || status === 429 || status === 408) return new BackendError("server_busy", message, d);
+  return new BackendError("server", message, d);
+}
+
+export function createArtifactStorage(client: SupabaseClient): ArtifactStorage {
+  const bucket = () => client.storage.from(STAGING_BUCKET);
+  const check = (path: string) => {
+    if (!isSafeArtifactPath(path)) throw new BackendError("protocol", "Chemin d'artefact invalide.");
+  };
+  return {
+    async upload(path, data, contentType) {
+      check(path);
+      if (data.length === 0 || data.length > MAX_ARTIFACT_BYTES) {
+        throw new BackendError("server", `Artefact de ${data.length} octets : de 1 à ${MAX_ARTIFACT_BYTES} attendus.`);
+      }
+      const { error } = await bucket().upload(path, new Blob([new Uint8Array(data)], { type: contentType }), { contentType, upsert: false });
+      if (error) throw classifyStorageError(error);
+    },
+    async download(path) {
+      check(path);
+      const { data, error } = await bucket().download(path);
+      if (error) {
+        const e = classifyStorageError(error);
+        if (e.details.status === 404) return null;
+        throw e;
+      }
+      if (data.size > MAX_ARTIFACT_BYTES) throw new BackendError("protocol", `Artefact de ${data.size} octets : plus que la limite du bucket.`);
+      return new Uint8Array(await data.arrayBuffer());
+    },
+    async remove(paths) {
+      for (const p of paths) check(p);
+      if (paths.length === 0) return;
+      const { error } = await bucket().remove([...paths]);
+      if (error) throw classifyStorageError(error);
+    },
+  };
+}
+
+// =====================================================================================
 // Client réel
 // =====================================================================================
 
@@ -380,6 +543,8 @@ export type FetchLike = typeof fetch;
 
 /** Délai maximal par requête HTTP (une requête bloquée ne doit jamais figer la boucle). */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+/** Les fichiers (20 Mo au plus) ont un délai plus long que les requêtes JSON. */
+export const STORAGE_TIMEOUT_FACTOR = 10;
 
 export function fetchWithTimeout(base: FetchLike, timeoutMs: number): FetchLike {
   return (input, init) => {
@@ -412,6 +577,8 @@ export interface Backend {
   auth: AuthClient;
   tasks: TaskApi;
   account: AccountApi;
+  content: ContentApi;
+  storage: ArtifactStorage;
   /** Ping de Supabase Auth (`/auth/v1/health`). */
   health(): Promise<HealthResult>;
 }
@@ -421,7 +588,12 @@ export const CLI_CLIENT_INFO = "terraloom-contributor-cli";
 export function createBackend(settings: BackendSettings, options: BackendOptions): Backend {
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const baseFetch = options.fetch ?? globalThis.fetch;
-  const timedFetch = fetchWithTimeout(baseFetch, timeoutMs);
+  const jsonFetch = fetchWithTimeout(baseFetch, timeoutMs);
+  const fileFetch = fetchWithTimeout(baseFetch, timeoutMs * STORAGE_TIMEOUT_FACTOR);
+  const timedFetch: FetchLike = (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    return (url.startsWith(`${settings.supabaseUrl}/storage/v1/`) ? fileFetch : jsonFetch)(input, init);
+  };
   const client = createClient(settings.supabaseUrl, settings.supabaseAnonKey, {
     auth: {
       storage: options.storage,
@@ -439,6 +611,8 @@ export function createBackend(settings: BackendSettings, options: BackendOptions
     auth,
     tasks: createTaskApi(rpcClientFrom(client)),
     account: createAccountApi(client, auth),
+    content: createContentApi(client),
+    storage: createArtifactStorage(client),
     async health() {
       try {
         const res = await timedFetch(`${settings.supabaseUrl}/auth/v1/health`, {

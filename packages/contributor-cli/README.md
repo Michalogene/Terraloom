@@ -5,10 +5,10 @@ sur **votre** machine avec **votre** IA (votre clé, dans votre environnement) e
 puis soumet le résultat à la revue des pairs. Aucun serveur de calcul, aucune clé d'IA transmise
 à Terraloom.
 
-> État (jalon C16) : connexion, configuration, diagnostic, boucle de tâches complète
-> (réclamation, battements de cœur, soumission, relâche) et fournisseurs d'IA (Anthropic,
-> OpenAI, Google Gemini, Ollama) avec plafond de dépense par session. Les exécuteurs par type de
-> tâche arrivent au jalon C17 : d'ici là, `run` ne réclame rien.
+> État (jalon C17) : connexion, configuration, diagnostic, boucle de tâches complète
+> (réclamation, battements de cœur, soumission, relâche), fournisseurs d'IA (Anthropic, OpenAI,
+> Google Gemini, Ollama) avec plafond de dépense par session, et un exécuteur pour chacun des onze
+> types de tâche. Reste le Publisher (jalon C18).
 
 ## Lancer le CLI
 
@@ -58,16 +58,20 @@ terraloom run --capabilities llm,vision,blender --save   # capacités de CETTE m
 terraloom run                                            # boucle sans fin ; Ctrl+C pour arrêter
 terraloom run --once                                     # s'arrête quand la file est vide
 terraloom run --types material.define,logic.review -n 5  # types précis, 5 tâches au plus
+terraloom run --ai-provider ollama --model qwen3 --max-usd 0.5   # réglages d'IA (jamais la clé)
 ```
 
 - Capacités : `llm` (une IA de texte), `vision` (une IA qui lit les images), `blender`
   (Blender installé, de préférence la version épinglée par `ASSET_STANDARD.blenderVersion` ;
   `TERRALOOM_BLENDER` désigne l'exécutable si besoin). Le serveur n'attribue que les tâches que
-  la machine sait faire.
+  la machine sait faire. Au démarrage, `run` vérifie la clé d'IA (sans rien générer) et la version
+  de Blender : une capacité inutilisable est **retirée** avec une explication.
 - Pendant l'exécution, le bail de la tâche est prolongé automatiquement.
 - **Ctrl+C** interrompt la tâche en cours et la **rend** à la file, sans pénalité. Un second
   Ctrl+C force l'arrêt (le bail expirera alors de lui-même).
 - Une tâche que votre machine n'a pas su faire n'est pas retentée en boucle pendant la session.
+- Plafond de dépense atteint, clé refusée, Blender disparu : les types concernés ne sont plus
+  réclamés ; les autres continuent (le rejeu, par exemple, n'utilise pas d'IA).
 
 ### Codes de sortie
 
@@ -77,9 +81,39 @@ terraloom run --types material.define,logic.review -n 5  # types précis, 5 tâc
 | 1 | échec (diagnostic en erreur, trop d'échecs consécutifs, réponse inattendue du serveur) |
 | 2 | usage : option invalide, projet non configuré |
 | 3 | non connecté ou session refusée : `terraloom login` |
-| 4 | quota quotidien de soumissions atteint |
-| 5 | aucun exécuteur disponible pour les types demandés |
+| 4 | quota quotidien de soumissions, ou plafond de dépense d'IA, atteint |
+| 5 | aucun type demandé n'est exécutable avec les capacités disponibles |
 | 130 | arrêt par Ctrl+C |
+
+## Ce que fait chaque exécuteur
+
+Pour les onze types, la charge utile est d'abord confrontée à `TASK_PAYLOAD_SCHEMAS`, et le résultat
+à `TASK_RESULT_SCHEMAS` **avant** l'envoi. Entre les deux, la réponse du modèle passe des contrôles
+propres au type ; s'ils échouent, le modèle reçoit la liste exacte des problèmes, au plus quatre
+réponses par tâche. Les textes de la communauté lui sont transmis comme des données échappées, et
+rien de ce qu'il écrit n'est exécuté.
+
+| Type | Capacités | Ce que l'IA écrit | Ce que le CLI calcule ou vérifie |
+|---|---|---|---|
+| `asset.create` | `llm`, `blender` | paramètres d'un générateur autorisé | construction par Blender, porte G1, dimensions, budget, sockets et classes du brief, identifiant libre, dépôt des GLB et vignettes dans le bucket `staging` (retirés si la soumission n'est pas enregistrée) |
+| `asset.verify.replay` | `blender` | rien | rejeu et comparaison de `metricsHash` ; second rejeu avant tout rejet |
+| `asset.review.visual` | `vision` | notes et défauts | intégrité des vignettes (dossier de l'auteur, taille, SHA-256), verdict d'après la grille |
+| `material.define` | `llm` | choix d'un candidat, rendu de secours | recherche sur Poly Haven et ambientCG, adresses, licence, taille réelle, résolution |
+| `biome.author`, `stylekit.author`, `lighting.author` | `llm` | la règle | identifiant imposé, références au catalogue, plages plausibles, grille, densités |
+| `generator.author` | `llm`, `blender` | un gabarit JSON (jamais de Python) | plus de vingt jeux de paramètres construits dans Blender, module Python produit par le CLI |
+| `logic.review` | `llm` | notes et défauts | rejet prouvé sans IA (forme, références, plages, code de générateur régénéré à l'identique), verdict d'après la grille |
+| `meta.gap_analysis` | `llm` | l'intention de chaque tâche | générateurs, matériaux, tags et assets lus dans le catalogue, quasi-doublons, taille |
+| `meta.taxonomy_expand` | `llm` | les termes | forme des identifiants, doublons |
+
+- **Blender épinglé.** Les types qui construisent exigent la version d'`ASSET_STANDARD.blenderVersion` :
+  avec une autre version, le rejeu par les pairs serait faussé.
+- **Générateurs sans code d'IA.** Le module Python de `generator.author` est un texte fixe plus le
+  gabarit en JSON ; les relecteurs le régénèrent et le comparent à l'octet près.
+- **Sources de textures.** Les requêtes à `api.polyhaven.com` et `ambientcg.com` ne portent aucune
+  donnée du contributeur. Les cartes d'ambientCG ne sont distribuées qu'en archive : le matériau
+  désigne alors la fiche, sans cartes.
+- Une revue qui ne peut pas être jugée ici (générateur inconnu, SDK ou Blender différent, vignette
+  disparue) est rendue, jamais votée au hasard.
 
 ## Votre IA
 
@@ -170,3 +204,6 @@ sous Windows, les droits du profil utilisateur s'appliquent).
 - La connexion (code e-mail, GitHub) n'a pas encore été essayée contre un vrai projet Supabase.
 - Les fournisseurs d'IA sont éprouvés contre des réponses simulées, aux formes relevées dans la
   documentation officielle de chaque API le 2026-11-22 ; aucun appel réel n'a encore été fait.
+- Les exécuteurs sont éprouvés contre une IA scénarisée et, pour la construction, contre le moteur
+  Python pur du blender-sdk : la qualité des réponses d'un vrai modèle n'est pas mesurée.
+- Le dépôt d'artefacts n'a pas encore été essayé contre un vrai bucket Supabase.

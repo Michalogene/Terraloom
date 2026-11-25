@@ -17,7 +17,10 @@
  *    de l'environnement (garde de secrets.ts) ;
  *  - une soumission dont la réponse s'est perdue n'est jamais présentée comme réussie ni comme
  *    perdue : elle est signalée « incertaine » ;
- *  - une tâche déjà rendue pendant la session n'est pas retentée en boucle.
+ *  - une tâche déjà rendue pendant la session n'est pas retentée en boucle ;
+ *  - un type devenu inexécutable (plafond de dépense d'IA atteint, clé refusée, Blender disparu)
+ *    n'est plus réclamé ; quand il n'en reste aucun, la boucle s'arrête avec cette cause ;
+ *  - les artefacts d'une soumission qui n'a certainement pas été enregistrée sont supprimés.
  * La boucle ne lit ni l'environnement ni l'horloge système directement : tout est injecté
  * (`Clock`, `TaskApi`, exécuteurs), ce qui la rend testable en temps virtuel.
  */
@@ -76,8 +79,20 @@ export type TaskOutcome =
       artifacts?: ArtifactRef[];
       clientReport?: Record<string, unknown> | null;
       modelInfo?: ModelInfo | null;
+      /**
+       * Appelé si la soumission n'a certainement PAS été enregistrée (bloquée, refusée, bail
+       * perdu, arrêt) : l'exécuteur y supprime les artefacts qu'il avait déposés.
+       */
+      discard?: () => Promise<void>;
     }
-  | { kind: "release"; reason: string };
+  | { kind: "release"; reason: string; disable?: TypeDisabling };
+
+/** Types devenus inexécutables jusqu'à la fin de la session (plafond d'IA atteint, clé refusée…). */
+export interface TypeDisabling {
+  typeIds: readonly TaskTypeId[];
+  cause: "ai_budget" | "ai_unavailable" | "blender_unavailable";
+  message: string;
+}
 
 export type TaskExecutor = (context: TaskExecutionContext) => Promise<TaskOutcome>;
 export type ExecutorRegistry = Partial<Record<TaskTypeId, TaskExecutor>>;
@@ -148,6 +163,10 @@ export type StopReason =
   | "auth"
   | "daily_quota"
   | "too_many_failures"
+  /** Plus aucun type exécutable : plafond de dépense d'IA, fournisseur d'IA ou Blender indisponible. */
+  | "ai_budget"
+  | "ai_unavailable"
+  | "blender_unavailable"
   /** Réponse du serveur incompatible avec cette version du CLI. */
   | "protocol"
   | "server_error";
@@ -186,6 +205,7 @@ export type LoopEvent =
   | { type: "submit_uncertain"; taskId: string; message: string }
   | { type: "released"; taskId: string; reason: string }
   | { type: "release_failed"; taskId: string; reason: string; error: BackendError }
+  | { type: "types_disabled"; typeIds: TaskTypeId[]; remaining: TaskTypeId[]; message: string }
   | { type: "stopped"; summary: LoopSummary };
 
 export interface LoopOptions {
@@ -279,7 +299,9 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
   const guard = options.guard ?? createSecretGuard({});
   const random = options.random ?? Math.random;
   const capabilities = [...options.capabilities];
-  const typeIds = claimableTypes(options.executors, options.typeIds ?? null);
+  let typeIds = claimableTypes(options.executors, options.typeIds ?? null);
+  /** Retrait de types demandé par l'exécuteur de la tâche en cours, traité après elle. */
+  let disabling: TypeDisabling | null = null;
 
   const summary: LoopSummary = {
     stopReason: "aborted",
@@ -334,6 +356,15 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
     } catch (e) {
       emit({ type: "release_failed", taskId, reason: safe(reason), error: asBackendError(e) });
       return false;
+    }
+  }
+
+  async function discard(outcome: TaskOutcome): Promise<void> {
+    if (outcome.kind !== "submit" || !outcome.discard) return;
+    try {
+      await withTimeout(outcome.discard(), t.releaseTimeoutMs, "suppression des artefacts");
+    } catch {
+      // Le Publisher purge le bucket de transit : un orphelin n'est pas une erreur.
     }
   }
 
@@ -437,6 +468,7 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
     await heartbeats;
 
     if ("abandoned" in settled) emit({ type: "executor_abandoned", taskId: task.id, graceMs: t.abortGraceMs });
+    if (cause !== null && "ok" in settled && settled.ok && settled.outcome) await discard(settled.outcome);
     if (cause === "lease_lost") return "lost";
     if (cause === "auth") return "auth";
     if (cause === "shutdown") {
@@ -460,6 +492,7 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
       return "failed";
     }
     if (outcome.kind === "release") {
+      disabling = outcome.disable ?? null;
       await release(task.id, outcome.reason || "rendue par l'exécuteur");
       return "released";
     }
@@ -482,6 +515,7 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
         ? `résultat non conforme au JSON strict (${shapeIssue})`
         : `le résultat contient un secret (${(leak as { source: string }).source}, à ${(leak as { path: string }).path}) : envoi bloqué`;
       emit({ type: "submit_blocked", taskId: task.id, message });
+      await discard(outcome);
       await release(task.id, "soumission bloquée localement");
       return "failed";
     }
@@ -502,7 +536,10 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
           if (attempt >= t.submitAttempts || signal.aborted) {
             // Si la relâche réussit, le bail était encore à nous : rien n'a été enregistré, la tâche
             // retourne simplement en file. Sinon on ne peut pas savoir.
-            if (await release(task.id, `soumission impossible (${safe(err.message)})`)) return "requeued";
+            if (await release(task.id, `soumission impossible (${safe(err.message)})`)) {
+              await discard(outcome);
+              return "requeued";
+            }
             emit({
               type: "submit_uncertain",
               taskId: task.id,
@@ -526,12 +563,14 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
             return "uncertain";
           }
           emit({ type: "lease_lost", taskId: task.id, message: safe(err.message) });
+          await discard(outcome);
           return "lost";
         }
         if (err.kind === "auth") {
           summary.message = safe(err.message);
           return "auth";
         }
+        if (!ambiguous) await discard(outcome);
         emit({ type: "submit_rejected", taskId: task.id, message: safe(err.message) });
         await release(task.id, "soumission refusée par le serveur");
         return "failed";
@@ -641,6 +680,7 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
     await releaseHeld();
     idleMs = t.idleInitialMs;
 
+    disabling = null;
     const end = await processTask(task);
     summary.processed++;
     switch (end) {
@@ -671,6 +711,13 @@ export async function runTaskLoop(options: LoopOptions): Promise<LoopSummary> {
         return finish("aborted");
       case "auth":
         return finish("auth", summary.message ?? "session refusée par le serveur");
+    }
+    const off = disabling as TypeDisabling | null;
+    if (off !== null) {
+      const removed = typeIds.filter((id) => off.typeIds.includes(id));
+      typeIds = typeIds.filter((id) => !removed.includes(id));
+      emit({ type: "types_disabled", typeIds: removed, remaining: [...typeIds], message: safe(off.message) });
+      if (typeIds.length === 0) return finish(off.cause, off.message);
     }
     if (consecutiveFailures >= t.maxConsecutiveFailures) {
       return finish("too_many_failures", `${consecutiveFailures} échecs consécutifs : vérifiez la configuration (terraloom doctor)`);

@@ -3,10 +3,10 @@
  * client supabase-js branché sur un faux `fetch` (URL, en-têtes, corps, session, rafraîchissement).
  */
 import { describe, expect, it } from "vitest";
-import { MOCK_PROFILES, MOCK_QUEUE_STATS, MOCK_TASK_TYPES, MOCK_TASKS, mockUuid } from "@terraloom/contracts/mocks";
+import { MOCK_CATALOG_ITEMS, MOCK_PROFILES, MOCK_QUEUE_STATS, MOCK_SUBMISSIONS, MOCK_TASK_TYPES, MOCK_TASKS, mockUuid } from "@terraloom/contracts/mocks";
 import { TaskRowSchema } from "@terraloom/contracts";
 import { createFileSessionStorage } from "../src/config";
-import { BackendError, classifyError, createBackend, createTaskApi, fetchWithTimeout } from "../src/supabase";
+import { BackendError, MAX_ARTIFACT_BYTES, classifyError, createBackend, createTaskApi, fetchWithTimeout, isSafeArtifactPath } from "../src/supabase";
 import type { RpcClient, RpcResult } from "../src/supabase";
 import { ANON_KEY, memoryFs } from "./helpers";
 
@@ -251,5 +251,111 @@ describe("client réel supabase-js sur faux fetch", () => {
       return { backend: createBackend({ supabaseUrl: URL_, supabaseAnonKey: ANON_KEY }, { storage, fetch: hang, timeoutMs: 30 }) };
     })();
     await expect(backend.tasks.release(leasedTask.id)).rejects.toMatchObject({ kind: "network" });
+  });
+});
+
+describe("contenu et transit des artefacts (C17), vrai supabase-js sur faux fetch", () => {
+  const auth = () => session("jeton-A", future());
+
+  it("soumission et tâche par identifiant ; absente -> null ; non conforme -> protocol", async () => {
+    const { backend, fetch } = backendWith((req) => {
+      if (req.url.pathname === "/rest/v1/submissions") return json(200, req.url.searchParams.get("id") === `eq.${mockUuid(201)}` ? [MOCK_SUBMISSIONS[0]] : []);
+      if (req.url.pathname === "/rest/v1/tasks") return json(200, [{ id: mockUuid(3) }]);
+      return json(404, {});
+    }, auth());
+    expect(await backend.content.submission(mockUuid(201))).toEqual(MOCK_SUBMISSIONS[0]);
+    expect(await backend.content.submission(mockUuid(999))).toBeNull();
+    await expect(backend.content.task(mockUuid(3))).rejects.toMatchObject({ kind: "protocol" });
+    expect(fetch.seen.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  it("index du catalogue : léger, sans déprécié, paginé jusqu'au bout", async () => {
+    const rows = Array.from({ length: 2300 }, (_, i) => ({ kind: "asset", slug: `a${i}`, version: 1, status: "published", title: "T", category: "prop", tags: [], biomes: [] }));
+    const { backend, fetch } = backendWith((req) => {
+      const from = Number(req.url.searchParams.get("offset") ?? "0");
+      const limit = Number(req.url.searchParams.get("limit"));
+      return json(200, rows.slice(from, from + limit));
+    }, auth());
+    expect(await backend.content.catalogIndex(["asset", "material"])).toEqual(rows);
+    expect(fetch.seen).toHaveLength(3);
+    const q = (fetch.seen[0] as Seen).url.searchParams;
+    expect(q.get("select")).not.toContain("data");
+    expect(q.get("kind")).toBe("in.(asset,material)");
+    expect(q.get("status")).toBe("neq.deprecated");
+    expect(q.get("order")).toBe("kind.asc,slug.asc,version.asc");
+    expect(await backend.content.catalogIndex([])).toEqual([]);
+    expect(fetch.seen).toHaveLength(3);
+  });
+
+  it("entrées complètes : identifiants dédoublonnés, par lots de 50", async () => {
+    const { backend, fetch } = backendWith(() => json(200, [MOCK_CATALOG_ITEMS[0]]), auth());
+    const slugs = Array.from({ length: 120 }, (_, i) => `asset.n${i}`);
+    expect(await backend.content.catalogItems("asset", [...slugs, ...slugs])).toHaveLength(3);
+    expect(fetch.seen).toHaveLength(3);
+    expect((fetch.seen[0] as Seen).url.searchParams.get("kind")).toBe("eq.asset");
+    expect(await backend.content.catalogItems("asset", [])).toEqual([]);
+    const bad = backendWith(() => json(200, [{ oups: 1 }]), auth());
+    await expect(bad.backend.content.catalogItems("asset", ["a.b"])).rejects.toMatchObject({ kind: "protocol" });
+  });
+
+  it("dépôt, lecture et retrait dans le bucket staging, avec le jeton de session", async () => {
+    const path = `${UID}/${mockUuid(7)}/lod0.glb`;
+    const { backend, fetch } = backendWith((req) => {
+      if (req.method === "POST") return json(200, { Id: mockUuid(1), Key: `staging/${path}` });
+      if (req.method === "GET") return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "Content-Type": "model/gltf-binary" } });
+      return json(200, []);
+    }, auth());
+    await backend.storage.upload(path, new Uint8Array([1, 2, 3]), "model/gltf-binary");
+    expect(await backend.storage.download(path)).toEqual(new Uint8Array([1, 2, 3]));
+    await backend.storage.remove([path]);
+    expect(fetch.seen.map((r) => `${r.method} ${r.url.pathname}`)).toEqual([`POST /storage/v1/object/staging/${path}`, `GET /storage/v1/object/staging/${path}`, "DELETE /storage/v1/object/staging"]);
+    for (const r of fetch.seen) expect(r.headers.get("authorization")).toBe("Bearer jeton-A");
+    expect((fetch.seen[0] as Seen).headers.get("x-upsert")).toBe("false");
+    expect((fetch.seen[2] as Seen).body).toEqual({ prefixes: [path] });
+    await backend.storage.remove([]);
+    expect(fetch.seen).toHaveLength(3);
+  });
+
+  it("erreurs du stockage typées ; fichier absent -> null", async () => {
+    const path = `${UID}/x/lod0.glb`;
+    const answer = (status: number, body: unknown) => backendWith(() => json(status, body), auth()).backend.storage;
+    expect(await answer(400, { statusCode: "404", error: "not_found", message: "Object not found" }).download(path)).toBeNull();
+    const data = new Uint8Array([1]);
+    await expect(answer(400, { statusCode: "403", error: "Unauthorized", message: "new row violates row-level security policy" }).upload(path, data, "image/png")).rejects.toMatchObject({ kind: "auth" });
+    await expect(answer(400, { statusCode: "409", error: "Duplicate", message: "The resource already exists" }).upload(path, data, "image/png")).rejects.toMatchObject({ kind: "server", retryable: false });
+    await expect(answer(503, { message: "indisponible" }).upload(path, data, "image/png")).rejects.toMatchObject({ kind: "server_busy", retryable: true });
+    const down = backendWith(() => Promise.reject(new TypeError("fetch failed")), auth()).backend.storage;
+    await expect(down.download(path)).rejects.toMatchObject({ kind: "network", retryable: true });
+    await expect(down.remove([path])).rejects.toMatchObject({ kind: "network" });
+  });
+
+  it("un fichier a un délai plus long qu'une requête JSON", async () => {
+    const slow: typeof fetch = (_input, init) =>
+      new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve(json(200, { Id: mockUuid(1), Key: "staging/a/b" })), 120);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(t);
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+    const storage = createFileSessionStorage(memoryFs(), "/s.json");
+    storage.setItem(STORAGE_KEY, JSON.stringify(auth()));
+    const backend = createBackend({ supabaseUrl: URL_, supabaseAnonKey: ANON_KEY }, { storage, fetch: slow, timeoutMs: 40 });
+    await backend.storage.upload("a/b", new Uint8Array([1]), "image/png");
+    await expect(backend.content.submission(mockUuid(1))).rejects.toMatchObject({ kind: "network" });
+  });
+
+  it("chemins et tailles contrôlés avant tout envoi", async () => {
+    const { backend, fetch } = backendWith(() => json(200, {}), auth());
+    for (const bad of ["", "x", "/a/b", "a//b", "a/../b", "a/b/..", "a/.b", "a\\b/c", "a/b?c", "a/é", `a/${"b".repeat(600)}`]) {
+      expect(isSafeArtifactPath(bad), bad).toBe(false);
+      await expect(backend.storage.download(bad)).rejects.toMatchObject({ kind: "protocol" });
+      await expect(backend.storage.upload(bad, new Uint8Array([1]), "image/png")).rejects.toMatchObject({ kind: "protocol" });
+    }
+    expect(isSafeArtifactPath(`${UID}/${mockUuid(1)}/thumb_three_quarter.png`)).toBe(true);
+    await expect(backend.storage.upload("a/b", new Uint8Array(0), "image/png")).rejects.toMatchObject({ kind: "server" });
+    await expect(backend.storage.upload("a/b", new Uint8Array(MAX_ARTIFACT_BYTES + 1), "image/png")).rejects.toMatchObject({ kind: "server" });
+    await expect(backend.storage.remove(["a/b", "../c"])).rejects.toMatchObject({ kind: "protocol" });
+    expect(fetch.seen).toHaveLength(0);
   });
 });

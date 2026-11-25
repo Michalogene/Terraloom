@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { findBlender, withProbedVersion } from "@terraloom/blender-sdk";
-import { CLI_VERSION, createBackend, createNodeConfigFs, runCli } from "./index";
+import { CLI_VERSION, createAiSession, createBackend, createNodeConfigFs, runCli, setupExecutors } from "./index";
 import type { CliDeps } from "./index";
 
 const shutdown = new AbortController();
@@ -75,8 +75,9 @@ const deps: CliDeps = {
   openUrl,
   findBlender: () => findBlender(),
   probeBlender: (location) => withProbedVersion(location, 20_000),
-  // Les exécuteurs par type de tâche arrivent au jalon C17 : sans eux, `run` ne réclame rien.
-  executors: {},
+  createExecutors: (request) => setupExecutors(request),
+  probeAi: () => createAiSession(process.env).provider.probe(shutdown.signal),
+  version: CLI_VERSION,
   signal: shutdown.signal,
 };
 

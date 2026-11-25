@@ -13,6 +13,7 @@ import { ENV, loadConfig } from "../src/config";
 import type { SessionStorage } from "../src/config";
 import { LoginError, loginWithGitHub, parseOtpInput } from "../src/login";
 import type { ExecutorRegistry, LoopEvent, StopReason } from "../src/loop";
+import type { ExecutorSetup } from "../src/executors";
 import { BackendError, createTaskApi } from "../src/supabase";
 import type { AuthClient, Backend, HealthResult } from "../src/supabase";
 import { createFakeSupabase, createVirtualClock } from "./fake-supabase";
@@ -35,6 +36,8 @@ interface HarnessOptions {
   nodeVersion?: string;
   prompts?: string[];
   config?: Record<string, unknown>;
+  setup?: CliDeps["createExecutors"];
+  probeAi?: CliDeps["probeAi"];
 }
 
 function harness(o: HarnessOptions = {}) {
@@ -114,6 +117,8 @@ function harness(o: HarnessOptions = {}) {
             state.signedOut = true;
           },
         },
+        content: { submission: async () => null, task: async () => null, catalogIndex: async () => [], catalogItems: async () => [] },
+        storage: { upload: async () => undefined, download: async () => null, remove: async () => undefined },
         health: async () => o.health ?? { ok: true, status: 200, detail: "Supabase Auth répond" },
       };
       return backend;
@@ -122,7 +127,9 @@ function harness(o: HarnessOptions = {}) {
       opened.push(url);
     },
     findBlender: () => (o.blender === undefined ? null : o.blender),
-    executors: o.executors ?? {},
+    createExecutors: o.setup ?? (async (request): Promise<ExecutorSetup> => ({ executors: o.executors ?? {}, capabilities: [...request.capabilities], notes: [] })),
+    ...(o.probeAi ? { probeAi: o.probeAi } : {}),
+    version: CLI_VERSION,
   };
   const cli = (...argv: string[]) => clock.drive(runCli(deps, argv, CLI_VERSION));
   const printed = () => [...out, ...err].join("\n");
@@ -151,7 +158,7 @@ describe("ligne de commande", () => {
     const h = harness();
     expect(await h.cli("--version")).toBe(EXIT.ok);
     expect(h.out).toContain(CLI_VERSION);
-    expect(CLI_VERSION).toBe("0.2.0");
+    expect(CLI_VERSION).toBe("0.3.0");
     expect(await h.cli("--help")).toBe(EXIT.ok);
     expect(h.printed()).toMatch(/login[\s\S]*logout[\s\S]*status[\s\S]*doctor[\s\S]*run/);
     expect(await h.cli("inventer")).toBe(EXIT.usage);
@@ -169,6 +176,9 @@ describe("ligne de commande", () => {
       auth: 3,
       daily_quota: 4,
       too_many_failures: 1,
+      ai_budget: 4,
+      ai_unavailable: 1,
+      blender_unavailable: 1,
       protocol: 1,
       server_error: 1,
     };
@@ -359,7 +369,7 @@ describe("doctor", () => {
       loggedIn: true,
       blender: PINNED,
       env: { ANTHROPIC_API_KEY: FAKE_AI_KEY, [ENV.capabilities]: "llm,blender" },
-      executors: submitMaterial,
+      probeAi: async () => ({ ok: true, detail: "clé et modèle acceptés" }),
     });
     expect(await h.cli("doctor")).toBe(EXIT.ok);
     const text = h.printed();
@@ -367,7 +377,9 @@ describe("doctor", () => {
     expect(text).not.toContain(FAKE_AI_KEY);
     expect(text).not.toContain(ANON_KEY);
     expect(text).toMatch(/✔ Blender[^\n]*4\.5/);
-    expect(text).toMatch(/✔ Exécuteurs de tâches\s+material\.define/);
+    expect(text).toMatch(/✔ Fournisseur d'IA\s+Anthropic · claude-opus-5-5 \(clé ANTHROPIC_API_KEY ; plafond 1 \$ par session\) — clé et modèle acceptés/);
+    expect(text).toMatch(/✔ Tâches exécutables ici\s+asset\.create, material\.define, .*asset\.verify\.replay, logic\.review/);
+    expect(text).not.toMatch(/asset\.review\.visual/);
     expect(text).toMatch(/Tout est prêt/);
   });
 
@@ -378,6 +390,19 @@ describe("doctor", () => {
     const status = Object.fromEntries(report.checks.map((c) => [c.id, c.status]));
     expect(report.ok).toBe(false);
     expect(status).toMatchObject({ node: "fail", reachable: "fail", schema: "skip", session: "skip", blender: "fail", executors: "warn" });
+  });
+
+  it("clé d'IA refusée : échec ; aucun fournisseur : avertissement ; types hors de portée retirés", async () => {
+    const bad = harness({ env: { ANTHROPIC_API_KEY: FAKE_AI_KEY, [ENV.capabilities]: "llm,vision" }, probeAi: async () => ({ ok: false, detail: "Anthropic : clé refusée (HTTP 401)" }) });
+    expect(await bad.cli("doctor")).toBe(EXIT.failure);
+    expect(bad.printed()).toMatch(/✖ Fournisseur d'IA[^\n]*clé refusée/);
+    expect(bad.printed()).toMatch(/! Tâches exécutables ici\s+aucune/);
+    const none = harness({ env: { [ENV.capabilities]: "llm" } });
+    expect(await none.cli("doctor")).toBe(EXIT.ok);
+    expect(none.printed()).toMatch(/! Fournisseur d'IA\s+Aucun fournisseur d'IA configuré/);
+    const blind = harness({ env: { ANTHROPIC_API_KEY: FAKE_AI_KEY, [ENV.capabilities]: "vision" }, probeAi: async () => ({ ok: true, detail: "ok", vision: false }) });
+    expect(await blind.cli("doctor")).toBe(EXIT.ok);
+    expect(blind.printed()).toMatch(/! Tâches exécutables ici\s+aucune/);
   });
 
   it("Blender d'une autre version : avertissement ; non connecté : avertissement", async () => {
@@ -408,12 +433,70 @@ describe("run", () => {
     expect(h.fake.calls).toHaveLength(0);
   });
 
-  it("sans exécuteur (avant C17) : ne réclame rien, code 5", async () => {
+  it("aucun type à la portée des capacités : ne réclame rien, code 5", async () => {
     const h = harness({ loggedIn: true });
     h.fake.addTask({ type_id: "material.define" });
+    // Les exécuteurs n'ont rien pu préparer (IA injoignable, par exemple).
     expect(await h.cli("run", "-c", "llm")).toBe(EXIT.noExecutor);
-    expect(h.fake.calls).toHaveLength(0);
-    expect(h.printed()).toMatch(/jalon C17/);
+    // Types demandés impossibles avec ces capacités : même pas de connexion.
+    const v = harness({ loggedIn: true, setup: async () => Promise.reject(new Error("ne doit pas être appelé")) });
+    expect(await v.cli("run", "-c", "vision", "-t", "material.define,asset.create")).toBe(EXIT.noExecutor);
+    for (const x of [h, v]) {
+      expect(x.fake.calls).toHaveLength(0);
+      expect(x.printed()).toMatch(/rien n'est réclamé/);
+    }
+  });
+
+  it("prépare les exécuteurs : réglages d'IA, Blender sondé, capacités retirées, dépense affichée", async () => {
+    const seen: unknown[] = [];
+    const h = harness({
+      loggedIn: true,
+      blender: { ...PINNED, version: null, pinned: null },
+      setup: async (r) => {
+        seen.push(r);
+        return {
+          executors: submitMaterial,
+          capabilities: ["llm"],
+          notes: [
+            { level: "info", text: "IA : prête." },
+            { level: "warn", text: "Capacité « blender » retirée : essai" },
+          ],
+          spending: () => "Dépense d'IA de la session : 0,0100 $ sur 2,00 $ (1 appel(s), 10 jetons).",
+        };
+      },
+    });
+    h.deps.probeBlender = async (b) => ({ ...b, version: "5.2", pinned: false });
+    h.fake.addTask({ type_id: "material.define" });
+    expect(await h.cli("run", "-c", "llm,blender", "--once", "--ai-provider", "openai", "--model", "gpt-x", "--max-usd", "2")).toBe(EXIT.ok);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      capabilities: ["llm", "blender"],
+      ai: { provider: "openai", model: "gpt-x", maxUsd: "2" },
+      user: { id: ME },
+      profile: { id: ME },
+      blender: { version: "5.2", pinned: false },
+      cliVersion: CLI_VERSION,
+    });
+    expect(h.fake.callsOf("claim_task")[0]?.args).toEqual({ p_capabilities: ["llm"], p_type_ids: ["material.define"] });
+    expect(h.out.join("\n")).toMatch(/IA : prête\.[\s\S]*Dépense d'IA de la session/);
+    expect(h.err.join("\n")).toMatch(/Capacité « blender » retirée/);
+  });
+
+  it("plafond d'IA atteint : types retirés, arrêt propre, code 4", async () => {
+    const h = harness({
+      loggedIn: true,
+      executors: {
+        "material.define": async () => ({
+          kind: "release",
+          reason: "plafond",
+          disable: { typeIds: ["material.define"], cause: "ai_budget", message: "Plafond de dépense de la session atteint." },
+        }),
+      },
+    });
+    h.fake.addTask({ type_id: "material.define" });
+    expect(await h.cli("run", "-c", "llm")).toBe(EXIT.quota);
+    expect(h.printed()).toMatch(/Types retirés pour cette session \(material\.define\)/);
+    expect(h.printed()).toMatch(/Arrêt : plafond de dépense d'IA atteint/);
   });
 
   it("non connecté : code 3, rien n'est réclamé", async () => {
@@ -428,7 +511,7 @@ describe("run", () => {
     h.fake.addTask({ type_id: "material.define", title: "Tuile" });
     expect(await h.cli("run", "-c", "vision,llm", "-t", "material.define,logic.review", "--once", "--save")).toBe(EXIT.ok);
     expect(h.fake.submissions).toHaveLength(2);
-    expect(h.printed()).toMatch(/Sans exécuteur dans cette version, ignorés : logic\.review/);
+    expect(h.printed()).toMatch(/Hors de portée des capacités disponibles, ignorés : logic\.review/);
     expect(h.printed()).toMatch(/✔ Tâche [0-9a-f]{8} soumise/);
     expect(h.printed()).toMatch(/Arrêt : file vide\. Bilan : 2 soumise\(s\)/);
     expect(loadConfig(h.fs, CFG)).toMatchObject({ capabilities: ["llm", "vision"], typeIds: ["material.define", "logic.review"] });
@@ -499,6 +582,7 @@ describe("affichage des événements", () => {
       { type: "released", taskId: mockUuid(1), reason: "r" },
       { type: "release_failed", taskId: mockUuid(1), reason: "r", error: new BackendError("no_lease", "aucun bail") },
       { type: "release_failed", taskId: mockUuid(1), reason: "r", error: err },
+      { type: "types_disabled", typeIds: ["material.define"], remaining: ["logic.review"], message: "plafond" },
       { type: "stopped", summary: { ...summary, submissions: [] } },
     ];
     const silent = new Set(["heartbeat", "stopped"]);

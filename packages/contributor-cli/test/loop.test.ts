@@ -619,6 +619,125 @@ describe("boucle de tâches — soumission", () => {
 
 // =====================================================================================
 
+describe("boucle de tâches — artefacts d'une soumission non enregistrée (discard)", () => {
+  /** Exécuteur dont on observe l'abandon des artefacts. */
+  const withArtifacts = (result: Record<string, unknown> = materialResult, discard?: () => Promise<void>) => {
+    const seen = { discarded: 0 };
+    const executor: TaskExecutor = async () => ({
+      kind: "submit",
+      result,
+      discard:
+        discard ??
+        (async () => {
+          seen.discarded++;
+        }),
+    });
+    return { seen, executor };
+  };
+
+  it("soumission enregistrée, ou peut-être enregistrée : jamais d'abandon", async () => {
+    const ok = withArtifacts();
+    const s = setup();
+    s.fake.addTask({ type_id: "material.define" });
+    expect(await s.run({ executors: { "material.define": ok.executor }, exitWhenIdle: true })).toMatchObject({ submitted: 1 });
+    expect(ok.seen.discarded).toBe(0);
+    const lost = withArtifacts();
+    const u = setup();
+    u.fake.addTask({ type_id: "material.define" });
+    u.fake.inject("submit_task", { kind: "network_after" });
+    expect(await u.run({ executors: { "material.define": lost.executor }, exitWhenIdle: true })).toMatchObject({ uncertain: 1 });
+    expect(lost.seen.discarded).toBe(0);
+  });
+
+  it("refusée, bloquée, bail perdu, panne prolongée : abandon", async () => {
+    const refused = withArtifacts();
+    const a = setup();
+    a.fake.addTask({ type_id: "material.define" });
+    a.fake.inject("submit_task", { kind: "error", code: "22023", message: "G0", status: 400 });
+    expect(await a.run({ executors: { "material.define": refused.executor }, maxTasks: 1 })).toMatchObject({ failed: 1 });
+    expect(refused.seen.discarded).toBe(1);
+
+    const blocked = withArtifacts({ item: { id: "x", title: FAKE_ANTHROPIC_KEY } });
+    const b = setup();
+    b.fake.addTask({ type_id: "material.define" });
+    expect(await b.run({ executors: { "material.define": blocked.executor }, maxTasks: 1 })).toMatchObject({ failed: 1 });
+    expect(blocked.seen.discarded).toBe(1);
+
+    const leaseless = withArtifacts();
+    const c = setup();
+    c.fake.addTask({ type_id: "material.define" });
+    c.fake.inject("submit_task", { kind: "error", code: "P0002", message: "aucun bail actif sur cette tâche", status: 404 });
+    expect(await c.run({ executors: { "material.define": leaseless.executor }, maxTasks: 1 })).toMatchObject({ lost: 1 });
+    expect(leaseless.seen.discarded).toBe(1);
+
+    const down = withArtifacts();
+    const d = setup();
+    d.fake.addTask({ type_id: "material.define" });
+    d.fake.inject("submit_task", { kind: "network_before" }, { kind: "network_before" }, { kind: "network_before" });
+    expect(await d.run({ executors: { "material.define": down.executor }, maxTasks: 1 })).toMatchObject({ released: 1 });
+    expect(down.seen.discarded).toBe(1);
+  });
+
+  it("arrêt pendant l'exécution d'un exécuteur qui rend quand même un résultat : abandon ; un abandon qui échoue ou se bloque ne bloque pas la boucle", async () => {
+    const s = setup();
+    const ctl = new AbortController();
+    let discarded = 0;
+    s.fake.addTask({ type_id: "material.define" });
+    s.clock.at(s.start + 10_000, () => ctl.abort());
+    const summary = await s.run({
+      signal: ctl.signal,
+      executors: {
+        "material.define": async ({ signal }) => {
+          await s.clock.sleep(60_000, signal);
+          return { kind: "submit", result: materialResult, discard: async () => void discarded++ };
+        },
+      },
+    });
+    expect(summary.stopReason).toBe("aborted");
+    expect(discarded).toBe(1);
+    expect(s.fake.submissions).toHaveLength(0);
+    for (const discard of [() => Promise.reject(new Error("bucket")), () => new Promise<void>(() => undefined)]) {
+      const f = setup();
+      f.fake.addTask({ type_id: "material.define" });
+      f.fake.inject("submit_task", { kind: "error", code: "22023", message: "G0", status: 400 });
+      const bad = withArtifacts(materialResult, discard);
+      expect(await f.run({ executors: { "material.define": bad.executor }, maxTasks: 1 })).toMatchObject({ stopReason: "max_tasks", failed: 1 });
+    }
+  });
+});
+
+// =====================================================================================
+
+describe("boucle de tâches — types devenus inexécutables", () => {
+  const off = (typeIds: TaskTypeId[], cause: "ai_budget" | "ai_unavailable" | "blender_unavailable"): TaskOutcome => ({ kind: "release", reason: "indisponible", disable: { typeIds, cause, message: "cause détaillée" } });
+
+  it("les types retirés ne sont plus réclamés, les autres continuent", async () => {
+    const s = setup();
+    s.fake.addTask({ type_id: "material.define", priority: 300 });
+    s.fake.addTask({ type_id: "biome.author", priority: 100 });
+    s.fake.addTask({ type_id: "biome.author", priority: 90 });
+    const summary = await s.run({
+      executors: { "material.define": async () => off(["material.define", "asset.create"], "ai_budget"), "biome.author": submitNow },
+      exitWhenIdle: true,
+    });
+    expect(summary).toMatchObject({ stopReason: "idle", submitted: 2, released: 1, failed: 0 });
+    expect(s.fake.callsOf("claim_task").map((c) => c.args.p_type_ids)).toEqual([["material.define", "biome.author"], ["biome.author"], ["biome.author"], ["biome.author"]]);
+    expect(s.events.find((e) => e.type === "types_disabled")).toEqual({ type: "types_disabled", typeIds: ["material.define"], remaining: ["biome.author"], message: "cause détaillée" });
+  });
+
+  it("plus aucun type : arrêt avec la cause, bail rendu", async () => {
+    for (const cause of ["ai_budget", "ai_unavailable", "blender_unavailable"] as const) {
+      const s = setup();
+      const task = s.fake.addTask({ type_id: "material.define" });
+      expect(await s.run({ executors: { "material.define": async () => off(["material.define"], cause) } })).toMatchObject({ stopReason: cause, message: "cause détaillée", released: 1 });
+      expect(s.fake.tasks.get(task.id)).toMatchObject({ status: "queued", lease_owner: null, attempts: 0 });
+      expect(s.clock.pending()).toBe(0);
+    }
+  });
+});
+
+// =====================================================================================
+
 describe("boucle de tâches — plusieurs contributeurs", () => {
   it("deux boucles simultanées ne reçoivent jamais la même tâche (modèle du SKIP LOCKED)", async () => {
     const clock = createVirtualClock();
