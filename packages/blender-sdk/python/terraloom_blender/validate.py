@@ -24,6 +24,12 @@ STANDARD: Dict[str, Any] = {
     "pivotToleranceM": 0.01,
     "lodTriangleRatios": [1, 0.5, 0.2, 0.06],
     "lodScreenHeights": [0.35, 0.15, 0.05, 0.015],
+    "lodRatioTolerance": 1.25,
+    "imposterCategories": ["vegetation_tree"],
+    "imposterViews": 8,
+    "imposterFramePx": 256,
+    "alphaCutoffDefault": 0.5,
+    "thumbnailViews": ["front", "three_quarter", "top", "silhouette"],
     "maxTriangles": {
         "building": 60000,
         "building_module": 8000,
@@ -82,6 +88,20 @@ def triangle_budget(category: str) -> int:
     return int(STANDARD["maxTriangles"][category])
 
 
+def lod_triangle_cap(lod0_triangles: int, level: int) -> int:
+    """Plafond strict du LOD ``level`` (miroir de ``lodTriangleCap`` des contrats)."""
+    ratios = STANDARD["lodTriangleRatios"]
+    if level >= len(ratios):
+        return 0
+    if level == 0:
+        return lod0_triangles
+    return min(lod0_triangles, int(math.ceil(lod0_triangles * ratios[level] * STANDARD["lodRatioTolerance"])))
+
+
+def needs_imposter(category: str) -> bool:
+    return category in STANDARD["imposterCategories"]
+
+
 def _socket_problems(sockets: Sequence[Dict[str, Any]]) -> List[str]:
     out: List[str] = []
     seen: Dict[str, int] = {}
@@ -112,6 +132,7 @@ def run_checks(
     category: str,
     lod_triangles: Sequence[int],
     scene: SceneFacts = SceneFacts(),
+    has_imposter: bool = False,
 ) -> List[Dict[str, Any]]:
     """Tous les contrôles G1, dans un ordre stable."""
     mesh = asset.mesh
@@ -208,22 +229,26 @@ def run_checks(
             ok,
             cov,
             MIN_UV_COVERAGE,
-            None if ok else f"seulement {0.0 if cov is None else cov:.1%} de la surface a des UV à la densité cible.",
+            None if ok else f"seulement {0.0 if cov is None else cov:.1%} de la surface a des UV valides (densité cible, ou [0, 1] pour un atlas).",
         )
     )
 
+    # densité de texels : surfaces en UV métriques seulement (un atlas n'a pas de densité imposée)
     target = float(STANDARD["texelDensityPxPerM"])
     dens = asset.uv.texel_density
-    ok = dens is not None and abs(dens / target - 1.0) <= TEXEL_DENSITY_TOLERANCE
-    out.append(
-        check(
-            "uv.texel_density",
-            ok,
-            dens,
-            target,
-            None if ok else f"densité de texels {0.0 if dens is None else dens:.1f} px/m au lieu de {target:.0f} px/m (± {TEXEL_DENSITY_TOLERANCE:.0%}).",
+    if dens is None and asset.uv.metric_area == 0.0:
+        out.append(check("uv.texel_density", True, None, target, "aucune surface en UV métriques : seulement des emplacements en atlas."))
+    else:
+        ok = dens is not None and abs(dens / target - 1.0) <= TEXEL_DENSITY_TOLERANCE
+        out.append(
+            check(
+                "uv.texel_density",
+                ok,
+                dens,
+                target,
+                None if ok else f"densité de texels {0.0 if dens is None else dens:.1f} px/m au lieu de {target:.0f} px/m (± {TEXEL_DENSITY_TOLERANCE:.0%}).",
+            )
         )
-    )
 
     worst = 0.0
     worst_id = None
@@ -246,17 +271,28 @@ def run_checks(
     ok = not problems
     out.append(check("sockets.frame", ok, len(problems), 0, None if ok else "sockets invalides : " + " ; ".join(problems[:5]) + "."))
 
+    # LOD stricts (miroir de ``lodChainIssues`` des contrats) : 1 à 4 niveaux, chacun sous son plafond
     levels = len(lod_triangles)
-    monotone = all(lod_triangles[i + 1] <= lod_triangles[i] for i in range(levels - 1))
     expected = len(STANDARD["lodTriangleRatios"])
-    ok = levels == expected and monotone and (levels == 0 or lod_triangles[0] == tris)
+    problems = []
+    if not 1 <= levels <= expected:
+        problems.append(f"{levels} niveau(x) (1 à {expected} attendus)")
+    elif lod_triangles[0] != tris:
+        problems.append(f"LOD0 de {lod_triangles[0]} triangles au lieu de {tris} (LOD0 = asset)")
+    for i in range(1, min(levels, expected)):
+        cap = lod_triangle_cap(lod_triangles[0], i)
+        if lod_triangles[i] > cap:
+            problems.append(f"LOD{i} : {lod_triangles[i]} triangles pour un plafond de {cap}")
+    if needs_imposter(category) and not has_imposter:
+        problems.append(f"la catégorie {category} exige un imposteur en fin de chaîne")
+    ok = not problems
     out.append(
         check(
             "lod.chain",
             ok,
             levels,
             expected,
-            None if ok else f"chaîne de LOD invalide ({list(lod_triangles)} triangles ; {expected} niveaux décroissants attendus, LOD0 = asset).",
+            None if ok else f"chaîne de LOD invalide ({list(lod_triangles)} triangles) : " + " ; ".join(problems) + ".",
         )
     )
     return out
@@ -277,6 +313,8 @@ __all__ = [
     "SceneFacts",
     "check",
     "failures",
+    "lod_triangle_cap",
+    "needs_imposter",
     "passed",
     "run_checks",
     "triangle_budget",

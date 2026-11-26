@@ -3,7 +3,8 @@
     construction (interpréteur, C8)
       -> 1-6 normalize   : unités, pivot, maillage, UV, matériaux, sockets
       -> scène Blender   : asset normalisé matérialisé (dans Blender seulement), relu par G1
-      -> 7   lods        : LOD1 à LOD3 par décimation, proxys
+      -> 7   lods        : LOD stricts (cartes et élagage pour la végétation, décimation sinon),
+                           imposteur pour ``ASSET_STANDARD.imposterCategories``, proxys
       -> 8   collision
       -> G1  validate    : contrôles, ``passed``
       ->     metrics     : métriques et ``metricsHash``
@@ -20,11 +21,12 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
 from . import export, lods, metrics
+from . import imposter as imposters
 from . import thumbnails as vignettes
 from .metrics import tidy, tidy_vec
 from .normalize import NormalizedAsset, decorate, normalize
 from .ops.core import Issue
-from .validate import STANDARD, SceneFacts, failures, run_checks
+from .validate import STANDARD, SceneFacts, failures, needs_imposter, run_checks
 
 REPORT_FILE = "report.json"
 MANIFEST_FILE = "manifest.json"
@@ -39,6 +41,8 @@ def lod_file(level: int) -> str:
 class PipelineOptions:
     thumbnails: bool = True
     thumbnail_size: int = vignettes.DEFAULT_SIZE
+    #: côté d'une vue de l'imposteur (px), pour les catégories qui en exigent un
+    imposter_frame_px: int = int(STANDARD["imposterFramePx"])
 
 
 @dataclass
@@ -90,23 +94,39 @@ def run(
 
     facts = scene_hook(asset) if scene_hook is not None else SceneFacts()
 
-    # 7. LOD et proxys
-    chain = lods.build_lods(asset.mesh, STANDARD["lodTriangleRatios"], STANDARD["lodScreenHeights"])
+    # 7. LOD stricts, imposteur et proxys
+    with_imposter = needs_imposter(category)
+    ratios = STANDARD["lodTriangleRatios"]
+    chain = lods.build_lods(
+        asset.mesh,
+        ratios,
+        STANDARD["lodScreenHeights"],
+        tolerance=STANDARD["lodRatioTolerance"],
+        category=category,
+        materials=asset.materials,
+        # l'imposteur tient lieu de dernier niveau
+        max_levels=len(ratios) - 1 if with_imposter else None,
+    )
     levels: List[Dict[str, Any]] = []
     for level, res in enumerate(chain):
         if level == 0:
             normals, uv = asset.normals, asset.uv
         else:
-            normals, uv = decorate(res.mesh)
+            normals, uv = decorate(res.mesh, asset.materials)
         levels.append({"level": level, "mesh": res.mesh, "normals": normals, "uv": uv, "result": res})
     proxy = lods.proxies(asset.mesh, asset.materials)
+    impostor: Optional[imposters.ImposterResult] = None
+    if with_imposter:
+        impostor = imposters.render_imposter(
+            asset.mesh, asset.normals, asset.materials, int(STANDARD["imposterViews"]), options.imposter_frame_px, asset.uv.uvs
+        )
 
     # 8. collision
     edges = asset.mesh.edge_report()
     plan = lods.plan_collision(category, asset.mesh, edges.defects == 0, chain[-1].mesh)
 
     # G1
-    checks = run_checks(asset, category, [lv["mesh"].triangle_count for lv in levels], facts)
+    checks = run_checks(asset, category, [lv["mesh"].triangle_count for lv in levels], facts, impostor is not None)
     ok = not failures(checks)
     for c in failures(checks):
         issues.append(Issue("asset", f"g1.{c['id']}", f"porte G1 — {c['id']} : {c['message']}"))
@@ -171,13 +191,31 @@ def run(
         files[COLLISION_FILE] = export.write_collision_glb(plan.mesh, dict(extras_base, collision=plan.type))
         collision_file = COLLISION_FILE
 
+    imposter_entry: Optional[Dict[str, Any]] = None
+    if impostor is not None:
+        files[imposters.BASE_COLOR_FILE] = impostor.base_color
+        files[imposters.NORMAL_FILE] = impostor.normal
+        imposter_entry = {
+            "views": impostor.views,
+            "columns": impostor.columns,
+            "framePx": impostor.frame_px,
+            "sizeM": list(impostor.size_m),
+            # PNG : ni taille ni empreinte dans le manifeste (le zlib du Python embarqué de Blender
+            # peut compresser autrement) ; la publication les renseigne
+            "baseColor": {"file": imposters.BASE_COLOR_FILE, "bytes": None, "sha256": None},
+            "normal": {"file": imposters.NORMAL_FILE, "bytes": None, "sha256": None},
+        }
+
     # 9. vignettes
     thumbs: List[str] = []
+    thumb_entries: List[Dict[str, Any]] = []
     if options.thumbnails:
         for view, png in vignettes.render_all(asset.mesh, asset.normals, asset.materials, options.thumbnail_size).items():
             name = vignettes.file_name(view)
             files[name] = png
             thumbs.append(name)
+            w, h = vignettes.decode_png_size(png)
+            thumb_entries.append({"view": view, "file": name, "widthPx": w, "heightPx": h, "sha256": None})
 
     report = {
         "passed": ok,
@@ -196,7 +234,9 @@ def run(
         "metricsHash": digest,
         "thumbnails": thumbs,
     }
-    manifest = export.build_manifest(descriptor, recipe, asset.mesh, asset.materials, asset.sockets, lod_entries, plan, collision_file, proxy)
+    manifest = export.build_manifest(
+        descriptor, recipe, asset.mesh, asset.materials, asset.sockets, lod_entries, plan, collision_file, proxy, imposter_entry, thumb_entries
+    )
     files[MANIFEST_FILE] = (metrics.canonical_json(manifest) + "\n").encode("utf-8")
     files[REPORT_FILE] = (metrics.canonical_json(report) + "\n").encode("utf-8")
 
@@ -214,6 +254,9 @@ def run(
             "texelDensityPxPerM": None if asset.uv.texel_density is None else tidy(asset.uv.texel_density, 3),
         },
         "lods": lod_summary,
+        "imposter": None
+        if impostor is None
+        else {"views": impostor.views, "columns": impostor.columns, "framePx": impostor.frame_px, "sizeM": list(impostor.size_m)},
         "collision": {"type": plan.type, "reason": plan.reason, "hullVertices": plan.hull_vertices, "file": collision_file},
         "proxies": len(proxy),
         "scene": {"source": facts.source, "unitScale": facts.unit_scale, "transformDeviation": facts.transform_deviation},

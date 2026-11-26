@@ -6,13 +6,13 @@ déclarations (une par ligne, ``NOM = valeur`` : chaîne, entier, flottant ou tu
 """
 
 IMPORTER_NAME = "terraloom-unreal-importer"
-IMPORTER_VERSION = "0.1.0"
+IMPORTER_VERSION = "0.2.0"
 
 FORMAT = "terraloom.world"
-FORMAT_VERSION = "1.0"
+FORMAT_VERSION = "2.0"
 MANIFEST_NAME = "world.json"
-# Version majeure des contrats acceptée (CONTRACTS_VERSION « 1.x.y »).
-CONTRACTS_MAJOR = 1
+# Version majeure des contrats acceptée (CONTRACTS_VERSION « 2.x.y »).
+CONTRACTS_MAJOR = 2
 
 INSTANCE_LAYOUT = "TRS_F32_10"
 # Flottants par instance : position(3) + quaternion xyzw(4) + échelle(3).
@@ -23,6 +23,15 @@ HEIGHTMAP_ENCODING = "r16-le"
 R16_MAX = 65535
 MAX_TERRAIN_LAYERS = 8
 MATERIAL_MAPS = ("baseColor", "normal", "orm", "height", "emissive")
+ALPHA_MODES = ("opaque", "mask")
+UV_MODES = ("metric", "atlas")
+PROXY_PRIMITIVES = ("box", "cylinder", "cone", "sphere", "prism")
+IMPOSTER_KINDS = ("billboard",)
+# Bornes d'AssetImposterSchema (packages/contracts/src/catalog.ts).
+IMPOSTER_MAX_VIEWS = 32
+IMPOSTER_MIN_FRAME_PX = 16
+IMPOSTER_MAX_FRAME_PX = 2048
+MAX_PROXIES = 8
 
 SKY_MODELS = ("physical", "gradient")
 TONEMAPPERS = ("aces", "agx", "neutral")

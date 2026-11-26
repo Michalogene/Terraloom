@@ -15,7 +15,7 @@ import { STARTER_BIOMES, STARTER_LIGHTING_PRESETS, STARTER_MATERIALS, STARTER_ST
  * Version du socle : entre dans le hash de reproductibilité des maps. À incrémenter à CHAQUE
  * changement de contenu (le test « empreinte » l'exige).
  */
-export const STARTER_VERSION = "starter-1";
+export const STARTER_VERSION = "starter-2";
 
 export const STARTER_CATALOG: CatalogSnapshot = {
   version: STARTER_VERSION,
@@ -27,6 +27,7 @@ export const STARTER_CATALOG: CatalogSnapshot = {
   styleKits: STARTER_STYLE_KITS,
   lightingPresets: STARTER_LIGHTING_PRESETS,
   generators: [],
+  blueprints: [],
 };
 
 const SEPARATOR = "+";
@@ -87,5 +88,6 @@ export function mergeWithStarter(published: CatalogSnapshot): CatalogSnapshot {
     styleKits,
     lightingPresets: complete(published.lightingPresets, STARTER_LIGHTING_PRESETS),
     generators: [...published.generators].sort(byId),
+    blueprints: [...published.blueprints].sort(byId),
   };
 }

@@ -71,12 +71,12 @@ Après la génération, le `blender-sdk` **force** le standard (`ASSET_STANDARD`
 1. Unités : scène en mètres, échelle appliquée (1, 1, 1), rotation appliquée.
 2. Pivot : origine translatée au centre de la base, base posée sur **Z = 0** (Blender est Z-up ; l'export glTF donne Y-up avec la base à Y = 0).
 3. Maillage : fusion des sommets proches, normales recalculées vers l'extérieur, triangulation, suppression des faces dégénérées.
-4. UV : dépliage automatique à densité de texels constante (512 px/m), pour que les textures PBR externes se raccordent entre assets. Le feuillage demande un autre mode d'UV, par emplacement **[étape 2]**.
+4. UV, selon le mode de l'emplacement (`MaterialSlot.uvMode`) **[existe]** : `metric`, dépliage automatique à densité de texels constante (512 px/m) pour que les textures PBR externes se raccordent entre assets ; `atlas` (feuillage), chaque carte recadrée sur [0, 1]², sans répétition ni miroir.
 5. Matériaux : chaque emplacement est renommé selon une **classe PBR** (`wood.planks`, `stone.masonry`…). Le GLB ne contient aucune texture : elles sont liées au moment de l'assemblage (`MaterialSlot` → `MaterialDef`). Un même mur change de matériau selon le biome ou le style.
 6. Sockets : les connecteurs déclarés deviennent des repères nommés, vérifiés dans la boîte englobante. Repère d'un socket : +Z = normale sortante, +Y = haut.
-7. LOD : 4 niveaux par décimation (ratios 1 / 0,5 / 0,2 / 0,06) + forme proxy (`ProxyShape`) comme dernier recours.
+7. LOD stricts **[existe]** : jusqu'à 4 niveaux (ratios 1 / 0,5 / 0,2 / 0,06), le niveau n plafonné à ratio × 1,25 du LOD0 (`lodChainIssues`, porte `lod.chain`). Un niveau qui ne tient pas sous son plafond termine la chaîne (un cube garde un seul niveau). Végétation : sous-ensembles emboîtés de cartes agrandies, bois décimé puis élagué de ses rameaux fins ; un arbre a trois niveaux maillés puis un **imposteur** (8 vues autour de +Y, atlas baseColor RGBA et normales, rendu logiciel en Python pur). Forme proxy (`ProxyShape`) en dernier recours.
 8. Collision : enveloppe convexe simplifiée ou boîte.
-9. Vignettes : 4 vues normalisées (face, trois-quarts, dessus, silhouette avec un humain de 1,8 m).
+9. Vignettes : 4 vues normalisées (face, trois-quarts, dessus, silhouette avec un humain de 1,8 m), déclarées dans `AssetManifest.thumbnails`.
 10. Export GLB + `AssetManifest` + `AssetValidationReport`.
 
 ### 2.3 Portes de validation
@@ -292,7 +292,7 @@ Les quotas exacts évoluent : les revérifier au moment du déploiement. Le dép
 | Code (tout le dépôt, sauf la ligne suivante) | **Apache-2.0** | `LICENSE` |
 | Contenu du catalogue : `packages/starter-catalog/**`, puis toute entrée publiée | **CC0-1.0** | `packages/starter-catalog/LICENSE` |
 
-Deux points restent ouverts. `LicenseSchema` accepte encore `CC-BY-4.0`, `MIT` et `Apache-2.0` : le canal de contribution n'admet que `CC0-1.0`, et le schéma est à resserrer lors d'un changement de contrat. `packages/contracts/package.json` est scellé et n'a donc pas encore de champ `license` (le `LICENSE` racine le couvre) : à ajouter avec les contrats v2.
+Depuis les contrats v2, `LicenseSchema` n'admet que `CC0-1.0` (contenu du catalogue) et `packages/contracts/package.json` porte `"license": "Apache-2.0"` (code).
 
 ---
 
@@ -394,7 +394,7 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 | **5 — Site** | Accueil (commande copiable, fond en relief de points tiré d'un vrai monde, figé si `prefers-reduced-motion`), Studio (aussi servable en local), Catalogue relié aux manques | `verify:gemini:full` vert |
 | **6 — Ouverture** | paquet publié, CDN, essai sur machine vierge | un inconnu réussit seul |
 
-**Contrats v2** (accord donné, à faire à l'étape 2) : découpe alpha et feuillage, mode UV par emplacement, LOD stricts, vignettes dans `AssetManifest`, blueprints de référence dans `CatalogKind` / `CatalogSnapshot`.
+**Contrats v2** (faits au lot 2A, `CONTRACTS_VERSION` 2.0.0, format de paquet 2.0) : découpe alpha et feuillage (`MaterialDef.alphaMode`, `alphaCutoff`, `doubleSided`, `translucency`), mode UV par emplacement, LOD stricts et imposteurs, vignettes dans `AssetManifest`, proxys dans `PackageAsset`, blueprints de référence dans `CatalogSnapshot.blueprints`. `CatalogKind` est resté intact : son miroir `catalog_kind` est gelé avec Supabase. Le lot 2B produit le premier arbre et le premier sol réels, et leur rendu dans Godot et le Studio.
 
 **Site, étape 5.** Retirés ou gelés : galerie, `/maps/[id]`, tâches, classement, connexion, données simulées, matrice de couverture, réponse d'IA simulée, test de charge visible, clés d'IA dans le navigateur. Style ultra-sobre ; sont exclus les dégradés violet/indigo/cyan, le néon, le crème et le beige, les cartes SaaS génériques, les badges pilules décoratifs et les slogans creux.
 
@@ -404,10 +404,9 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 
 ### Rendu (constats d'audit, traités à l'étape 2)
 
-- **Paquet exporté sans maillage ni texture** aujourd'hui : `PackageAsset` n'a pas de proxy, donc un asset sans GLB devient sa boîte englobante dans le moteur.
-- **Trois générateurs seulement** : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`. L'arbre est fait de quadrilatères opaques ; `MaterialDef` ne déclare ni alpha, ni découpe, ni double face.
-- **UV toutes métriques** (512 px/m), incompatibles avec un atlas de feuilles.
-- **LOD trop lourds** : l'arbre passe de 10 436 à 4 268 triangles au lieu de ~626, et la porte `lod.chain` l'accepte. Il faut des imposteurs et un contrôle strict.
+- **Paquet exporté sans maillage ni texture** aujourd'hui : le catalogue de départ n'a ni GLB ni texture. `PackageAsset.proxy` existe depuis les contrats v2, mais les importeurs dessinent encore la boîte englobante d'un asset sans GLB (lot 2B pour Godot).
+- **Trois générateurs seulement** : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`. Depuis le lot 2A, les cartes de feuilles sont en atlas, en `alphaMode` MASK et double face dans le GLB ; l'atlas de feuilles lui-même (texture) et son rendu dans Godot viennent au lot 2B.
+- **LOD** : stricts depuis le lot 2A (l'arbre de démonstration : 9 266 -> 4 632 -> 2 080 triangles, puis l'imposteur). L'imposteur est rendu en couleurs de secours tant qu'aucune texture n'est fournie ; les importeurs le vérifient mais ne l'affichent pas encore (Godot : lot 2B). Ses PNG et les vignettes n'ont ni taille ni empreinte dans le manifeste du SDK (le zlib du Python de Blender peut différer) : la publication les renseigne.
 - **Densité** : herbe à 60/ha en forêt tempérée, terrain à 2 m de maille. Une couche d'herbe dédiée est à prévoir.
 - **Studio** : le sol ignore les textures PBR.
 - **Godot** : `--headless --import` retire les textures de sol du terrain (`Texture2DArray` non enregistrable) : passer par l'éditeur.

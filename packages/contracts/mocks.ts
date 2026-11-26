@@ -70,13 +70,21 @@ import {
 // CATALOGUE SIMULÉ
 // =====================================================================================
 
+/** Le feuillage est fait de cartes à découpe alpha, vues des deux côtés et éclairées par l'arrière. */
+const isFoliage = (pbrClass: string) => pbrClass.startsWith("foliage.");
+
 function material(id: string, title: string, pbrClass: string, color: Color, roughness: number, metallic: number, tilingM: number): MaterialDef {
+  const foliage = isFoliage(pbrClass);
   return {
     id,
     title,
     pbrClass,
     maps: { baseColor: null, normal: null, orm: null, height: null, emissive: null },
     tilingM,
+    alphaMode: foliage ? "mask" : "opaque",
+    alphaCutoff: 0.5,
+    doubleSided: foliage,
+    translucency: foliage ? 0.35 : 0,
     fallback: { baseColor: color, roughness, metallic },
     resolutionPx: 2048,
     source: { provider: "procedural", url: null, license: "CC0-1.0" },
@@ -101,7 +109,7 @@ export const MOCK_MATERIALS: MaterialDef[] = [
 const IDENTITY_QUAT: [number, number, number, number] = [0, 0, 0, 1];
 
 function slot(name: string, pbrClass: string, defaultMaterialId: string, tintable = false): MaterialSlot {
-  return { slot: name, pbrClass, defaultMaterialId, tintable };
+  return { slot: name, pbrClass, uvMode: isFoliage(pbrClass) ? "atlas" : "metric", defaultMaterialId, tintable };
 }
 
 interface AssetSpec {
@@ -139,6 +147,7 @@ function asset(s: AssetSpec): AssetManifest {
     styleIds: s.styleIds ?? [],
     bounds: { min: [-s.size[0] / 2, 0, -s.size[2] / 2], max: [s.size[0] / 2, s.size[1], s.size[2] / 2] },
     lods: [],
+    imposter: null,
     collision: { type: s.collision ?? "convex", uri: null },
     sockets: s.sockets ?? [],
     materialSlots: s.slots,
@@ -153,6 +162,7 @@ function asset(s: AssetSpec): AssetManifest {
       flattenTerrain: s.flattenTerrain ?? false,
     },
     proxy: s.proxy,
+    thumbnails: [],
     castShadows: true,
     recipe: null,
     license: "CC0-1.0",
@@ -601,17 +611,6 @@ export const MOCK_GENERATORS: GeneratorSpec[] = [
   },
 ];
 
-export const MOCK_CATALOG: CatalogSnapshot = {
-  version: "mock-2026.11.16",
-  generatedAt: "2026-11-16T08:00:00.000Z",
-  baseUrl: "",
-  assets: MOCK_ASSETS,
-  materials: MOCK_MATERIALS,
-  biomes: MOCK_BIOMES,
-  styleKits: MOCK_STYLE_KITS,
-  lightingPresets: MOCK_LIGHTING_PRESETS,
-  generators: MOCK_GENERATORS,
-};
 
 // =====================================================================================
 // BLUEPRINT SIMULÉ
@@ -672,6 +671,33 @@ export const MOCK_BLUEPRINT: MapBlueprint = {
     spawnAt: "oakvale",
     objectives: [{ id: "reach-tower", title: "Atteindre la vieille tour de guet", at: "old-watchtower" }],
   },
+};
+
+// =====================================================================================
+// INSTANTANÉ DE CATALOGUE SIMULÉ (après le blueprint, qu'il publie comme référence)
+// =====================================================================================
+
+export const MOCK_CATALOG: CatalogSnapshot = {
+  version: "mock-2026.11.16",
+  generatedAt: "2026-11-16T08:00:00.000Z",
+  baseUrl: "",
+  assets: MOCK_ASSETS,
+  materials: MOCK_MATERIALS,
+  biomes: MOCK_BIOMES,
+  styleKits: MOCK_STYLE_KITS,
+  lightingPresets: MOCK_LIGHTING_PRESETS,
+  generators: MOCK_GENERATORS,
+  blueprints: [
+    {
+      id: "ref.oakvale",
+      title: "Oakvale, village de vallée",
+      description: "Village de colombages au fond d'une vallée boisée, lac à l'est, tour de guet au nord.",
+      tags: ["village", "valley", "forest"],
+      blueprint: MOCK_BLUEPRINT,
+      license: "CC0-1.0",
+      author: "terraloom-mock",
+    },
+  ],
 };
 
 // =====================================================================================

@@ -287,6 +287,51 @@ namespace Terraloom.Importer.Core
                 Tuple(f.Get("baseColor"), 3, p + ".fallback.baseColor", 0, 1);
                 Num(f, "roughness", p + ".fallback", 0, 1);
                 Num(f, "metallic", p + ".fallback", 0, 1);
+                OneOf(d, "alphaMode", p, TerraloomConstants.AlphaModes);
+                Num(d, "alphaCutoff", p, 0, 1);
+                Bool(d, "doubleSided", p);
+                Num(d, "translucency", p, 0, 1);
+            }
+        }
+
+        /// <summary>Imposteur (AssetImposterSchema) : vérifié, pas encore affiché par cet importeur.</summary>
+        private static void CheckImposter(JsonValue a, string p)
+        {
+            if (!a.Has("imposter")) throw Bad(p + ".imposter", "champ manquant (imposteur ou null)");
+            var im = a.Get("imposter");
+            if (im.IsNull) return;
+            string ip = p + ".imposter";
+            Obj(im, ip);
+            OneOf(im, "kind", ip, TerraloomConstants.ImposterKinds);
+            Int(im, "views", ip, 1, TerraloomConstants.ImposterMaxViews);
+            Int(im, "columns", ip, 1, TerraloomConstants.ImposterMaxViews);
+            Int(im, "framePx", ip, TerraloomConstants.ImposterMinFramePx, TerraloomConstants.ImposterMaxFramePx);
+            Tuple(im.Get("sizeM"), 2, ip + ".sizeM", 1e-6);
+            Num(im, "minScreenHeight", ip, 0, 1);
+            foreach (string key in new[] { "baseColor", "normal" })
+            {
+                if (!im.Has(key)) throw Bad(ip + "." + key, "champ manquant (carte ou null)");
+                var map = im.Get(key);
+                if (map.IsNull && key == "normal") continue;
+                Obj(map, ip + "." + key);
+                RelativeOrUrl(map, "uri", ip + "." + key);
+                Sha(map, "sha256", ip + "." + key);
+            }
+        }
+
+        private static void CheckProxy(JsonValue a, string p)
+        {
+            var shapes = Arr(a, "proxy", p);
+            if (shapes.Count > TerraloomConstants.MaxProxies)
+                throw Bad(p + ".proxy", shapes.Count + " formes (au plus " + TerraloomConstants.MaxProxies + ")");
+            for (int k = 0; k < shapes.Count; k++)
+            {
+                string sp = p + ".proxy[" + k + "]";
+                Obj(shapes[k], sp);
+                OneOf(shapes[k], "primitive", sp, TerraloomConstants.ProxyPrimitives);
+                Tuple(shapes[k].Get("size"), 3, sp + ".size", 0);
+                Tuple(shapes[k].Get("offset"), 3, sp + ".offset");
+                Tuple(shapes[k].Get("color"), 3, sp + ".color", 0, 1);
             }
         }
 
@@ -325,7 +370,10 @@ namespace Terraloom.Importer.Core
                     Obj(bindings[b], bp);
                     Slug(bindings[b], "slot", bp);
                     Slug(bindings[b], "materialId", bp);
+                    OneOf(bindings[b], "uvMode", bp, TerraloomConstants.UvModes);
                 }
+                CheckImposter(a, p);
+                CheckProxy(a, p);
             }
         }
 

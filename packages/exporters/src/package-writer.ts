@@ -65,6 +65,7 @@ export const PACKAGE_PATHS = {
   chunk: (cx: number, cz: number) => `instances/chunk_${chunkLabel(cx)}_${chunkLabel(cz)}.bin`,
   lod: (assetId: string, level: number, ext: string) => `assets/${assetId}/lod${level}.${ext}`,
   collision: (assetId: string, ext: string) => `assets/${assetId}/collision.${ext}`,
+  imposter: (assetId: string, map: "baseColor" | "normal", ext: string) => `assets/${assetId}/imposter_${map}.${ext}`,
   texture: (materialId: string, map: string, ext: string) => `materials/${materialId}/${map}.${ext}`,
 } as const;
 
@@ -251,9 +252,34 @@ function bindMaterials(asset: AssetManifest, materials: readonly MaterialDef[], 
   for (const slot of asset.materialSlots) {
     let id = slot.defaultMaterialId && byId.has(slot.defaultMaterialId) ? slot.defaultMaterialId : null;
     if (!id) id = materials.find((m) => m.pbrClass === slot.pbrClass)?.id ?? null;
-    if (id) bindings.push({ slot: slot.slot, materialId: id });
+    if (id) bindings.push({ slot: slot.slot, materialId: id, uvMode: slot.uvMode });
   }
   return bindings;
+}
+
+type PackageUri = (uri: string, embeddedPath: (ext: string) => string, defaultExt: string, sha256: string | null) => string | null;
+
+/**
+ * Imposteur du paquet : mêmes règles que les LOD (URI embarquée ou absolue). Sans fichier pour
+ * l'atlas baseColor (catalogue sans `baseUrl`), il n'y a pas d'imposteur ; une carte normale
+ * introuvable est simplement omise.
+ */
+function packageImposter(a: AssetManifest, packageUri: PackageUri): PackageAsset["imposter"] {
+  const imp = a.imposter;
+  if (imp === null) return null;
+  const baseColor = packageUri(imp.baseColor.uri, (ext) => PACKAGE_PATHS.imposter(a.id, "baseColor", ext), "png", imp.baseColor.sha256);
+  if (baseColor === null) return null;
+  const normalUri = imp.normal === null ? null : packageUri(imp.normal.uri, (ext) => PACKAGE_PATHS.imposter(a.id, "normal", ext), "png", imp.normal.sha256);
+  return {
+    kind: imp.kind,
+    views: imp.views,
+    columns: imp.columns,
+    framePx: imp.framePx,
+    sizeM: [imp.sizeM[0], imp.sizeM[1]],
+    baseColor: { uri: baseColor, bytes: imp.baseColor.bytes, sha256: imp.baseColor.sha256 },
+    normal: imp.normal === null || normalUri === null ? null : { uri: normalUri, bytes: imp.normal.bytes, sha256: imp.normal.sha256 },
+    minScreenHeight: imp.minScreenHeight,
+  };
 }
 
 // ---------- mode d'emploi ----------
@@ -352,8 +378,10 @@ export async function buildWorldPackage(
     return {
       id: a.id,
       lods,
+      imposter: packageImposter(a, packageUri),
       collision: { type: a.collision.type, uri: collisionUri },
       bounds: { min: [...a.bounds.min], max: [...a.bounds.max] },
+      proxy: a.proxy.map((p) => ({ primitive: p.primitive, size: [...p.size], offset: [...p.offset], color: [...p.color] })),
       materialBindings: bindMaterials(a, materials, materialsById),
       castShadows: a.castShadows,
     };
@@ -389,7 +417,13 @@ export async function buildWorldPackage(
     });
     // Les LOD embarqués portent l'empreinte réelle de leur fichier.
     const shaByPath = new Map(plans.map((p) => [p.path, p.sha256 as string]));
-    for (const asset of assets) for (const lod of asset.lods) lod.sha256 = shaByPath.get(lod.uri) ?? lod.sha256;
+    for (const asset of assets) {
+      for (const lod of asset.lods) lod.sha256 = shaByPath.get(lod.uri) ?? lod.sha256;
+      for (const map of [asset.imposter?.baseColor, asset.imposter?.normal]) {
+        const sha = map ? shaByPath.get(map.uri) : undefined;
+        if (map && sha !== undefined) map.sha256 = sha;
+      }
+    }
   }
   throwIfAborted(signal);
 

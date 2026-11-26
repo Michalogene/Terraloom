@@ -29,6 +29,10 @@ import { deflateSync } from "node:zlib";
 import { zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  UvModeSchema,
+  ProxyShapeSchema,
+  AssetImposterSchema,
+  AlphaModeSchema,
   CONTRACTS_VERSION,
   CollisionSchema,
   INSTANCE_LAYOUT,
@@ -176,6 +180,13 @@ describe("greffon Unreal : contrôles statiques", () => {
     expect(c.INSTANCE_LAYERS).toEqual(InstanceLayerSchema.options);
     expect(c.COLLISION_TYPES).toEqual(CollisionSchema.shape.type.options);
     expect(c.MATERIAL_MAPS).toEqual(Object.keys(MaterialDefSchema.shape.maps.shape));
+    expect(c.ALPHA_MODES).toEqual(AlphaModeSchema.options);
+    expect(c.UV_MODES).toEqual(UvModeSchema.options);
+    expect(c.PROXY_PRIMITIVES).toEqual(ProxyShapeSchema.shape.primitive.options);
+    expect(c.IMPOSTER_KINDS).toEqual([AssetImposterSchema.shape.kind.value]);
+    expect(c.IMPOSTER_MAX_VIEWS).toBe(AssetImposterSchema.shape.views.maxValue);
+    expect([c.IMPOSTER_MIN_FRAME_PX, c.IMPOSTER_MAX_FRAME_PX]).toEqual([AssetImposterSchema.shape.framePx.minValue, AssetImposterSchema.shape.framePx.maxValue]);
+    expect(c.MAX_PROXIES).toBe(8); // PackageAssetSchema.proxy : .max(8)
     expect(c.SKY_MODELS).toEqual(LightingRigSchema.shape.sky.shape.model.options);
     expect(c.TONEMAPPERS).toEqual(LightingRigSchema.shape.postprocess.shape.tonemapper.options);
     expect(c.LOCAL_LIGHT_TYPES).toEqual(LocalLightSchema.shape.type.options);
@@ -678,8 +689,8 @@ describe.skipIf(!PYTHON || !ENGINE)("cœur Python de l'importeur Unreal : plan d
       expect(r.meta.world.id).toBe(CALIBRATION_WORLD.id);
       expect(r.meta.world.totalInstances).toBe(CALIBRATION_WORLD_EXPECTED.instances.length);
       expect(r.meta.format).toBe(WORLD_PACKAGE_FORMAT);
-      // 4 LOD + collision + 3 textures de la couche de base, lus dans le paquet.
-      expect(r.fetch).toEqual({ package: 8, cache: 0, downloaded: 0, failed: 0 });
+      // LOD de la flèche + collision + 3 textures de la couche de base, lus dans le paquet.
+      expect(r.fetch).toEqual({ package: arrow.manifest.lods.length + 4, cache: 0, downloaded: 0, failed: 0 });
     }
     const strip = (r: Report) => ({ ...r, meta: { ...r.meta, source: "", timingsMs: {} } });
     expect(strip(archive)).toEqual(strip(folder));
@@ -782,7 +793,7 @@ describe.skipIf(!PYTHON || !ENGINE)("cœur Python de l'importeur Unreal : plan d
   it("flèche : GLB converti (Y <-> Z, cm), pointe rouge au Nord (−Y), bras vert à l'Est (+X), mât bleu en haut (+Z), faces dans le sens d'Unreal, quatre LOD et leurs seuils", () => {
     const a = folder.assets.find((x) => x.id === CALIBRATION_ARROW_ID);
     expect(a?.proxy).toBe(false);
-    expect(a?.lods.map((l) => l.level)).toEqual([0, 1, 2, 3]);
+    expect(a?.lods.map((l) => l.level)).toEqual(arrow.manifest.lods.map((l) => l.level));
     const lod0 = a?.lods[0]?.mesh as MeshDesc;
     closeVec(lod0.boundsMin, toUe(CALIBRATION_EXPECTED.bounds.min).map((v, i) => (i === 1 ? -207.5 : v)), 3);
     closeVec(lod0.boundsMax, toUe(CALIBRATION_EXPECTED.bounds.max).map((v, i) => (i === 1 ? 207.5 : v)), 3);
@@ -976,8 +987,8 @@ describe.skipIf(!PYTHON || !ENGINE)("cœur Python de l'importeur Unreal : plan d
       const first = await importReport(remote.folder, { "telechargement/cache": cache });
       expect(first.ok, JSON.stringify(first.error)).toBe(true);
       expect(first.warnings.map((w) => w.code)).toEqual(["lighting.tonemapper_substitute"]);
-      expect(first.fetch).toEqual({ package: 0, cache: 0, downloaded: 8, failed: 0 });
-      expect(requests).toHaveLength(8);
+      expect(first.fetch).toEqual({ package: 0, cache: 0, downloaded: arrow.manifest.lods.length + 4, failed: 0 });
+      expect(requests).toHaveLength(arrow.manifest.lods.length + 4);
       expect(first.batches.filter((b) => b.asset === CALIBRATION_ARROW_ID).every((b) => !b.proxy)).toBe(true);
       const cached = readdirSync(cache).sort();
       for (const lod of arrow.manifest.lods) expect(cached).toContain(`${lod.sha256 as string}.glb`);
@@ -986,7 +997,7 @@ describe.skipIf(!PYTHON || !ENGINE)("cœur Python de l'importeur Unreal : plan d
       const second = await importReport(remote.folder, { "telechargement/cache": cache, "telechargement/autorise": false });
       expect(second.ok).toBe(true);
       expect(requests).toEqual([]);
-      expect(second.fetch).toEqual({ package: 0, cache: 8, downloaded: 0, failed: 0 });
+      expect(second.fetch).toEqual({ package: 0, cache: arrow.manifest.lods.length + 4, downloaded: 0, failed: 0 });
       expect(second.batches).toEqual(first.batches);
       expect(second.assets).toEqual(first.assets);
       expect(first.assets).toEqual(folder.assets);
@@ -998,7 +1009,7 @@ describe.skipIf(!PYTHON || !ENGINE)("cœur Python de l'importeur Unreal : plan d
         const cache = join(work, "cache-b");
         const d = await importReport(remote.folder, { "telechargement/cache": cache });
         expect(d.ok).toBe(true);
-        expect(d.warnings.filter((w) => w.code === "asset.lod_missing")).toHaveLength(4);
+        expect(d.warnings.filter((w) => w.code === "asset.lod_missing")).toHaveLength(arrow.manifest.lods.length);
         expect(d.warnings.find((w) => w.code === "asset.lod_missing")?.message).toContain("SHA-256");
         expect(d.warnings.some((w) => w.code === "asset.proxy")).toBe(true);
         expect(d.batches.filter((b) => b.asset === CALIBRATION_ARROW_ID).every((b) => b.proxy)).toBe(true);
@@ -1012,9 +1023,9 @@ describe.skipIf(!PYTHON || !ENGINE)("cœur Python de l'importeur Unreal : plan d
     it("serveur injoignable et téléchargements interdits : LOD et textures manquants signalés, import réussi", async () => {
       const d = await importReport(remote.folder, { "telechargement/cache": join(work, "cache-c"), "telechargement/autorise": false });
       expect(d.ok).toBe(true);
-      expect(d.warnings.filter((w) => w.code === "asset.lod_missing").length).toBe(4);
+      expect(d.warnings.filter((w) => w.code === "asset.lod_missing").length).toBe(arrow.manifest.lods.length);
       expect(d.warnings.filter((w) => w.code === "material.texture_missing").length).toBe(3);
-      expect(d.fetch.failed).toBe(8);
+      expect(d.fetch.failed).toBe(arrow.manifest.lods.length + 4);
     });
   });
 
@@ -1041,8 +1052,8 @@ describe.skipIf(!PYTHON || !ENGINE)("cœur Python de l'importeur Unreal : plan d
         f.data[0] = (f.data[0] as number) ^ 1;
         return fs;
       }],
-      ["version de format inconnue", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.formatVersion = "2.0"))],
-      ["contrats d'une autre version majeure", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.contractsVersion = "2.0.0"))],
+      ["version de format inconnue", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.formatVersion = "3.0"))],
+      ["contrats d'une autre version majeure", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.contractsVersion = "3.0.0"))],
       ["fichier manquant", "package.missing_file", (fs) => fs.filter((x) => x.path !== "terrain/splat_1.png")],
       ["chemin qui sort du paquet", "package.bad_path", (fs) => editManifest(fs, (m) => (m.buffers[0].uri = "../secret.bin"))],
       ["total d'instances faux", "package.bad_manifest", (fs) => editManifest(fs, (m) => (m.world.totalInstances += 1))],

@@ -28,6 +28,8 @@ import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  AlphaModeSchema,
+  AssetImposterSchema,
   CONTRACTS_VERSION,
   CollisionSchema,
   INSTANCE_LAYOUT,
@@ -36,10 +38,13 @@ import {
   LightingRigSchema,
   LocalLightSchema,
   MaterialDefSchema,
+  PackageAssetSchema,
+  ProxyShapeSchema,
   RoadNodeSchema,
   WORLD_PACKAGE_FORMAT,
   WORLD_PACKAGE_FORMAT_VERSION,
   WORLD_PACKAGE_MANIFEST_NAME,
+  UvModeSchema,
   WorldPackageManifestSchema,
   WorldSolutionSchema,
   quatFromYawDeg,
@@ -157,9 +162,10 @@ function syntheticArrow(): AssetManifest {
     styleIds: [],
     bounds: { min: [...CALIBRATION_EXPECTED.bounds.min], max: [...CALIBRATION_EXPECTED.bounds.max] },
     lods: [],
+    imposter: null,
     collision: { type: "trimesh", uri: null },
     sockets: [],
-    materialSlots: CALIBRATION_EXPECTED.materials.map((m) => ({ slot: m, pbrClass: m, defaultMaterialId: null, tintable: false })),
+    materialSlots: CALIBRATION_EXPECTED.materials.map((m) => ({ slot: m, pbrClass: m, uvMode: "metric" as const, defaultMaterialId: null, tintable: false })),
     placement: {
       footprint: { shape: "rect", halfExtentsM: [1.175, 2.075] },
       alignToSlope: 0,
@@ -171,6 +177,7 @@ function syntheticArrow(): AssetManifest {
       flattenTerrain: false,
     },
     proxy: [{ primitive: "box", size: [2.35, 3, 4.15], offset: [0, 1.5, 0], color: [0.5, 0.5, 0.5] }],
+    thumbnails: [],
     castShadows: true,
     recipe: null,
     license: "CC0-1.0",
@@ -198,6 +205,16 @@ describe("addon Godot : contrôles statiques", () => {
     expect(c.LOCAL_LIGHT_TYPES).toEqual(LocalLightSchema.shape.type.options);
     expect(c.ROAD_NODE_KINDS).toEqual(RoadNodeSchema.shape.kind.options);
     expect(c.MATERIAL_MAPS).toEqual(Object.keys(MaterialDefSchema.shape.maps.shape));
+    expect(c.ALPHA_MODES).toEqual(AlphaModeSchema.options);
+    expect(c.UV_MODES).toEqual(UvModeSchema.options);
+    expect(c.PROXY_PRIMITIVES).toEqual(ProxyShapeSchema.shape.primitive.options);
+    expect(c.IMPOSTER_KINDS).toEqual([AssetImposterSchema.shape.kind.value]);
+    expect(c.IMPOSTER_MAX_VIEWS).toBe(AssetImposterSchema.shape.views.maxValue);
+    expect([c.IMPOSTER_MIN_FRAME_PX, c.IMPOSTER_MAX_FRAME_PX]).toEqual([AssetImposterSchema.shape.framePx.minValue, AssetImposterSchema.shape.framePx.maxValue]);
+    const proxyShape = { primitive: "box", size: [1, 1, 1], offset: [0, 0.5, 0], color: [0.5, 0.5, 0.5] };
+    const maxProxies = c.MAX_PROXIES as number;
+    expect(PackageAssetSchema.shape.proxy.safeParse(Array(maxProxies).fill(proxyShape)).success).toBe(true);
+    expect(PackageAssetSchema.shape.proxy.safeParse(Array(maxProxies + 1).fill(proxyShape)).success).toBe(false);
     expect(c.HEIGHTMAP_ENCODING).toBe(WorldPackageManifestSchema.shape.terrain.shape.heightmap.shape.encoding.value);
     expect(c.R16_MAX).toBe(65535);
     // TerrainSchema.layers : .min(1).max(8) (packages/contracts/src/world.ts).
@@ -532,7 +549,7 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
     expect(scene.name).toBe(CALIBRATION_WORLD.id);
     expect(scene.meta.world.totalInstances).toBe(CALIBRATION_WORLD_EXPECTED.instances.length);
     expect(scene.meta.format).toBe(WORLD_PACKAGE_FORMAT);
-    expect(scene.fetch).toEqual({ package: 8, cache: 0, downloaded: 0, failed: 0 });
+    expect(scene.fetch).toEqual({ package: arrow.manifest.lods.length + 4, cache: 0, downloaded: 0, failed: 0 });
     expect(folderReport.godot).toMatch(/^4\./);
   });
 
@@ -746,7 +763,7 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
         expect([nodes[0]?.visibility_range_begin, nodes[0]?.visibility_range_end]).toEqual([0, 0]);
         return;
       }
-      expect(nodes.map((n) => n.lod)).toEqual([0, 1, 2, 3]);
+      expect(nodes.map((n) => n.lod)).toEqual(arrow.manifest.lods.map((l) => l.level));
       const insts = CALIBRATION_WORLD_EXPECTED.instances.filter((i) => i.assetId === CALIBRATION_ARROW_ID && Math.floor((i.position[0] + 32) / 32) === mb.chunk[0] && Math.floor((i.position[2] + 32) / 32) === mb.chunk[1]);
       const maxScale = Math.max(...insts.flatMap((i) => i.scale.map(Math.abs)));
       const radius = 0.5 * Math.hypot(mb.bounds.max[0] - mb.bounds.min[0], mb.bounds.max[2] - mb.bounds.min[2]);
@@ -948,9 +965,9 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
       const first = (await importReport(remote.folder, { "telechargement/cache": cache })).direct;
       expect(first.ok, JSON.stringify(first.error)).toBe(true);
       expect(first.warnings).toEqual([]);
-      // 4 LOD + collision + 3 textures de la couche de base.
-      expect(first.fetch).toEqual({ package: 0, cache: 0, downloaded: 8, failed: 0 });
-      expect(requests).toHaveLength(8);
+      // LOD de la flèche + collision + 3 textures de la couche de base.
+      expect(first.fetch).toEqual({ package: 0, cache: 0, downloaded: arrow.manifest.lods.length + 4, failed: 0 });
+      expect(requests).toHaveLength(arrow.manifest.lods.length + 4);
       expect(first.batches.filter((b) => b.asset === CALIBRATION_ARROW_ID).every((b) => !b.proxy)).toBe(true);
       const cached = readdirSync(cache).sort();
       for (const lod of arrow.manifest.lods) expect(cached).toContain(`${lod.sha256 as string}.glb`);
@@ -959,7 +976,7 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
       expect(second.ok).toBe(true);
       expect(requests).toEqual([]);
       expect(second.fetch?.downloaded).toBe(0);
-      expect(second.fetch?.cache).toBe(8);
+      expect(second.fetch?.cache).toBe(arrow.manifest.lods.length + 4);
       expect(second.batches).toEqual(first.batches);
     });
 
@@ -968,7 +985,7 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
       try {
         const d = (await importReport(remote.folder, { "telechargement/cache": join(work, "cache-b") })).direct;
         expect(d.ok).toBe(true);
-        expect(d.warnings?.filter((w) => w.code === "asset.lod_missing")).toHaveLength(4);
+        expect(d.warnings?.filter((w) => w.code === "asset.lod_missing")).toHaveLength(arrow.manifest.lods.length);
         expect(d.warnings?.find((w) => w.code === "asset.lod_missing")?.message).toContain("SHA-256");
         expect(d.warnings?.some((w) => w.code === "asset.proxy")).toBe(true);
         expect(d.batches.filter((b) => b.asset === CALIBRATION_ARROW_ID).every((b) => b.proxy)).toBe(true);
@@ -1004,8 +1021,8 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
         f.data[0] = (f.data[0] as number) ^ 1;
         return fs;
       }],
-      ["version de format inconnue", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.formatVersion = "2.0"))],
-      ["contrats d'une autre version majeure", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.contractsVersion = "2.0.0"))],
+      ["version de format inconnue", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.formatVersion = "3.0"))],
+      ["contrats d'une autre version majeure", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.contractsVersion = "3.0.0"))],
       ["fichier manquant", "package.missing_file", (fs) => fs.filter((x) => x.path !== "terrain/splat_1.png")],
       ["chemin qui sort du paquet", "package.bad_path", (fs) => editManifest(fs, (m) => (m.buffers[0].uri = "../secret.bin"))],
       ["total d'instances faux", "package.bad_manifest", (fs) => editManifest(fs, (m) => (m.world.totalInstances += 1))],

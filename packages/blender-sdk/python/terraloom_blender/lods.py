@@ -1,8 +1,21 @@
 """LOD, formes proxy et collision (ARCHITECTURE.md §2.2, étapes 7 et 8) — Python pur.
 
-LOD : quatre niveaux par décimation (ratios ``ASSET_STANDARD.lodTriangleRatios`` 1 / 0,5 / 0,2 /
-0,06), chacun tiré du précédent par contraction d'arêtes guidée par les quadriques d'erreur
-(Garland & Heckbert 1997) :
+LOD STRICTS : jusqu'à quatre niveaux (ratios ``ASSET_STANDARD.lodTriangleRatios`` 1 / 0,5 / 0,2 /
+0,06) ; le niveau n compte au plus ``lod_triangle_cap`` triangles (ratio × ``lodRatioTolerance``).
+La décimation vise d'abord la cible à l'erreur nominale (2 px), puis, si le plafond n'est pas
+atteint, continue jusqu'au plafond avec une erreur au plus ``LOD_ERROR_RELAX`` fois plus grande.
+Un niveau qui ne tient toujours pas sous son plafond TERMINE la chaîne : un asset déjà simple
+(un cube) a moins de niveaux, jamais un niveau trop lourd. Deux stratégies :
+
+  - VÉGÉTATION (arbres, buissons, herbe) : la décimation ne peut rien sur des cartes de feuilles
+    (chaque sommet est un sommet de bord, donc figé) ; on garde un sous-ensemble emboîté de cartes
+    (ordre de hachage fixe : LOD2 ⊂ LOD1), agrandies autour de leur centre pour garder la
+    couverture (facteur √(cartes / gardées), au plus ``MAX_CARD_SCALE``) ; le bois est décimé, puis
+    ses plus petites coquilles (rameaux fins, cachés par le feuillage) sont retirées jusqu'à la
+    cible, jamais la plus grande (le tronc). Une catégorie à imposteur s'arrête à trois niveaux
+    maillés : l'imposteur tient lieu de quatrième ;
+  - AUTRES : chaque niveau tiré du précédent par contraction d'arêtes guidée par les quadriques
+    d'erreur (Garland & Heckbert 1997) :
   - quadrique de chaque sommet = somme des plans de ses triangles, plus des plans de contrainte
     perpendiculaires le long des bords ouverts et des frontières de matériau (poids élevé) : la
     silhouette d'une feuille et la limite bois/pierre ne s'érodent pas ;
@@ -34,14 +47,21 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from .normalize import TriMesh, compact
+from .normalize import TriMesh, atlas_cards, compact, pbr_family
 
 Vec3 = Tuple[float, float, float]
 Tri = Tuple[int, int, int]
 
+#: Agrandissement maximal (linéaire) d'une carte de feuilles conservée dans un LOD.
+MAX_CARD_SCALE = 2.0
+#: Catégories traitées par la stratégie de la végétation.
+VEGETATION_CATEGORIES = frozenset({"vegetation_tree", "vegetation_bush", "vegetation_ground"})
+
 #: Hauteur d'écran de référence (lignes) et erreur tolérée (px) pour arrêter la décimation.
 REFERENCE_SCREEN_PX = 1080
 LOD_PIXEL_ERROR = 2.0
+#: Erreur admise (multiple de l'erreur nominale) pour atteindre un plafond strict.
+LOD_ERROR_RELAX = 4.0
 #: Poids des plans de contrainte (bords, frontières de matériau).
 BOUNDARY_WEIGHT = 1000.0
 #: Cosinus minimal entre la normale d'un triangle avant et après une contraction.
@@ -339,15 +359,148 @@ def lod_max_error(size_m: float, level: int, screen_heights: Sequence[float]) ->
     return LOD_PIXEL_ERROR * size_m / (screen_heights[level - 1] * REFERENCE_SCREEN_PX)
 
 
-def build_lods(mesh: TriMesh, ratios: Sequence[float], screen_heights: Sequence[float]) -> List[DecimationResult]:
-    """Chaîne de LOD : LOD0 = ``mesh``, chaque niveau suivant décimé depuis le précédent."""
+def lod_cap(base: int, ratio: float, tolerance: float) -> int:
+    """Plafond strict d'un niveau (miroir de ``lodTriangleCap`` des contrats)."""
+    return min(base, int(math.ceil(base * ratio * tolerance)))
+
+
+def submesh(mesh: TriMesh, tris: Sequence[int]) -> TriMesh:
+    """Maillage des triangles ``tris`` (dans cet ordre) ; sommets renumérotés par premier usage."""
+    remap: Dict[int, int] = {}
+    pos: List[Vec3] = []
+    out: List[Tri] = []
+    for t in tris:
+        new = []
+        for v in mesh.tris[t]:
+            i = remap.get(v)
+            if i is None:
+                i = remap[v] = len(pos)
+                pos.append(mesh.positions[v])
+            new.append(i)
+        out.append((new[0], new[1], new[2]))
+    return TriMesh(pos, out, [mesh.mats[t] for t in tris], [mesh.smooth[t] for t in tris])
+
+
+def join(meshes: Sequence[TriMesh]) -> TriMesh:
+    pos: List[Vec3] = []
+    tris: List[Tri] = []
+    mats: List[int] = []
+    smooth: List[bool] = []
+    for m in meshes:
+        off = len(pos)
+        pos.extend(m.positions)
+        tris.extend((a + off, b + off, c + off) for a, b, c in m.tris)
+        mats.extend(m.mats)
+        smooth.extend(m.smooth)
+    return TriMesh(pos, tris, mats, smooth)
+
+
+def _card_order(count: int) -> List[int]:
+    """Ordre fixe et sans biais spatial des cartes (hachage entier de Knuth, puis indice)."""
+    return sorted(range(count), key=lambda i: (((i + 1) * 2654435761) & 0xFFFFFFFF, i))
+
+
+def _scaled_cards(mesh: TriMesh, cards: Sequence[Sequence[int]], keep: Sequence[int], factor: float) -> TriMesh:
+    """Cartes ``keep`` (indices dans ``cards``), agrandies de ``factor`` autour du centre de leur boîte."""
+    parts: List[TriMesh] = []
+    for k in sorted(keep):
+        part = submesh(mesh, cards[k])
+        if factor != 1.0:
+            lo, hi = part.bounds()
+            c = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0)
+            part.positions = [(c[0] + (x - c[0]) * factor, c[1] + (y - c[1]) * factor, c[2] + (z - c[2]) * factor) for x, y, z in part.positions]
+        parts.append(part)
+    return join(parts)
+
+
+def _prune_shells(mesh: TriMesh, target: int) -> TriMesh:
+    """Retire les plus petites coquilles (aire croissante, puis indice) jusqu'à ``target``
+    triangles, en gardant toujours la plus grande."""
+    comps = mesh.components()
+    if len(comps) <= 1 or mesh.triangle_count <= target:
+        return mesh
+    areas = [sum(mesh.tri_area(t) for t in comp) for comp in comps]
+    biggest = max(range(len(comps)), key=lambda i: (areas[i], -i))
+    order = sorted((i for i in range(len(comps)) if i != biggest), key=lambda i: (areas[i], i))
+    dropped: Set[int] = set()
+    count = mesh.triangle_count
+    for i in order:
+        if count <= target:
+            break
+        dropped.add(i)
+        count -= len(comps[i])
+    keep = sorted(t for i, comp in enumerate(comps) if i not in dropped for t in comp)
+    return submesh(mesh, keep)
+
+
+def build_vegetation_lods(
+    mesh: TriMesh,
+    atlas: frozenset,
+    ratios: Sequence[float],
+    screen_heights: Sequence[float],
+    tolerance: float,
+    max_levels: int,
+) -> List[DecimationResult]:
+    """Chaîne de la végétation : sous-ensembles de cartes agrandies + bois décimé puis élagué."""
+    base = mesh.triangle_count
+    out = [DecimationResult(mesh, base, 0, 0.0, "target")]
+    lo, hi = mesh.bounds()
+    size = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    atlas_tris = [t for t in range(len(mesh.tris)) if mesh.mats[t] in atlas]
+    cards = atlas_cards(mesh, atlas_tris)
+    wood = submesh(mesh, [t for t in range(len(mesh.tris)) if mesh.mats[t] not in atlas])
+    order = _card_order(len(cards))
+    wood_base = wood.triangle_count
+    for level in range(1, min(len(ratios), max_levels)):
+        ratio = ratios[level]
+        cap = lod_cap(base, ratio, tolerance)
+        kept = max(1, int(math.floor(len(cards) * ratio + 0.5))) if cards else 0
+        factor = min(MAX_CARD_SCALE, math.sqrt(len(cards) / kept)) if kept else 1.0
+        leaves = _scaled_cards(mesh, cards, order[:kept], factor)
+        wood_target = max(1, int(math.floor(wood_base * ratio + 0.5))) if wood_base else 0
+        res = decimate(wood, wood_target, lod_max_error(size, level, screen_heights) * LOD_ERROR_RELAX) if wood_base else DecimationResult(wood, 0, 0, 0.0, "target")
+        trimmed = _prune_shells(res.mesh, max(wood_target, cap - leaves.triangle_count))
+        lod = join([trimmed, leaves])
+        if lod.triangle_count > cap:
+            break
+        stopped = res.stopped_by if trimmed.triangle_count == res.mesh.triangle_count else "pruned"
+        out.append(DecimationResult(lod, int(math.floor(base * ratio + 0.5)), res.collapses, res.max_error, stopped))
+        wood = trimmed
+    return out
+
+
+def build_lods(
+    mesh: TriMesh,
+    ratios: Sequence[float],
+    screen_heights: Sequence[float],
+    *,
+    tolerance: float = 1.25,
+    category: Optional[str] = None,
+    materials: Sequence[str] = (),
+    max_levels: Optional[int] = None,
+) -> List[DecimationResult]:
+    """Chaîne de LOD stricte : LOD0 = ``mesh`` ; chaque niveau suivant sous son plafond, sinon la
+    chaîne s'arrête (voir l'en-tête du module). ``max_levels`` borne le nombre de niveaux maillés."""
+    from .normalize import atlas_slots
+
+    limit = len(ratios) if max_levels is None else max(1, min(len(ratios), max_levels))
+    if category in VEGETATION_CATEGORIES:
+        return build_vegetation_lods(mesh, atlas_slots(materials), ratios, screen_heights, tolerance, limit)
     lo, hi = mesh.bounds()
     size = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
     base = mesh.triangle_count
     out = [DecimationResult(mesh, base, 0, 0.0, "target")]
-    for level in range(1, len(ratios)):
+    for level in range(1, limit):
         target = max(1, int(math.floor(base * ratios[level] + 0.5)))
-        out.append(decimate(out[-1].mesh, target, lod_max_error(size, level, screen_heights)))
+        err = lod_max_error(size, level, screen_heights)
+        cap = lod_cap(base, ratios[level], tolerance)
+        res = decimate(out[-1].mesh, target, err)
+        if res.mesh.triangle_count > cap:
+            more = decimate(res.mesh, cap, err * LOD_ERROR_RELAX)
+            res = DecimationResult(more.mesh, target, res.collapses + more.collapses, max(res.max_error, more.max_error), "relaxed" if more.mesh.triangle_count <= cap else more.stopped_by)
+        if res.mesh.triangle_count > cap:
+            break
+        out.append(res)
     return out
 
 
@@ -391,10 +544,6 @@ DEFAULT_COLOR = (0.50, 0.50, 0.50)
 
 #: Familles dont la teinte peut varier par instance (végétation).
 TINTABLE_FAMILIES = frozenset({"foliage", "leaves", "grass", "plant", "moss"})
-
-
-def pbr_family(pbr_class: str) -> str:
-    return pbr_class.split(".", 1)[0].split("_", 1)[0].split("-", 1)[0]
 
 
 def family_color(pbr_class: str) -> Tuple[float, float, float]:
@@ -703,6 +852,10 @@ __all__ = [
     "fit_primitive",
     "lod_max_error",
     "pbr_family",
+    "build_vegetation_lods",
+    "join",
+    "lod_cap",
+    "submesh",
     "plan_collision",
     "proxies",
 ]

@@ -8,13 +8,14 @@
  *   terrain/splat_0.png        poids des couches 0..3 (RGBA), splat_1.png pour 4..7
  *   instances/chunk_X_Z.bin    transforms float32 LE (TRS_F32_10) de tous les lots du chunk, puis teintes
  *   assets/<id>/lodN.glb       maillages (ou URL distantes mises en cache par sha256)
+ *   assets/<id>/imposter_*.png atlas de l'imposteur (baseColor, normal)
  *   materials/<id>/*.png       textures PBR (baseColor, normal, orm)
  *
  * Fichier GELÉ (voir ARCHITECTURE.md §9).
  */
 import { z } from "zod";
 import { AabbSchema, SeedSchema, Sha256Schema, SlugSchema, Vec3Schema } from "./core";
-import { CollisionSchema, MaterialDefSchema } from "./catalog";
+import { AssetImposterSchema, CollisionSchema, MaterialDefSchema, ProxyShapeSchema, UvModeSchema } from "./catalog";
 import {
   INSTANCE_LAYOUT,
   InstanceLayerSchema,
@@ -26,7 +27,7 @@ import {
 } from "./world";
 
 export const WORLD_PACKAGE_FORMAT = "terraloom.world" as const;
-export const WORLD_PACKAGE_FORMAT_VERSION = "1.0" as const;
+export const WORLD_PACKAGE_FORMAT_VERSION = "2.0" as const;
 export const WORLD_PACKAGE_MANIFEST_NAME = "world.json" as const;
 
 export const ExportTargetSchema = z.enum(["godot", "unity", "unreal", "generic"]);
@@ -53,10 +54,20 @@ export const PackageAssetSchema = z.object({
       sha256: Sha256Schema.nullable(),
     }),
   ),
+  /**
+   * Dernier niveau de détail (voir `AssetImposterSchema`) ; ses URI sont, comme celles des LOD, relatives
+   * au manifeste OU absolues. null : la chaîne s'arrête au dernier LOD maillé.
+   */
+  imposter: AssetImposterSchema.nullable(),
   collision: CollisionSchema,
   bounds: AabbSchema,
-  /** Liaison définitive emplacement -> matériau (résolue par le solveur selon style/biome). */
-  materialBindings: z.array(z.object({ slot: SlugSchema, materialId: SlugSchema })),
+  /** Formes de remplacement quand aucun LOD n'est disponible (au lieu de la boîte englobante). */
+  proxy: z.array(ProxyShapeSchema).max(8),
+  /**
+   * Liaison définitive emplacement -> matériau (résolue par le solveur selon style/biome), avec la
+   * convention UV de l'emplacement : `metric` applique l'échelle 1 / tilingM, `atlas` aucune.
+   */
+  materialBindings: z.array(z.object({ slot: SlugSchema, materialId: SlugSchema, uvMode: UvModeSchema })),
   castShadows: z.boolean(),
 });
 export type PackageAsset = z.infer<typeof PackageAssetSchema>;

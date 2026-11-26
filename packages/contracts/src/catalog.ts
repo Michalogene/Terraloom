@@ -19,7 +19,9 @@ import {
   Unit01Schema,
   Vec2Schema,
   Vec3Schema,
+  WeatherSchema,
 } from "./core";
+import { ReferenceBlueprintSchema } from "./blueprint";
 
 // =====================================================================================
 // STANDARD D'ASSET — les règles que le blender-sdk FORCE (le LLM ne peut pas les violer)
@@ -34,6 +36,25 @@ export const ASSET_STANDARD = {
   pivotToleranceM: 0.01,
   /** Ratios de triangles des LOD générés automatiquement (LOD0 = 1). */
   lodTriangleRatios: [1, 0.5, 0.2, 0.06],
+  /**
+   * LOD stricts : le niveau n compte au plus ceil(triangles(LOD0) × lodTriangleRatios[n] × lodRatioTolerance)
+   * triangles. Contrôlé par `lodChainIssues` (contrats) et la porte G1 `lod.chain` (blender-sdk).
+   */
+  lodRatioTolerance: 1.25,
+  /**
+   * Catégories dont la chaîne de LOD se termine obligatoirement par un imposteur (`AssetManifest.imposter`).
+   * Le blender-sdk leur produit au plus trois niveaux maillés : l'imposteur tient lieu du quatrième.
+   * Une chaîne peut être plus courte que `lodTriangleRatios` : un asset simple (un cube) qui ne tient pas
+   * sous un plafond sans erreur visible s'arrête là, il ne garde jamais un niveau trop lourd.
+   */
+  imposterCategories: ["vegetation_tree"],
+  /** Imposteur produit par défaut : nombre de vues autour de +Y et côté d'une vue (px). */
+  imposterViews: 8,
+  imposterFramePx: 256,
+  /** Seuil de découpe alpha par défaut (valeur par défaut de glTF `alphaCutoff`). */
+  alphaCutoffDefault: 0.5,
+  /** Vignettes normalisées d'un asset (§2.2, étape 9), dans cet ordre. */
+  thumbnailViews: ["front", "three_quarter", "top", "silhouette"],
   /** Fraction de la hauteur d'écran sous laquelle on passe au LOD suivant. */
   lodScreenHeights: [0.35, 0.15, 0.05, 0.015],
   /** Budget de triangles LOD0 par catégorie. */
@@ -74,8 +95,19 @@ export type AssetCategory = z.infer<typeof AssetCategorySchema>;
 // ---------- matériaux PBR ----------
 
 /**
+ * Rendu de la couverture d'un matériau (glTF `alphaMode`) :
+ *  - opaque : l'alpha de baseColor est ignoré ;
+ *  - mask   : découpe nette, le pixel est rejeté si alpha(baseColor) < `alphaCutoff` (feuillage, grillages).
+ * Sans texture baseColor, le rendu de secours reste opaque. Pas de mode « blend » : le tri des
+ * transparences casse l'instanciation massive et n'apporte rien au feuillage.
+ */
+export const AlphaModeSchema = z.enum(["opaque", "mask"]);
+export type AlphaMode = z.infer<typeof AlphaModeSchema>;
+
+/**
  * Matériau PBR externe (textures CC0 type ambientCG / Poly Haven), lié aux assets par `pbrClass`.
- * Convention de textures : baseColor sRGB ; normal OpenGL (+Y) ; ORM = R:occlusion G:rugosité B:métal.
+ * Convention de textures : baseColor sRGB (alpha = couverture si `alphaMode` = mask) ; normal OpenGL (+Y) ;
+ * ORM = R:occlusion G:rugosité B:métal.
  */
 export const MaterialDefSchema = z.object({
   id: SlugSchema,
@@ -89,8 +121,15 @@ export const MaterialDefSchema = z.object({
     height: z.string().nullable(),
     emissive: z.string().nullable(),
   }),
-  /** Taille monde (m) d'une répétition de texture. */
+  /** Taille monde (m) d'une répétition de texture. Ignorée par les emplacements en UV `atlas`. */
   tilingM: z.number().positive(),
+  alphaMode: AlphaModeSchema,
+  /** Seuil de découpe (0..1), utilisé seulement en mode mask. */
+  alphaCutoff: Unit01Schema,
+  /** Rendu des deux faces (cartes de feuillage, voiles) ; sinon élimination des faces arrière. */
+  doubleSided: z.boolean(),
+  /** Part de lumière transmise à travers la surface, 0..1 (feuilles fines éclairées par l'arrière) ; 0 = aucune. */
+  translucency: Unit01Schema,
   /** Rendu de secours sans textures (chargement, mocks, LOD lointain). */
   fallback: z.object({
     baseColor: ColorSchema,
@@ -106,10 +145,21 @@ export const MaterialDefSchema = z.object({
 });
 export type MaterialDef = z.infer<typeof MaterialDefSchema>;
 
+/**
+ * Convention des UV d'un emplacement :
+ *  - metric : 1 unité UV = 1 m de surface (dépliage à densité de texels constante, 512 px/m) ;
+ *             l'assemblage applique l'échelle 1 / `MaterialDef.tilingM` (textures répétées) ;
+ *  - atlas  : UV dans [0, 1] sur une texture unique (atlas de feuilles, décalcomanie) ;
+ *             aucune répétition, `tilingM` ignoré.
+ */
+export const UvModeSchema = z.enum(["metric", "atlas"]);
+export type UvMode = z.infer<typeof UvModeSchema>;
+
 /** Emplacement matériau d'un asset. `slot` = nom exact du matériau dans le GLB. */
 export const MaterialSlotSchema = z.object({
   slot: SlugSchema,
   pbrClass: SlugSchema,
+  uvMode: UvModeSchema,
   /** Matériau utilisé si le style/biome n'en impose pas. */
   defaultMaterialId: SlugSchema.nullable(),
   /** L'instance peut-elle moduler la couleur (teinte par instance) ? */
@@ -167,6 +217,52 @@ export const LodLevelSchema = z.object({
   sha256: Sha256Schema.nullable(),
 });
 export type LodLevel = z.infer<typeof LodLevelSchema>;
+
+/** Une carte de l'imposteur (fichier PNG relatif à `CatalogSnapshot.baseUrl`). */
+export const ImposterMapSchema = z.object({
+  uri: z.string().min(1),
+  bytes: z.number().int().nonnegative().nullable(),
+  sha256: Sha256Schema.nullable(),
+});
+export type ImposterMap = z.infer<typeof ImposterMapSchema>;
+
+/**
+ * Imposteur : dernier niveau de détail d'un asset lointain. Un quadrilatère tourné vers la caméra
+ * (rotation autour de +Y seulement) affiche la vue précalculée la plus proche de l'angle de vue.
+ *  - atlas : grille de `columns` colonnes et ceil(views / columns) lignes de vues carrées de `framePx` px ;
+ *    la vue k montre l'asset depuis l'azimut k × 360° / views (0° = caméra côté −Z, face avant de l'asset ;
+ *    sens horaire vu du dessus, 90° = caméra côté +X), caméra orthographique horizontale ;
+ *    elle occupe la colonne k % columns, ligne floor(k / columns), ligne 0 en haut de l'image ;
+ *  - baseColor : RGBA sRGB, alpha = couverture (découpe à `ASSET_STANDARD.alphaCutoffDefault`) ;
+ *    normal : facultatif, OpenGL, dans le repère de la vue ;
+ *  - quadrilatère : largeur sizeM[0] centrée sur le pivot, de Y = 0 à Y = sizeM[1].
+ * Il prend le relais quand le dernier LOD maillé passe sous son `minScreenHeight`, et disparaît sous
+ * le sien (0 = jamais).
+ */
+export const AssetImposterSchema = z.object({
+  kind: z.literal("billboard"),
+  views: z.number().int().min(1).max(32),
+  columns: z.number().int().min(1).max(32),
+  framePx: z.number().int().min(16).max(2048),
+  sizeM: z.tuple([z.number().positive(), z.number().positive()]),
+  baseColor: ImposterMapSchema,
+  normal: ImposterMapSchema.nullable(),
+  minScreenHeight: Unit01Schema,
+});
+export type AssetImposter = z.infer<typeof AssetImposterSchema>;
+
+export const ThumbnailViewSchema = z.enum(ASSET_STANDARD.thumbnailViews);
+export type ThumbnailView = z.infer<typeof ThumbnailViewSchema>;
+
+/** Vignette normalisée d'un asset (PNG relatif à `CatalogSnapshot.baseUrl`). */
+export const AssetThumbnailSchema = z.object({
+  view: ThumbnailViewSchema,
+  uri: z.string().min(1),
+  widthPx: z.number().int().positive(),
+  heightPx: z.number().int().positive(),
+  sha256: Sha256Schema.nullable(),
+});
+export type AssetThumbnail = z.infer<typeof AssetThumbnailSchema>;
 
 export const CollisionSchema = z.object({
   type: z.enum(["none", "box", "capsule", "convex", "trimesh"]),
@@ -274,13 +370,20 @@ export const AssetManifestSchema = z.object({
   styleIds: z.array(SlugSchema),
   /** Boîte englobante locale en mètres ; `bounds.min[1]` vaut 0 (pivot à la base). */
   bounds: AabbSchema,
-  /** LOD0 en premier. Peut être vide tant que les GLB ne sont pas publiés : le viewer utilise alors `proxy`. */
-  lods: z.array(LodLevelSchema).max(5),
+  /**
+   * LOD0 en premier, niveaux 0, 1, 2... consécutifs et soumis aux plafonds stricts (`lodChainIssues`).
+   * Peut être vide tant que les GLB ne sont pas publiés : le viewer utilise alors `proxy`.
+   */
+  lods: z.array(LodLevelSchema).max(ASSET_STANDARD.lodTriangleRatios.length),
+  /** Dernier niveau, après le dernier LOD maillé ; obligatoire pour `ASSET_STANDARD.imposterCategories` dès qu'il y a des LOD. */
+  imposter: AssetImposterSchema.nullable(),
   collision: CollisionSchema,
   sockets: z.array(SocketSchema),
   materialSlots: z.array(MaterialSlotSchema).max(ASSET_STANDARD.maxMaterialSlots),
   placement: PlacementProfileSchema,
   proxy: z.array(ProxyShapeSchema).min(1).max(8),
+  /** Vignettes normalisées, au plus une par vue ([] tant qu'elles ne sont pas publiées). */
+  thumbnails: z.array(AssetThumbnailSchema).max(ASSET_STANDARD.thumbnailViews.length),
   castShadows: z.boolean(),
   recipe: AssetRecipeSchema.nullable(),
   license: LicenseSchema,
@@ -391,9 +494,6 @@ export type StyleKit = z.infer<typeof StyleKitSchema>;
 
 // ---------- presets d'éclairage ----------
 
-export const WeatherSchema = z.enum(["clear", "partly_cloudy", "overcast", "fog", "rain", "storm", "snow"]);
-export type Weather = z.infer<typeof WeatherSchema>;
-
 export const LightingPresetSchema = z.object({
   id: SlugSchema,
   title: z.string().min(1),
@@ -424,6 +524,8 @@ export const CatalogSnapshotSchema = z.object({
   styleKits: z.array(StyleKitSchema),
   lightingPresets: z.array(LightingPresetSchema),
   generators: z.array(GeneratorSpecSchema),
+  /** Blueprints de référence (exemples d'intentions validées). Hors de `CatalogKind`, gelé avec Supabase. */
+  blueprints: z.array(ReferenceBlueprintSchema),
 });
 export type CatalogSnapshot = z.infer<typeof CatalogSnapshotSchema>;
 

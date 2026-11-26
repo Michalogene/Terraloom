@@ -13,20 +13,28 @@ import math
 
 from . import paths
 from .constants import (
+    ALPHA_MODES,
     COLLISION_TYPES,
     CONTRACTS_MAJOR,
     FORMAT,
     FORMAT_VERSION,
     HEIGHTMAP_ENCODING,
+    IMPOSTER_KINDS,
+    IMPOSTER_MAX_FRAME_PX,
+    IMPOSTER_MAX_VIEWS,
+    IMPOSTER_MIN_FRAME_PX,
     INSTANCE_LAYERS,
     INSTANCE_LAYOUT,
     INSTANCE_STRIDE,
     LOCAL_LIGHT_TYPES,
     MATERIAL_MAPS,
+    MAX_PROXIES,
     MAX_TERRAIN_LAYERS,
+    PROXY_PRIMITIVES,
     ROAD_NODE_KINDS,
     SKY_MODELS,
     TONEMAPPERS,
+    UV_MODES,
 )
 from .context import TerraloomImportError
 
@@ -313,6 +321,49 @@ def _check_materials(m: dict) -> None:
         _tuple(f.get("baseColor"), 3, p + ".fallback.baseColor", 0, 1)
         _num(f, "roughness", p + ".fallback", 0, 1)
         _num(f, "metallic", p + ".fallback", 0, 1)
+        _one_of(d, "alphaMode", p, ALPHA_MODES)
+        _num(d, "alphaCutoff", p, 0, 1)
+        _bool(d, "doubleSided", p)
+        _num(d, "translucency", p, 0, 1)
+
+
+def _check_imposter(a: dict, p: str) -> None:
+    """Imposteur (``AssetImposterSchema``) : vérifié, pas encore affiché par cet importeur."""
+    if "imposter" not in a:
+        raise _bad(p + ".imposter", "champ manquant (imposteur ou null)")
+    im = a["imposter"]
+    if im is None:
+        return
+    ip = p + ".imposter"
+    _obj(im, ip)
+    _one_of(im, "kind", ip, IMPOSTER_KINDS)
+    _int(im, "views", ip, 1, IMPOSTER_MAX_VIEWS)
+    _int(im, "columns", ip, 1, IMPOSTER_MAX_VIEWS)
+    _int(im, "framePx", ip, IMPOSTER_MIN_FRAME_PX, IMPOSTER_MAX_FRAME_PX)
+    _tuple(im.get("sizeM"), 2, ip + ".sizeM", 1e-6)
+    _num(im, "minScreenHeight", ip, 0, 1)
+    for key in ("baseColor", "normal"):
+        if key not in im:
+            raise _bad(ip + "." + key, "champ manquant (carte ou null)")
+        mp = im[key]
+        if mp is None and key == "normal":
+            continue
+        _obj(mp, ip + "." + key)
+        _relative_or_url(mp, "uri", ip + "." + key)
+        _sha(mp, "sha256", ip + "." + key)
+
+
+def _check_proxy(a: dict, p: str) -> None:
+    shapes = _arr(a, "proxy", p)
+    if len(shapes) > MAX_PROXIES:
+        raise _bad(p + ".proxy", str(len(shapes)) + " formes (au plus " + str(MAX_PROXIES) + ")")
+    for k, s in enumerate(shapes):
+        sp = p + ".proxy[" + str(k) + "]"
+        _obj(s, sp)
+        _one_of(s, "primitive", sp, PROXY_PRIMITIVES)
+        _tuple(s.get("size"), 3, sp + ".size", 0)
+        _tuple(s.get("offset"), 3, sp + ".offset")
+        _tuple(s.get("color"), 3, sp + ".color", 0, 1)
 
 
 def _check_assets(m: dict) -> None:
@@ -344,6 +395,9 @@ def _check_assets(m: dict) -> None:
             _obj(binding, bp)
             _slug(binding, "slot", bp)
             _slug(binding, "materialId", bp)
+            _one_of(binding, "uvMode", bp, UV_MODES)
+        _check_imposter(a, p)
+        _check_proxy(a, p)
 
 
 def _check_batches(m: dict) -> None:

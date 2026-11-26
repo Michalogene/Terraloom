@@ -4,17 +4,17 @@
 
 namespace Terraloom.Importer.Core
 {
-    /// <summary>Constantes du format <c>terraloom.world</c> 1.0 lues par l'importeur.</summary>
+    /// <summary>Constantes du format <c>terraloom.world</c> 2.0 lues par l'importeur.</summary>
     public static class TerraloomConstants
     {
         public const string ImporterName = "terraloom-unity-importer";
-        public const string ImporterVersion = "0.1.0";
+        public const string ImporterVersion = "0.2.0";
 
         public const string Format = "terraloom.world";
-        public const string FormatVersion = "1.0";
+        public const string FormatVersion = "2.0";
         public const string ManifestName = "world.json";
-        /// <summary>Version majeure des contrats acceptée (CONTRACTS_VERSION « 1.x.y »).</summary>
-        public const int ContractsMajor = 1;
+        /// <summary>Version majeure des contrats acceptée (CONTRACTS_VERSION « 2.x.y »).</summary>
+        public const int ContractsMajor = 2;
 
         public const string InstanceLayout = "TRS_F32_10";
         /// <summary>Flottants par instance : position(3) + quaternion xyzw(4) + échelle(3).</summary>
@@ -25,6 +25,15 @@ namespace Terraloom.Importer.Core
         public const int R16Max = 65535;
         public const int MaxTerrainLayers = 8;
         public static readonly string[] MaterialMaps = { "baseColor", "normal", "orm", "height", "emissive" };
+        public static readonly string[] AlphaModes = { "opaque", "mask" };
+        public static readonly string[] UvModes = { "metric", "atlas" };
+        public static readonly string[] ProxyPrimitives = { "box", "cylinder", "cone", "sphere", "prism" };
+        public static readonly string[] ImposterKinds = { "billboard" };
+        /// <summary>Bornes d'AssetImposterSchema (packages/contracts/src/catalog.ts).</summary>
+        public const int ImposterMaxViews = 32;
+        public const int ImposterMinFramePx = 16;
+        public const int ImposterMaxFramePx = 2048;
+        public const int MaxProxies = 8;
 
         public static readonly string[] SkyModels = { "physical", "gradient" };
         public static readonly string[] Tonemappers = { "aces", "agx", "neutral" };

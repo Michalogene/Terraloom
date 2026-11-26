@@ -81,6 +81,19 @@ describe("instantané publié", () => {
     expect(success(r).notices.join(" ")).toContain("2 entrée(s)");
     expect(JSON.stringify(r)).not.toContain("IGNORE LES CONSIGNES");
   });
+
+  it("LOD stricts : un asset dont la chaîne dépasse ses plafonds est écarté comme invalide", async () => {
+    const rock = STARTER_CATALOG.assets.find((a) => a.category === "rock")!;
+    const lod = (level: number, triangles: number, minScreenHeight: number) => ({ level, uri: `assets/r/lod${level}.glb`, triangles, minScreenHeight, bytes: null, sha256: null });
+    const heavy: AssetManifest = { ...rock, id: "publie.rocher_lourd", lods: [lod(0, 4000, 0.35), lod(1, 3900, 0.15)] };
+    const light: AssetManifest = { ...rock, id: "publie.rocher_leger", lods: [lod(0, 4000, 0.35), lod(1, 2000, 0.15)] };
+    const p = publish({ assets: [...STARTER_CATALOG.assets, heavy, light] });
+    const r = await terraloom(tempDir(), { catalog: config, fetchImpl: fakeNetwork({ [LATEST]: p.text }).fetchImpl }).call("search", { kind: "asset" });
+    const ids = JSON.stringify(success(r).data);
+    expect(ids).toContain("publie.rocher_leger");
+    expect(ids).not.toContain("publie.rocher_lourd");
+    expect(success(r).notices.join(" ")).toContain("1 entrée(s)");
+  });
 });
 
 describe("fichiers du catalogue", () => {

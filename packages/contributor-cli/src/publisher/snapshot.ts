@@ -214,7 +214,10 @@ export function assembleSnapshot(input: SnapshotInput): SnapshotResult {
     return r.success ? { ok: true, value: r.data } : { ok: false, reason: "fiche du SDK hors contrat" };
   });
 
-  const content = { baseUrl: input.baseUrl, assets, materials, biomes, styleKits, lightingPresets, generators };
+  // Les blueprints de référence ne viennent pas de la base (CatalogKind gelé avec Supabase) : liste vide,
+  // comptée dans l'empreinte comme le fait le chargeur de l'agent.
+  const blueprints: CatalogSnapshot["blueprints"] = [];
+  const content = { baseUrl: input.baseUrl, assets, materials, biomes, styleKits, lightingPresets, generators, blueprints };
   const version = `c${sha256Hex(canonical(content)).slice(0, 20)}`;
   const same = input.previous?.version === version;
   const snapshot = CatalogSnapshotSchema.safeParse({ version, generatedAt: same ? (input.previous as CatalogSnapshot).generatedAt : input.now, ...content });

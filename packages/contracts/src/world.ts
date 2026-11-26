@@ -13,8 +13,9 @@ import {
   Unit01Schema,
   Vec2Schema,
   Vec3Schema,
+  WeatherSchema,
 } from "./core";
-import { AssetManifestSchema, MaterialDefSchema, WeatherSchema } from "./catalog";
+import { AssetManifestSchema, MaterialDefSchema } from "./catalog";
 import { RoadClassSchema, SettlementKindSchema } from "./blueprint";
 
 // =====================================================================================

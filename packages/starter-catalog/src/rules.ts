@@ -6,13 +6,21 @@ import type { BiomeRule, Color, LightingPreset, MaterialDef, Range, ScatterLayer
 
 // ---------- matériaux (rendu de secours, aucune texture) ----------
 
+/** Classes rendues en cartes à découpe alpha, double face, éclairées par l'arrière (et dépliées en atlas). */
+export const isFoliageClass = (pbrClass: string): boolean => pbrClass.startsWith("foliage.");
+
 function material(id: string, title: string, pbrClass: string, baseColor: Color, roughness: number, metallic: number, tilingM: number): MaterialDef {
+  const foliage = isFoliageClass(pbrClass);
   return {
     id,
     title,
     pbrClass,
     maps: { baseColor: null, normal: null, orm: null, height: null, emissive: null },
     tilingM,
+    alphaMode: foliage ? "mask" : "opaque",
+    alphaCutoff: 0.5,
+    doubleSided: foliage,
+    translucency: foliage ? 0.35 : 0,
     fallback: { baseColor, roughness, metallic },
     resolutionPx: 2048,
     source: { provider: "procedural", url: null, license: "CC0-1.0" },

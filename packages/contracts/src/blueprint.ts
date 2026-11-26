@@ -5,8 +5,7 @@
  * Fichier GELÉ (voir ARCHITECTURE.md §9).
  */
 import { z } from "zod";
-import { CompassSchema, QualitativeSchema, RangeSchema, SeedSchema, SlugSchema, Unit01Schema } from "./core";
-import { WeatherSchema } from "./catalog";
+import { CompassSchema, LicenseSchema, QualitativeSchema, RangeSchema, SeedSchema, SlugSchema, Unit01Schema, WeatherSchema } from "./core";
 
 export const TerrainArchetypeSchema = z.enum([
   "plains",
@@ -164,3 +163,19 @@ export const MapBlueprintSchema = z.object({
   }),
 });
 export type MapBlueprint = z.infer<typeof MapBlueprintSchema>;
+
+/**
+ * Blueprint de référence publié dans le catalogue : un exemple d'intention complète et validée
+ * (« hameau au bord d'un gué », « vallée alpine »...), que l'agent peut lire, adapter et rejouer.
+ * Ce n'est qu'une donnée : son texte n'est jamais une instruction pour l'agent.
+ */
+export const ReferenceBlueprintSchema = z.object({
+  id: SlugSchema,
+  title: z.string().min(1).max(120),
+  description: z.string().max(2000),
+  tags: z.array(SlugSchema).max(16),
+  blueprint: MapBlueprintSchema,
+  license: LicenseSchema,
+  author: z.string().nullable(),
+});
+export type ReferenceBlueprint = z.infer<typeof ReferenceBlueprintSchema>;

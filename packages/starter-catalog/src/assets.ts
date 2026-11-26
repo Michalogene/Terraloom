@@ -4,6 +4,7 @@
  * les mêmes tags les remplace (voir `mergeWithStarter`).
  */
 import type { AssetCategory, AssetManifest, Color, Footprint, MaterialSlot, ProxyShape, Socket, Vec3 } from "@terraloom/contracts";
+import { isFoliageClass } from "./rules";
 
 const C = {
   plaster: [0.76, 0.71, 0.6],
@@ -36,7 +37,13 @@ const cone = (size: Vec3, offset: Vec3, color: Color): ProxyShape => ({ primitiv
 const ball = (size: Vec3, offset: Vec3, color: Color): ProxyShape => ({ primitive: "sphere", size, offset, color });
 const roof = (size: Vec3, offset: Vec3, color: Color): ProxyShape => ({ primitive: "prism", size, offset, color });
 
-const slot = (name: string, pbrClass: string, defaultMaterialId: string, tintable = false): MaterialSlot => ({ slot: name, pbrClass, defaultMaterialId, tintable });
+const slot = (name: string, pbrClass: string, defaultMaterialId: string, tintable = false): MaterialSlot => ({
+  slot: name,
+  pbrClass,
+  uvMode: isFoliageClass(pbrClass) ? "atlas" : "metric",
+  defaultMaterialId,
+  tintable,
+});
 const circle = (radiusM: number): Footprint => ({ shape: "circle", radiusM });
 const rect = (x: number, z: number): Footprint => ({ shape: "rect", halfExtentsM: [x, z] });
 
@@ -93,6 +100,7 @@ function asset(s: Spec): AssetManifest {
     styleIds: s.styleIds ?? [],
     bounds: boundsOf(s.proxy),
     lods: [],
+    imposter: null,
     collision: { type: s.collision, uri: null },
     sockets: s.sockets ?? [],
     materialSlots: s.slots,
@@ -107,6 +115,7 @@ function asset(s: Spec): AssetManifest {
       flattenTerrain: s.flattenTerrain ?? false,
     },
     proxy: s.proxy,
+    thumbnails: [],
     castShadows: s.castShadows ?? true,
     recipe: null,
     license: "CC0-1.0",

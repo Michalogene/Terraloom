@@ -234,7 +234,7 @@ describe("World Package — monde simulé", async () => {
       expect(a.castShadows).toBe(src.castShadows);
       expect(a.lods).toEqual([]); // le catalogue simulé n'a aucun GLB
       // Chaque emplacement est lié à son matériau par défaut (tous présents dans la palette simulée).
-      expect(a.materialBindings).toEqual(src.materialSlots.map((s) => ({ slot: s.slot, materialId: s.defaultMaterialId })));
+      expect(a.materialBindings).toEqual(src.materialSlots.map((s) => ({ slot: s.slot, materialId: s.defaultMaterialId, uvMode: s.uvMode })));
     }
   });
 
@@ -463,7 +463,7 @@ describe("World Package — cas particuliers", () => {
     leaves.defaultMaterialId = null;
     leaves.pbrClass = "foliage.nowhere";
     const m = (await buildWorldPackage(s, "generic", { embedAssets: false })).manifest;
-    expect(m.assets.find((a) => a.id === oak.id)!.materialBindings).toEqual([{ slot: "bark", materialId: "bark.aa.first" }]);
+    expect(m.assets.find((a) => a.id === oak.id)!.materialBindings).toEqual([{ slot: "bark", materialId: "bark.aa.first", uvMode: "metric" }]);
   });
 
   it("refuse une solution incohérente avec un code stable", async () => {
@@ -493,7 +493,7 @@ describe("World Package — cas particuliers", () => {
     expect((await expectPackageError(exporter.export(nanJson, { embedAssets: false }), "solution.invalid")).path).toBe("$.lighting.sun.illuminanceLux");
 
     const future = clone();
-    future.contractsVersion = "2.0.0";
+    future.contractsVersion = "3.0.0";
     await expectPackageError(exporter.export(future, { embedAssets: false }), "solution.contracts_mismatch");
   });
 

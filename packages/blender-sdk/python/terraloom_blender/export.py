@@ -8,11 +8,14 @@ glTF : Y en haut, mètres, base en Y = 0, façade vers −Z) :
     la normale ou l'UV diffère (arête vive, couture de carte UV) ; indices 16 ou 32 bits ;
   - un matériau par emplacement, nommé EXACTEMENT par sa classe PBR (``MaterialSlot.slot``), sans
     aucune texture : couleur de secours de la famille, double face si l'emplacement a des bords
-    ouverts ; ``extras.terraloom.pbrClass`` ;
+    ouverts ; ``extras.terraloom.pbrClass`` et ``extras.terraloom.uvMode`` ; un emplacement en
+    atlas (feuillage) est en ``alphaMode`` MASK (seuil ``ASSET_STANDARD.alphaCutoffDefault``) et
+    double face ;
   - un nœud enfant « socket.<id> » par socket (translation, rotation [x, y, z, w]) avec le socket
     complet dans ``extras.terraloom.socket`` ;
-  - UV : 1 unité = 1 m de surface, V inversé à l'écriture (glTF a son origine en haut à gauche) ;
-    l'assemblage applique l'échelle 1 / ``MaterialDef.tilingM``.
+  - UV métriques : 1 unité = 1 m de surface, V inversé à l'écriture (glTF a son origine en haut à
+    gauche) ; l'assemblage applique l'échelle 1 / ``MaterialDef.tilingM``. UV d'atlas : [0, 1]²,
+    écrites (u, 1 − v), sans répétition.
 Les octets ne dépendent que de l'asset (ordre d'insertion fixe, aucune date) : deux exports du
 même asset sur la même machine sont identiques.
 
@@ -33,7 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from .generators.registry import validate_json_schema
 from .lods import TINTABLE_FAMILIES, CollisionPlan, family_color, pbr_family
 from .metrics import sha256_hex, tidy, tidy_vec
-from .normalize import TriMesh
+from .normalize import TriMesh, uv_mode
 from .ops.core import Issue
 from .validate import CATEGORIES, STANDARD
 
@@ -48,7 +51,8 @@ FLOAT = 5126
 UNSIGNED_SHORT = 5123
 UNSIGNED_INT = 5125
 
-LICENSES = ("CC0-1.0", "CC-BY-4.0", "MIT", "Apache-2.0")
+#: ``LicenseSchema`` des contrats : le contenu du catalogue est dans le domaine public.
+LICENSES = ("CC0-1.0",)
 SLUG_PATTERN = r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$"
 
 
@@ -141,12 +145,14 @@ def write_asset_glb(
     normal_data: List[float] = []
     uv_data: List[float] = []
     per_slot: List[List[int]] = [[] for _ in materials]
+    atlas = [uv_mode(m) == "atlas" for m in materials]
     for t, tri in enumerate(mesh.tris):
+        flip = atlas[mesh.mats[t]]
         for k in range(3):
             v = tri[k]
             n = normals[t][k]
             u = uvs[t][k]
-            attrs = (_round32(n[0]), _round32(n[1]), _round32(n[2]), _round32(u[0]), _round32(-u[1]))
+            attrs = (_round32(n[0]), _round32(n[1]), _round32(n[2]), _round32(u[0]), _round32(1.0 - u[1] if flip else -u[1]))
             key = (v, attrs)
             idx = key_index.get(key)
             if idx is None:
@@ -171,18 +177,20 @@ def write_asset_glb(
     primitives = []
     for slot, name in enumerate(materials):
         color = family_color(name)
-        gl_materials.append(
-            {
-                "name": name,
-                "pbrMetallicRoughness": {
-                    "baseColorFactor": [color[0], color[1], color[2], 1.0],
-                    "metallicFactor": 1.0 if pbr_family(name) in ("metal", "iron", "gold") else 0.0,
-                    "roughnessFactor": 0.4 if pbr_family(name) in ("metal", "iron", "gold", "glass") else 0.85,
-                },
-                "doubleSided": bool(open_slots[slot]),
-                "extras": {"terraloom": {"pbrClass": name}},
-            }
-        )
+        entry: Dict[str, Any] = {
+            "name": name,
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [color[0], color[1], color[2], 1.0],
+                "metallicFactor": 1.0 if pbr_family(name) in ("metal", "iron", "gold") else 0.0,
+                "roughnessFactor": 0.4 if pbr_family(name) in ("metal", "iron", "gold", "glass") else 0.85,
+            },
+            "doubleSided": bool(open_slots[slot] or atlas[slot]),
+            "extras": {"terraloom": {"pbrClass": name, "uvMode": "atlas" if atlas[slot] else "metric"}},
+        }
+        if atlas[slot]:
+            entry["alphaMode"] = "MASK"
+            entry["alphaCutoff"] = STANDARD["alphaCutoffDefault"]
+        gl_materials.append(entry)
         idx = per_slot[slot]
         if not idx:
             continue
@@ -456,7 +464,11 @@ def build_manifest(
     collision: CollisionPlan,
     collision_file: Optional[str],
     proxy: Sequence[Dict[str, Any]],
+    imposter: Optional[Dict[str, Any]] = None,
+    thumbnails: Sequence[Dict[str, Any]] = (),
 ) -> Dict[str, Any]:
+    """``AssetManifest``. ``imposter`` : {views, columns, framePx, sizeM, baseColor, normal} où
+    baseColor et normal sont {file, bytes, sha256} ; ``thumbnails`` : {view, file, widthPx, heightPx, sha256}."""
     category = descriptor["category"]
     lo, hi = mesh.bounds()
     slot_opts = descriptor.get("materials") or {}
@@ -467,11 +479,16 @@ def build_manifest(
             {
                 "slot": name,
                 "pbrClass": name,
+                "uvMode": uv_mode(name),
                 "defaultMaterialId": opt.get("defaultMaterialId"),
                 "tintable": bool(opt.get("tintable", pbr_family(name) in TINTABLE_FAMILIES)),
             }
         )
     aid, ver = descriptor["id"], descriptor["version"]
+
+    def imposter_map(m: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        return None if m is None else {"uri": lod_uri(aid, ver, m["file"]), "bytes": m["bytes"], "sha256": m["sha256"]}
+
     return {
         "id": aid,
         "version": ver,
@@ -493,6 +510,18 @@ def build_manifest(
             }
             for lod in lods
         ],
+        "imposter": None
+        if imposter is None
+        else {
+            "kind": "billboard",
+            "views": imposter["views"],
+            "columns": imposter["columns"],
+            "framePx": imposter["framePx"],
+            "sizeM": [tidy(imposter["sizeM"][0], 4), tidy(imposter["sizeM"][1], 4)],
+            "baseColor": imposter_map(imposter["baseColor"]),
+            "normal": imposter_map(imposter.get("normal")),
+            "minScreenHeight": 0,
+        },
         "collision": {"type": collision.type, "uri": lod_uri(aid, ver, collision_file) if collision_file else None},
         "sockets": [dict(s, position=tidy_vec(s["position"]), rotation=[float(c) for c in s["rotation"]]) for s in sockets],
         "materialSlots": slots,
@@ -500,6 +529,10 @@ def build_manifest(
         "proxy": [
             {"primitive": p["primitive"], "size": tidy_vec(p["size"], 4), "offset": tidy_vec(p["offset"], 4), "color": [tidy(c, 4) for c in p["color"]]}
             for p in proxy
+        ],
+        "thumbnails": [
+            {"view": t["view"], "uri": lod_uri(aid, ver, t["file"]), "widthPx": t["widthPx"], "heightPx": t["heightPx"], "sha256": t["sha256"]}
+            for t in thumbnails
         ],
         "castShadows": bool(descriptor.get("castShadows", category != "vegetation_ground")),
         "recipe": recipe,

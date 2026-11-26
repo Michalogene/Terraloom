@@ -1,7 +1,8 @@
 /**
  * Téléchargeur des fichiers d'un paquet (GLB, textures), branché sur l'exporteur.
  *
- * Un fichier dont l'empreinte est connue (champ `sha256` d'un LOD) est cherché dans le cache puis vérifié.
+ * Un fichier dont l'empreinte est connue (champ `sha256` d'un LOD ou d'une carte d'imposteur) est cherché
+ * dans le cache puis vérifié.
  * Les autres le sont par le fragment d'empreinte que le Publisher met dans leur nom
  * (`baseColor.<16 chiffres>.png`) ; sans ce fragment, le fichier est compté comme non vérifié.
  */
@@ -29,8 +30,12 @@ export function createFileFetcher(
   const stats: FileStats = { verified: 0, unverified: 0, fromCache: 0, bytes: 0 };
   const known = new Map<string, string>();
   const base = catalog.baseUrl.replace(/\/+$/, "");
+  const remember = (uri: string, hash: string | null) => {
+    if (hash) known.set(/^https?:/i.test(uri) ? uri : `${base}/${uri.replace(/^\/+/, "")}`, hash);
+  };
   for (const a of catalog.assets) {
-    for (const l of a.lods) if (l.sha256) known.set(/^https?:/i.test(l.uri) ? l.uri : `${base}/${l.uri.replace(/^\/+/, "")}`, l.sha256);
+    for (const l of a.lods) remember(l.uri, l.sha256);
+    for (const map of [a.imposter?.baseColor, a.imposter?.normal]) if (map) remember(map.uri, map.sha256);
   }
   const fetchBytes: FetchBytes = async (raw, signal) => {
     const url = safeUrl(raw);

@@ -490,7 +490,10 @@ describe.skipIf(!python)("moteur réel (Python pur)", () => {
     expect(out.publication).toMatchObject({ version: 2, drift: null, metricsHash: result.report.metricsHash });
     expect(out.publication.manifest).toMatchObject({ id: "prop.crate_a", version: 2, author: "mira", bounds: { min: [-0.45, 0, -0.45], max: [0.45, 0.8, 0.45] } });
     const names = out.files.map((f) => f.path.replace("assets/prop.crate_a/v2/", ""));
-    expect(names).toEqual(expect.arrayContaining(["lod0.glb", "lod1.glb", "lod2.glb", "lod3.glb", "publication.json"]));
+    // chaîne de LOD stricte : une caisse simple peut s'arrêter au LOD0, chaque niveau du manifeste est publié
+    const levels = out.publication.manifest.lods.map((l) => `lod${l.level}.glb`);
+    expect(levels[0]).toBe("lod0.glb");
+    expect(names).toEqual(expect.arrayContaining([...levels, "publication.json"]));
     expect(names.filter((n) => n.startsWith("thumb_"))).toHaveLength(4);
     expect(names.at(-1)).toBe("publication.json");
 

@@ -26,6 +26,7 @@ import {
   GeneratorSpecSchema,
   TASK_RESULT_SCHEMAS,
   type AssetRecipe,
+  lodChainIssues,
 } from "@terraloom/contracts";
 import { MOCK_GENERATORS } from "@terraloom/contracts/mocks";
 import {
@@ -377,7 +378,7 @@ switch (mode) {
     const tamper = process.env.FAKE_TAMPER;
     if (tamper === "lod") { const p = join(outDir, "lod1.glb"); const d = readFileSync(p); d[d.length - 1] ^= 0xff; writeFileSync(p, d); }
     if (tamper === "report") writeFileSync(join(outDir, "report.json"), JSON.stringify({ passed: true }));
-    if (tamper === "missing") rmSync(join(outDir, "lod2.glb"));
+    if (tamper === "missing") rmSync(join(outDir, "lod1.glb"));
     process.exit(Number(process.env.FAKE_EXIT ?? 0));
   }
   default: write(build("ok", 0)); process.exit(0);
@@ -619,7 +620,11 @@ describe.skipIf(!pure)("moteur Python réel", () => {
     expect(manifest.collision).toEqual({ type: "capsule", uri: null });
     expect(manifest.placement.footprint.shape).toBe("circle");
     expect(manifest.recipe).toEqual(TREE_RECIPE);
-    expect(manifest.lods).toHaveLength(4);
+    // arbre : trois niveaux maillés sous leurs plafonds, puis l'imposteur
+    expect(manifest.lods).toHaveLength(3);
+    expect(lodChainIssues(manifest)).toEqual([]);
+    expect(manifest.imposter).toMatchObject({ kind: "billboard", views: ASSET_STANDARD.imposterViews, columns: 4, minScreenHeight: 0 });
+    expect(manifest.materialSlots.map((s) => s.uvMode)).toEqual(["metric", "atlas"]);
     for (const lod of manifest.lods) {
       const file = run.files.find((f) => f.name === `lod${lod.level}.glb`);
       expect(file?.bytes).toBe(lod.bytes);
@@ -730,7 +735,7 @@ describe.skipIf(!pure)("moteur Python réel", () => {
     const report = await failure(runRecipe(CALIBRATION_RECIPE, { outDir: freshDir("t2"), engine: fakePython, env: fakeEnv("copy", { FAKE_SOURCE: source, FAKE_TAMPER: "report" }) }));
     expect(report).toMatchObject({ code: "runtime.output_invalid", file: "report.json" });
     const missing = await failure(runRecipe(CALIBRATION_RECIPE, { outDir: freshDir("t3"), engine: fakePython, env: fakeEnv("copy", { FAKE_SOURCE: source, FAKE_TAMPER: "missing" }) }));
-    expect((missing as Error).message).toContain("lod2.glb");
+    expect((missing as Error).message).toContain("lod1.glb");
     const intact = await runRecipe(CALIBRATION_RECIPE, { outDir: freshDir("t4"), engine: fakePython, env: fakeEnv("copy", { FAKE_SOURCE: source }) });
     expect(intact.report).toEqual(calibration.report);
     const lying = await failure(runRecipe(CALIBRATION_RECIPE, { outDir: freshDir("t5"), engine: fakePython, env: fakeEnv("copy", { FAKE_SOURCE: source, FAKE_EXIT: "6" }) }));

@@ -8,8 +8,10 @@ import {
   GeneratorSpecSchema,
   LightingPresetSchema,
   MaterialDefSchema,
+  ReferenceBlueprintSchema,
   SlugSchema,
   StyleKitSchema,
+  lodChainIssues,
   type CatalogSnapshot,
 } from "@terraloom/contracts";
 import { canonicalJson } from "@terraloom/world-solver";
@@ -30,7 +32,7 @@ interface EntrySchema<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[] }> } };
 }
 
-const COLLECTIONS = ["assets", "materials", "biomes", "styleKits", "lightingPresets", "generators"] as const;
+const COLLECTIONS = ["assets", "materials", "biomes", "styleKits", "lightingPresets", "generators", "blueprints"] as const;
 /** Une version sert de nom de fichier (`<version>.json`) et figure dans toutes les réponses. */
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/;
 const FIELD = /^[A-Za-z0-9_.]{1,80}$/;
@@ -52,7 +54,8 @@ export function decodeSnapshot(bytes: Uint8Array): Record<string, unknown> {
 export function parseSnapshot(source: Record<string, unknown>): { snapshot: CatalogSnapshot; dropped: DroppedEntry[] } {
   const dropped: DroppedEntry[] = [];
 
-  function collect<T extends { id: string }>(collection: (typeof COLLECTIONS)[number], schema: EntrySchema<T>): T[] {
+  /** `check` : contrôle au-delà de Zod, renvoie le chemin fautif ou null. */
+  function collect<T extends { id: string }>(collection: (typeof COLLECTIONS)[number], schema: EntrySchema<T>, check?: (entry: T) => string | null): T[] {
     const list = source[collection];
     if (list === undefined) return [];
     if (!Array.isArray(list)) {
@@ -62,6 +65,11 @@ export function parseSnapshot(source: Record<string, unknown>): { snapshot: Cata
     const out = new Map<string, T>();
     list.forEach((entry: unknown, index) => {
       const parsed = schema.safeParse(entry);
+      const extra = parsed.success && check ? check(parsed.data) : null;
+      if (parsed.success && extra !== null) {
+        dropped.push({ collection, index, id: parsed.data.id, reason: "invalid", path: FIELD.test(extra) ? extra : null });
+        return;
+      }
       if (parsed.success) {
         if (out.has(parsed.data.id)) dropped.push({ collection, index, id: parsed.data.id, reason: "duplicate", path: null });
         else out.set(parsed.data.id, parsed.data);
@@ -80,12 +88,14 @@ export function parseSnapshot(source: Record<string, unknown>): { snapshot: Cata
       version: source.version as string,
       generatedAt: typeof date === "string" && /^\d{4}-\d{2}-\d{2}T[\d:.]{5,15}Z$/.test(date) ? date : "1970-01-01T00:00:00.000Z",
       baseUrl: typeof source.baseUrl === "string" ? source.baseUrl : "",
-      assets: collect("assets", AssetManifestSchema),
+      // LOD stricts : un asset dont la chaîne dépasse les plafonds est écarté comme invalide.
+      assets: collect("assets", AssetManifestSchema, (a) => lodChainIssues(a)[0]?.path.replace(/\[(\d+)\]/g, ".$1") ?? null),
       materials: collect("materials", MaterialDefSchema),
       biomes: collect("biomes", BiomeRuleSchema),
       styleKits: collect("styleKits", StyleKitSchema),
       lightingPresets: collect("lightingPresets", LightingPresetSchema),
       generators: collect("generators", GeneratorSpecSchema),
+      blueprints: collect("blueprints", ReferenceBlueprintSchema),
     },
     dropped,
   };

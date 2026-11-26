@@ -4,13 +4,13 @@ extends RefCounted
 ## Vérifiées contre les contrats par packages/exporters/test/godot.test.ts.
 
 const IMPORTER_NAME := "terraloom-godot-importer"
-const IMPORTER_VERSION := "0.1.0"
+const IMPORTER_VERSION := "0.2.0"
 
 const FORMAT := "terraloom.world"
-const FORMAT_VERSION := "1.0"
+const FORMAT_VERSION := "2.0"
 const MANIFEST_NAME := "world.json"
-## Version majeure des contrats acceptée (CONTRACTS_VERSION "1.x.y").
-const CONTRACTS_MAJOR := 1
+## Version majeure des contrats acceptée (CONTRACTS_VERSION "2.x.y").
+const CONTRACTS_MAJOR := 2
 
 const INSTANCE_LAYOUT := "TRS_F32_10"
 ## Flottants par instance : position(3) + quaternion xyzw(4) + échelle(3).
@@ -21,6 +21,15 @@ const HEIGHTMAP_ENCODING := "r16-le"
 const R16_MAX := 65535
 const MAX_TERRAIN_LAYERS := 8
 const MATERIAL_MAPS: Array[String] = ["baseColor", "normal", "orm", "height", "emissive"]
+const ALPHA_MODES: Array[String] = ["opaque", "mask"]
+const UV_MODES: Array[String] = ["metric", "atlas"]
+const PROXY_PRIMITIVES: Array[String] = ["box", "cylinder", "cone", "sphere", "prism"]
+const IMPOSTER_KINDS: Array[String] = ["billboard"]
+## Bornes de AssetImposterSchema (packages/contracts/src/catalog.ts).
+const IMPOSTER_MAX_VIEWS := 32
+const IMPOSTER_MIN_FRAME_PX := 16
+const IMPOSTER_MAX_FRAME_PX := 2048
+const MAX_PROXIES := 8
 
 const SKY_MODELS: Array[String] = ["physical", "gradient"]
 const TONEMAPPERS: Array[String] = ["aces", "agx", "neutral"]

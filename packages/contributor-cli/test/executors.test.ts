@@ -441,7 +441,7 @@ describe("material.define", () => {
     expect(codes({ ...ok, pbrClass: "metal.iron" })).toEqual(["material.metallic"]);
     expect(codes({ ...ok, fallback: { ...ok.fallback, baseColor: [0, 0, 0] } })).toEqual(["material.albedo"]);
     expect(codes({ ...ok, tilingM: 500 })).toEqual(["material.tiling"]);
-    expect(codes({ ...ok, source: { provider: "polyhaven", url: "https://polyhaven.com.evil.example/a", license: "CC-BY-4.0" } })).toEqual(["material.license", "material.url"]);
+    expect(codes({ ...ok, source: { provider: "polyhaven", url: "https://polyhaven.com.evil.example/a", license: "CC-BY-4.0" as unknown as "CC0-1.0" } })).toEqual(["material.license", "material.url"]);
     expect(codes({ ...ok, maps: { ...ok.maps, baseColor: "https://evil.example/x.png" } })).toEqual(["material.map_url"]);
     expect(codes({ ...ok, maps: { ...ok.maps, baseColor: "materials/x/baseColor.png" } })).toEqual([]);
   });

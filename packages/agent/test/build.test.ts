@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AssetManifest } from "@terraloom/contracts";
+import { ASSET_STANDARD, type AssetManifest } from "@terraloom/contracts";
 import { readWorldPackage } from "@terraloom/exporters";
 import { STARTER_CATALOG } from "@terraloom/starter-catalog";
 import { sha256Hex } from "@terraloom/world-solver";
@@ -156,12 +156,26 @@ describe("build — fichiers d'un catalogue publié", () => {
   const LATEST = "https://cdn.example.test/catalog/latest.json";
   const glb = new TextEncoder().encode("glTF factice");
   const glbSha = sha256Hex(glb);
+  const png = new TextEncoder().encode("PNG factice");
+  const pngSha = sha256Hex(png);
+  // les arbres publiés avec un maillage finissent par un imposteur (LOD stricts, contrats v2)
+  const imposterOf = (a: AssetManifest, hash: string | null): AssetManifest["imposter"] =>
+    (ASSET_STANDARD.imposterCategories as readonly string[]).includes(a.category)
+      ? { kind: "billboard", views: 8, columns: 4, framePx: 64, sizeM: [8, 10], baseColor: { uri: `assets/${a.id}/v1/imposter_baseColor.png`, bytes: png.length, sha256: hash && pngSha }, normal: null, minScreenHeight: 0 }
+      : null;
   const withMeshes = (hash: string | null): AssetManifest[] =>
-    STARTER_CATALOG.assets.map((a) => ({ ...a, lods: [{ level: 0, uri: `assets/${a.id}/v1/lod0.glb`, triangles: 12, minScreenHeight: 0.05, bytes: glb.length, sha256: hash }] }));
+    STARTER_CATALOG.assets.map((a) => ({
+      ...a,
+      lods: [{ level: 0, uri: `assets/${a.id}/v1/lod0.glb`, triangles: 12, minScreenHeight: 0.05, bytes: glb.length, sha256: hash }],
+      imposter: imposterOf(a, hash),
+    }));
   const setup = (hash: string | null) => {
     const p = publish({ assets: withMeshes(hash) });
     const files: Record<string, Uint8Array | string> = { [LATEST]: p.text };
-    for (const a of p.snapshot.assets) files[`https://cdn.example.test/assets/${a.id}/v1/lod0.glb`] = glb;
+    for (const a of p.snapshot.assets) {
+      files[`https://cdn.example.test/assets/${a.id}/v1/lod0.glb`] = glb;
+      if (a.imposter) files[`https://cdn.example.test/${a.imposter.baseColor.uri}`] = png;
+    }
     return fakeNetwork(files);
   };
   const config = { catalog: { url: LATEST, sha256: null } };

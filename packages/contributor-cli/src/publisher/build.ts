@@ -169,12 +169,15 @@ export type BuildOutcome =
   | { kind: "rejected"; reason: string }
   | { kind: "held"; reason: string };
 
+const IMPOSTER_FILE = /^imposter_(?:baseColor|normal)\.png$/;
+
 /** Fichiers publiés d'un asset, contrôlés un à un contre le manifeste reconstruit. */
 function publishableFiles(built: BuiltAsset, manifest: AssetManifest): StoreFile[] {
   const dir = STORE_PATHS.assetDir(manifest.id, manifest.version);
   const files: StoreFile[] = [];
   for (const { name } of [...built.run.files].sort((a, b) => compareText(a.name, b.name))) {
-    if (!artifactKind(name)) continue;
+    // l'imposteur (contrats v2) est publié avec les LOD, sans passer par les dépôts gelés des tâches
+    if (!artifactKind(name) && !IMPOSTER_FILE.test(name)) continue;
     const data = built.read(name);
     if (name.endsWith(".glb") && Buffer.from(data.subarray(0, 4)).toString("latin1") !== "glTF") throw new Error(`${name} n'est pas un GLB`);
     files.push(storeFile(`${dir}/${name}`, data, "immutable"));
@@ -187,6 +190,8 @@ function publishableFiles(built: BuiltAsset, manifest: AssetManifest): StoreFile
     if (lod.sha256 !== sha256Hex(f.data)) throw new Error(`LOD ${lod.level} : empreinte différente de celle du manifeste`);
   }
   if (manifest.collision.uri !== null && !byPath.has(manifest.collision.uri)) throw new Error("forme de collision absente des fichiers reconstruits");
+  for (const map of [manifest.imposter?.baseColor, manifest.imposter?.normal])
+    if (map && !byPath.has(map.uri)) throw new Error(`imposteur : « ${map.uri} » absent des fichiers reconstruits`);
   return files;
 }
 

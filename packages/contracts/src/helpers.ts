@@ -5,7 +5,7 @@
  * Fichier GELÉ (voir ARCHITECTURE.md §9).
  */
 import type { ContractIssue, Quat, Vec3 } from "./core";
-import type { CatalogSnapshot } from "./catalog";
+import { ASSET_STANDARD, type AssetManifest, type CatalogSnapshot, type LodLevel } from "./catalog";
 import type { MapBlueprint } from "./blueprint";
 import { INSTANCE_STRIDE, type InstanceBatch, type Terrain, type WorldSolution } from "./world";
 
@@ -175,6 +175,52 @@ export function validateBlueprintReferences(bp: MapBlueprint, catalog?: CatalogS
       issues.push({ path: "lighting.presetId", code: "unknown_catalog_id", message: `preset absent du catalogue : "${bp.lighting.presetId}"` });
     if (bp.roads.surfaceMaterialId && !materials.has(bp.roads.surfaceMaterialId))
       issues.push({ path: "roads.surfaceMaterialId", code: "unknown_catalog_id", message: `matériau absent du catalogue : "${bp.roads.surfaceMaterialId}"` });
+  }
+  return issues;
+}
+
+// ---------- chaîne de LOD stricte ----------
+
+/**
+ * Plafond de triangles du LOD `level` d'un asset dont le LOD0 compte `lod0Triangles` triangles :
+ * ceil(lod0 × lodTriangleRatios[level] × lodRatioTolerance), jamais plus que le LOD0.
+ */
+export function lodTriangleCap(lod0Triangles: number, level: number): number {
+  const ratio = ASSET_STANDARD.lodTriangleRatios[level];
+  if (ratio === undefined) return 0;
+  if (level === 0) return lod0Triangles;
+  return Math.min(lod0Triangles, Math.ceil(lod0Triangles * ratio * ASSET_STANDARD.lodRatioTolerance));
+}
+
+/**
+ * LOD stricts (ce que Zod ne voit pas) : niveaux 0..n-1 consécutifs, triangles sous les plafonds de
+ * `lodTriangleCap`, seuils d'écran décroissants, imposteur présent pour `ASSET_STANDARD.imposterCategories`
+ * et relayant le dernier LOD maillé. Un asset sans LOD (proxys seuls) est valide. Renvoie [] si tout va bien.
+ */
+export function lodChainIssues(asset: Pick<AssetManifest, "category" | "lods" | "imposter">): ContractIssue[] {
+  const issues: ContractIssue[] = [];
+  const { lods, imposter } = asset;
+  if (lods.length === 0) return issues;
+  const lod0 = lods[0] as LodLevel;
+  lods.forEach((lod, i) => {
+    const path = `lods[${i}]`;
+    if (lod.level !== i) issues.push({ path: `${path}.level`, code: "lod.order", message: `niveau ${lod.level} à la position ${i} : niveaux 0, 1, 2... attendus` });
+    const cap = lodTriangleCap(lod0.triangles, i);
+    if (i > 0 && lod.triangles > cap)
+      issues.push({ path: `${path}.triangles`, code: "lod.budget", message: `LOD${i} : ${lod.triangles} triangles pour un plafond de ${cap} (LOD0 : ${lod0.triangles})` });
+    const prev = lods[i - 1];
+    if (prev !== undefined && lod.minScreenHeight >= prev.minScreenHeight)
+      issues.push({ path: `${path}.minScreenHeight`, code: "lod.screen", message: `LOD${i} : seuil d'écran ${lod.minScreenHeight} non inférieur à celui du LOD${i - 1}` });
+  });
+  const needsImposter = (ASSET_STANDARD.imposterCategories as readonly string[]).includes(asset.category);
+  if (needsImposter && imposter === null)
+    issues.push({ path: "imposter", code: "lod.imposter", message: `catégorie ${asset.category} : un imposteur doit terminer la chaîne de LOD` });
+  if (imposter !== null) {
+    const last = lods[lods.length - 1] as LodLevel;
+    if (imposter.minScreenHeight >= last.minScreenHeight)
+      issues.push({ path: "imposter.minScreenHeight", code: "lod.screen", message: `imposteur : seuil d'écran ${imposter.minScreenHeight} non inférieur à celui du dernier LOD (${last.minScreenHeight})` });
+    if (imposter.columns > imposter.views)
+      issues.push({ path: "imposter.columns", code: "lod.imposter", message: `imposteur : ${imposter.columns} colonnes pour ${imposter.views} vues` });
   }
   return issues;
 }

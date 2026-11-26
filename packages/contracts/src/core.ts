@@ -7,7 +7,7 @@ import { z } from "zod";
 /** Toujours importer `z` depuis @terraloom/contracts (une seule instance de Zod dans tout le dépôt). */
 export { z };
 
-export const CONTRACTS_VERSION = "1.1.0" as const;
+export const CONTRACTS_VERSION = "2.0.0" as const;
 
 /**
  * ESPACE MONDE CANONIQUE (identique à glTF 2.0 et Three.js) :
@@ -83,9 +83,16 @@ export type Aabb = z.infer<typeof AabbSchema>;
 
 // ---------- vocabulaire transverse ----------
 
-/** Seules licences acceptées dans le catalogue (tout doit rester librement redistribuable). */
-export const LicenseSchema = z.enum(["CC0-1.0", "CC-BY-4.0", "MIT", "Apache-2.0"]);
+/**
+ * Seule licence acceptée pour le CONTENU du catalogue (ARCHITECTURE.md §7.1) : domaine public, aucune
+ * attribution à transporter jusqu'au jeu. Le code, lui, est sous Apache-2.0 et n'entre pas dans ce champ.
+ */
+export const LicenseSchema = z.enum(["CC0-1.0"]);
 export type License = z.infer<typeof LicenseSchema>;
+
+/** Météo d'une ambiance ou d'une intention (partagée par le catalogue, le blueprint et la solution). */
+export const WeatherSchema = z.enum(["clear", "partly_cloudy", "overcast", "fog", "rain", "storm", "snow"]);
+export type Weather = z.infer<typeof WeatherSchema>;
 
 export const CompassSchema = z.enum([
   "center",
