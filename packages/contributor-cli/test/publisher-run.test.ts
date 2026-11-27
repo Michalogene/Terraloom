@@ -1006,14 +1006,16 @@ describe("workflow publish.yml", () => {
   }
   const path = fileURLToPath(new URL("../../../.github/workflows/publish.yml", import.meta.url));
   const text = readFileSync(path, "utf8");
-  const wf = parseYaml(text) as { on: { schedule: Array<{ cron: string }>; workflow_dispatch: { inputs: Record<string, unknown> } }; concurrency: Record<string, unknown>; permissions: Record<string, string>; jobs: Record<string, Job> };
+  const wf = parseYaml(text) as { on: { workflow_dispatch: { inputs: Record<string, unknown> } }; concurrency: Record<string, unknown>; permissions: Record<string, string>; jobs: Record<string, Job> };
   const publish = wf.jobs.publish as Job;
   const keep = wf.jobs["keep-schedule"] as Job;
   const packages = fileURLToPath(new URL("../../", import.meta.url));
 
-  it("tourne toutes les six heures, jamais deux fois à la fois, et jamais sur du code non relu", () => {
-    expect(Object.keys(wf.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
-    expect(wf.on.schedule).toEqual([{ cron: "17 */6 * * *" }]);
+  it("planification suspendue pendant le gel, jamais deux fois à la fois, et jamais sur du code non relu", () => {
+    // Gel de Supabase (ARCHITECTURE.md §4.0 bis) : lancement manuel seulement. La planification
+    // reste écrite en commentaire, prête à être rétablie au dégel.
+    expect(Object.keys(wf.on).sort()).toEqual(["workflow_dispatch"]);
+    expect(text).toContain('#   - cron: "17 */6 * * *"');
     expect(wf.concurrency).toEqual({ group: "publisher", "cancel-in-progress": false });
     expect(publish.if).toMatch(/vars\.TERRALOOM_SUPABASE_URL != ''/);
     expect(publish["timeout-minutes"]).toBeGreaterThan(90);

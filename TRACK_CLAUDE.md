@@ -143,6 +143,22 @@ Fichiers : `.github/workflows/publish.yml`, `packages/contributor-cli/src/publis
 
 ---
 
+## Phase E — Étape 3, vitrine (sessions d'architecte, `ARCHITECTURE.md` §10)
+
+### 3A — Poids et rendu de référence `[⏳ EN COURS]`
+Prérequis : étape 2 terminée. Branche : `feat/etape-3a`.
+Périmètre ouvert par l'humain : `packages/**` (dont `packages/contracts/**`, contrats 2.1.0 en ajout seulement), `.github/**`, `ARCHITECTURE.md`, `TRACK_CLAUDE.md`, et `apps/**` pour le seul ajustement N0 du Studio.
+- Cadrage : `ARCHITECTURE.md` (§0, §2.2, §2.3, nouveau §2.4, §3.1, §5, §7, §10, §11), planification du Publisher suspendue (`.github/workflows/publish.yml` et son test).
+- Inventaire CC0 : écorce de chêne, feuilles avec canal alpha, les quatre sols de la forêt en 2K (URL, SHA-256, taille, licence), dans `packages/starter-catalog/SOURCES.md`.
+- Contrats 2.1.0 : `FileRefSchema`, `MaterialDef.files` facultatif, contrôle refusant `procedural` sur une classe naturelle ; mocks, tests, scellé.
+- `starter-4` : aperçus N0 de 512 px au plus, versions complètes N1, chêne reconstruit avec les scans (atlas, imposteur).
+- Agent : résolution N1 (téléchargement, cache, `--qualite`), repli N0 signalé dans le rapport, `terraloom.lock`.
+- Éclairage : AgX par défaut, brouillard par visibilité et décroissance d'altitude (solveur) ; SSAO, SSIL, perspective aérienne, brouillard volumétrique, `rendu/qualite` (importeur Godot) ; réglage du script de capture retiré.
+- Studio : aperçus N0 seulement. Budgets testés : `starter-catalog/files/` ≤ 8 Mo, archive du paquet ≤ 12 Mo.
+- Terminé quand : `verify:claude` et `verify:gemini:full` sont verts, l'import Godot réel passe, et l'humain valide les captures de la clairière (chêne isolé et en groupe, quatre sols, matin, midi, couchant).
+
+---
+
 ## Demandes de changement de contrat
 
 _(Format : date · fichier · besoin · proposition. Ne jamais modifier `packages/contracts/` ou `supabase/` soi-même.)_

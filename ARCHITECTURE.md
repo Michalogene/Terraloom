@@ -1,17 +1,18 @@
 # Terraloom — Architecture
 
-> Dépôt : <https://github.com/Michalogene/terraloom>. Code sous Apache-2.0, catalogue sous CC0-1.0 (§7.1).
+> Dépôt : <https://github.com/Michalogene/Terraloom>. Code sous Apache-2.0, catalogue sous CC0-1.0 (§7.1).
 > Ce document est **gelé** hors session d'architecte (§9).
 > Repères d'état : **[existe]** code présent et testé · **[étape n]** prévu, pas encore écrit (§10) · **[gelé]** code conservé, hors du chemin critique.
 
 ## 0. L'essentiel en une minute
 
-- **Agent-first.** Le développeur demande à **son** IA de code (Claude Code, Cursor, Codex), en local, de créer un monde 3D à partir du catalogue communautaire : modèles, matériaux PBR, biomes, styles, ambiances. Le résultat visé est cohérent, texturé en PBR et exploitable dans un moteur de jeu. Le photoréalisme n'est pas promis.
+- **Agent-first.** Le développeur demande à **son** IA de code (Claude Code, Cursor, Codex), en local, de créer un monde 3D à partir du catalogue communautaire : modèles, matériaux PBR, biomes, styles, ambiances. Le résultat visé est cohérent, texturé en PBR et exploitable dans un moteur de jeu. Aucun photoréalisme n'est garanti sur tout GPU ; la vitrine (Godot 4.7, Forward+) vise le rendu naturel PBR le plus réaliste possible, à partir de vrais scans CC0 : aucune texture procédurale pour les surfaces naturelles (écorce, feuilles, sols, roches) **[étape 3]**.
 - **L'entrée principale est locale** : un CLI et un serveur MCP **[existe]**, façades de `packages/agent`, au-dessus des moteurs qui existent déjà. Le site est secondaire : trois pages (Accueil, Studio, Catalogue) **[étape 5]**.
 - **L'agent EST l'IA.** Terraloom n'appelle aucun modèle, ne demande et ne stocke aucune clé d'API.
 - **L'IA n'écrit ni géométrie, ni coordonnées, ni code exécuté.** Elle écrit des recettes JSON validées : une intention (`MapBlueprint`) ou les paramètres d'un générateur testé (`AssetRecipe`). Un solveur déterministe calcule tout le reste, en local.
 - **Aucun serveur de calcul.** Tout tourne sur la machine du développeur ; le centre n'est qu'un dépôt Git et des fichiers statiques.
 - **Contribution par Pull Request GitHub, à deux vitesses** **[étape 4]** : (a) sans Blender ; (b) modèles 3D, reconstruits par une chaîne de confiance et jamais publiés automatiquement (§4).
+- **Un dépôt léger.** Les fichiers lourds ne sont ni dans Git ni dans le paquet : seuls des aperçus y sont embarqués ; les scans CC0 viennent de leur éditeur d'origine, et les fichiers que Terraloom fabrique, de GitHub Releases. Tous sont désignés par URL + SHA-256 et rangés dans un cache local (§2.4) **[étape 3]**.
 - **Qualité avant quantité.** On n'ouvre pas avec les 29 formes du catalogue de départ : d'abord un biome vitrine complet, la forêt tempérée (~30 modèles, ~8 matériaux, un hameau) **[étape 3]**.
 
 ```
@@ -74,7 +75,7 @@ Après la génération, le `blender-sdk` **force** le standard (`ASSET_STANDARD`
 4. UV, selon le mode de l'emplacement (`MaterialSlot.uvMode`) **[existe]** : `metric`, dépliage automatique à densité de texels constante (512 px/m) pour que les textures PBR externes se raccordent entre assets ; `atlas` (feuillage), chaque carte recadrée sur [0, 1]², sans répétition ni miroir.
 5. Matériaux : chaque emplacement est renommé selon une **classe PBR** (`wood.planks`, `stone.masonry`…). Le GLB ne contient aucune texture : elles sont liées au moment de l'assemblage (`MaterialSlot` → `MaterialDef`). Un même mur change de matériau selon le biome ou le style.
 6. Sockets : les connecteurs déclarés deviennent des repères nommés, vérifiés dans la boîte englobante. Repère d'un socket : +Z = normale sortante, +Y = haut.
-7. LOD stricts **[existe]** : jusqu'à 4 niveaux (ratios 1 / 0,5 / 0,2 / 0,06), le niveau n plafonné à ratio × 1,25 du LOD0 (`lodChainIssues`, porte `lod.chain`). Un niveau qui ne tient pas sous son plafond termine la chaîne (un cube garde un seul niveau). Végétation : sous-ensembles emboîtés de cartes agrandies, bois décimé puis élagué de ses rameaux fins ; un arbre a trois niveaux maillés puis un **imposteur** (8 vues autour de +Y, atlas baseColor RGBA et normales, rendu logiciel en Python pur). L'imposteur échantillonne les textures des emplacements (`--textures <dossier>`, une `<classe PBR>.png` par emplacement) : couleur et découpe alpha des cartes en atlas, couleur moyenne des autres **[existe, lot 2B]**. Forme proxy (`ProxyShape`) en dernier recours.
+7. LOD stricts **[existe]** : jusqu'à 4 niveaux (ratios 1 / 0,5 / 0,2 / 0,06), le niveau n plafonné à ratio × 1,25 du LOD0 (`lodChainIssues`, porte `lod.chain`). Un niveau qui ne tient pas sous son plafond termine la chaîne (un cube garde un seul niveau). Végétation : sous-ensembles emboîtés de cartes agrandies, bois décimé puis élagué de ses rameaux fins ; un arbre a trois niveaux maillés puis un **imposteur** (8 vues autour de +Y, atlas baseColor RGBA et normales, rendu logiciel en Python pur). L'imposteur échantillonne les textures des emplacements (`--textures <dossier>`, une `<classe PBR>.png` par emplacement) : couleur et découpe alpha des cartes en atlas, couleur moyenne des autres **[existe, lot 2B]**. Ces textures sont des scans CC0 (écorce, feuilles), plus jamais des textures procédurales **[lot 3A]**. Forme proxy (`ProxyShape`) en dernier recours.
 8. Collision : enveloppe convexe simplifiée ou boîte.
 9. Vignettes : 4 vues normalisées (face, trois-quarts, dessus, silhouette avec un humain de 1,8 m), déclarées dans `AssetManifest.thumbnails`.
 10. Export GLB + `AssetManifest` + `AssetValidationReport`.
@@ -91,7 +92,23 @@ Après la génération, le `blender-sdk` **force** le standard (`ASSET_STANDARD`
 
 **La recette est la source de vérité** (quelques Ko dans le dépôt). Le GLB est un artefact reconstructible : c'est ce qui rend G2 possible sans confiance, et ce qui garde le dépôt léger. Le déterminisme est obtenu par une version de Blender épinglée, des graines explicites et un `metricsHash` calculé sur des métriques arrondies (pas sur les octets, qui varient selon les plateformes).
 
-**Fichiers livrés avec le catalogue de départ [existe, lot 2B].** Le socle porte quelques fichiers réels dans `packages/starter-catalog/files/` (GLB, PNG), désignés par des URI absolues d'un schéma réservé, `terraloom-starter:<chemin>`, indépendantes de `baseUrl`. L'index (`STARTER_FILES` : taille et SHA-256 de chaque fichier, généré par `npm --prefix packages run starter:files`) entre dans l'empreinte du catalogue. L'agent lit ces fichiers sur le disque (le paquet autonome les embarque dans `catalog/`) et vérifie chaque octet, sans réseau. Un catalogue publié ne peut pas employer ce schéma : le chargeur retire ces URI. Le Studio les sert sous `/catalog-files/<chemin>`, route pré-rendue et vérifiée. Sans embarquement, l'exporteur retire toute URI qui n'est pas http(s). Ces fichiers commités font foi : les reconstruire ailleurs peut changer leurs octets, donc `STARTER_VERSION`.
+**Fichiers livrés avec le catalogue de départ [existe, lot 2B ; niveau N0 depuis le lot 3A, §2.4].** Le socle porte quelques fichiers réels dans `packages/starter-catalog/files/` (GLB, aperçus de textures), désignés par des URI absolues d'un schéma réservé, `terraloom-starter:<chemin>`, indépendantes de `baseUrl`. L'index (`STARTER_FILES` : taille et SHA-256 de chaque fichier, généré par `npm --prefix packages run starter:files`) entre dans l'empreinte du catalogue. L'agent lit ces fichiers sur le disque (le paquet autonome les embarque dans `catalog/`) et vérifie chaque octet, sans réseau. Un catalogue publié ne peut pas employer ce schéma : le chargeur retire ces URI. Le Studio les sert sous `/catalog-files/<chemin>`, route pré-rendue et vérifiée. Sans embarquement, l'exporteur retire toute URI qui n'est pas http(s). Ces fichiers commités font foi : les reconstruire ailleurs peut changer leurs octets, donc `STARTER_VERSION`.
+
+### 2.4 Poids et distribution des fichiers **[lot 3A]**
+
+Le dépôt et le paquet restent légers, sans serveur payant. Trois niveaux de fichiers, tous adressés par leur contenu (SHA-256 et taille dans le catalogue, `FileRefSchema`) :
+
+| Niveau | Contenu | Où | Budget |
+|---|---|---|---|
+| **N0 embarqué** | recettes, manifestes, proxys, GLB légers du socle, **aperçus** des textures (512 px au plus) | Git et paquet autonome (`terraloom-starter:`) | `packages/starter-catalog/files/` ≤ 8 Mo, archive du paquet ≤ 12 Mo ; contrôlés par un test |
+| **N1 sources CC0** | scans publiés par leur éditeur (Poly Haven…), octets non modifiés, 2K par défaut | URL officielle de l'éditeur | 0 octet dans le dépôt |
+| **N2 artefacts de confiance** **[lot 3C]** | ce que Terraloom fabrique : GLB normalisés et leurs LOD, imposteurs, atlas recadrés | GitHub Releases, une release par version du catalogue | 0 octet dans le dépôt ; le dépôt doit être public pour un téléchargement sans compte |
+
+- **Un matériau** garde dans `maps` ses aperçus N0, qui suffisent à tout rendu ; son champ facultatif `files` décrit, carte par carte, l'aperçu et les versions complètes (une par résolution).
+- **L'agent** prend la version complète la plus proche de la résolution demandée (`--qualite 1k|2k|4k`, 2K par défaut), la télécharge, vérifie taille et empreinte et la range dans le cache adressé par contenu. **Hors ligne** ou en cas d'échec, il garde l'aperçu N0 et le signale dans son rapport : le monde se construit toujours.
+- **Le Studio** n'affiche que N0 jusqu'à l'étape 6 : il ne dépend ainsi d'aucun en-tête CORS d'un serveur tiers.
+- **Formats** : les fichiers N1 restent tels que l'éditeur les publie (JPG pour la couleur et l'ORM, PNG pour les normales). Godot les recompresse de toute façon à l'import (BPTC/S3TC) et Three.js les lit directement. KTX2/Basis est écarté pour l'instant : il ne ferait gagner qu'au téléchargement, au prix d'un transcodeur dans le Studio.
+- **Classes naturelles** (`bark.*`, `foliage.*`, `ground.*`, `rock.*`) : `materialIssues` refuse `source.provider = "procedural"`.
 
 ---
 
@@ -117,7 +134,7 @@ Le `MapBlueprint` ne contient que des archétypes (`hills`, `coastal`…), des a
 | 5 | `roads` | Graphe : arbre couvrant minimal entre lieux + quelques arêtes de bouclage + sorties de carte. Chaque arête = plus court chemin **anisotrope** sur le terrain, coût = distance × (1 + k·pente²) + surcoût de pont. Les lacets apparaissent d'eux-mêmes ; la pente maximale est une contrainte dure. Lissage puis terrassement du terrain sous la chaussée. |
 | 6 | `urban` | Rues secondaires selon le plan (`organic`, `grid`, `radial`, `linear`), îlots, parcelles par découpe récursive, puis bâtiments : empreinte sur la grille du kit, modules assemblés **par leurs sockets** (mur ↔ mur, mur ↔ toit), façade vers la rue, terrain aplani sous l'emprise. |
 | 7 | `scatter` | Par couche écologique, de la plus grande à la plus petite : densité = règle du biome × pente × altitude × humidité × masques d'évitement ; tirage par disque de Poisson à rayon variable. |
-| 8 | `lighting` | Position solaire astronomique (latitude, jour, heure) ; éclairement en lux, température de couleur, turbidité, brouillard, exposition EV100 : des **unités physiques** que chaque moteur traduit nativement. Lumières locales issues des sockets `light.*`. |
+| 8 | `lighting` | Position solaire astronomique (latitude, jour, heure) ; éclairement en lux, température de couleur, turbidité, brouillard, exposition EV100 : des **unités physiques** que chaque moteur traduit nativement. Le brouillard découle d'une visibilité météorologique (densité = 3,912 / visibilité, loi de Koschmieder) et décroît avec l'altitude ; tonemapper AgX par défaut **[lot 3A]**. Lumières locales issues des sockets `light.*`. |
 | 9 | `validate` | Preuve des invariants ci-dessous ; sinon l'étape fautive est rejouée avec une sous-graine dérivée. |
 
 ### 3.2 Pourquoi il ne peut pas y avoir de chevauchement
@@ -207,6 +224,7 @@ Une seconde méta-tâche, `meta.taxonomy_expand`, étend le vocabulaire lui-mêm
 world.json                 manifeste (WorldPackageManifest)
 terrain/height.r16         hauteurs uint16 little-endian — format natif des trois moteurs
 terrain/splat_0.png        poids de 4 couches de sol par image RGBA
+terrain/cover_0.png        densité de 4 types de couvert de sol par image RGBA [lot 3B]
 instances/chunk_X_Z.bin    transforms float32 : position(3) + quaternion(4) + échelle(3)
 assets/<id>/lodN.glb       maillages, partagés entre toutes les maps (cache par sha256)
 materials/<id>/*.png       textures PBR
@@ -221,7 +239,9 @@ materials/<id>/*.png       textures PBR
 | Terrain | maillage par chunk + `HeightMapShape3D` | `TerrainData` + `TerrainLayer` | Landscape depuis R16, couches de poids |
 | Instancing | `MultiMeshInstance3D` par lot | `RenderMeshInstanced` / arbres de terrain | `HierarchicalInstancedStaticMesh` (+ Nanite) |
 | Soleil | `DirectionalLight3D` | lumière directionnelle en lux (HDRP) | `DirectionalLight` en lux |
-| Ciel et brouillard | `PhysicalSkyMaterial`, brouillard volumétrique | ciel physique, `Fog` | `SkyAtmosphere`, `ExponentialHeightFog` |
+| Ciel et brouillard | `PhysicalSkyMaterial`, brouillard exponentiel à décroissance d'altitude, perspective aérienne, brouillard volumétrique **[lot 3A]** | ciel physique, `Fog` | `SkyAtmosphere`, `ExponentialHeightFog` |
+| Post-traitement | AgX, SSAO, SSIL, préréglage `rendu/qualite` **[lot 3A]** | — | — |
+| Couvert de sol **[lot 3B]** | `MultiMesh` par tuile autour de la caméra, depuis `terrain/cover_0.png` | détails de terrain | herbe de Landscape |
 | Matériaux | `ORMMaterial3D`, un par (matériau, `uvMode`), découpe alpha, double face, rétroéclairage | Lit (masque converti depuis ORM) | instance d'un matériau maître ORM |
 | LOD | plages de visibilité, imposteur en dernier niveau (shader tourné vers la caméra) | `LODGroup` | LOD de `StaticMesh` |
 
@@ -279,7 +299,9 @@ Pendant la phase parallèle, `apps/` n'importait que `@terraloom/contracts`. Dep
 | Brique | Rôle | Limite gratuite à surveiller |
 |---|---|---|
 | Machine du développeur | IA, solveur, aperçu, export, Blender | — |
-| GitHub (dépôt public) | code, Pull Requests, CI, reconstruction de confiance | minutes Actions |
+| GitHub (dépôt privé jusqu'au lot 3C, public ensuite) | code, Pull Requests, CI, reconstruction de confiance | minutes Actions (la planification du Publisher est suspendue pendant le gel) |
+| GitHub Releases **[lot 3C]** | fichiers N2 (§2.4), une release par version du catalogue | téléchargement sans compte seulement si le dépôt est public |
+| Éditeurs CC0 d'origine (Poly Haven…) | fichiers N1 (§2.4), jamais réhébergés tant qu'ils ne sont pas modifiés | conditions d'usage de chaque éditeur |
 | Cloudflare R2 ou Hugging Face Datasets | GLB, textures, instantanés du catalogue | stockage |
 | npm | paquet installable **[étape 6]** | disponibilité du nom non vérifiée |
 | Vercel Hobby | site (secondaire) | usage non commercial, bande passante |
@@ -389,14 +411,23 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 | Étape | Contenu | Fini quand |
 |---|---|---|
 | **0 — Décisions** | vision, canal de contribution, gel de Supabase, moteurs, licences | décisions écrites, vérifications vertes, commit local |
-| **1 — Tranche agent** | CLI + MCP locaux, aperçu image rendu à l'agent, chargeur de catalogue partagé, cache vérifié par SHA-256, `terraloom.lock`, sortie Godot, paquet autonome (`npm pack`). **Code terminé** ; le critère de fin reste à constater par l'humain dans Claude Code | une phrase dans Claude Code produit une scène Godot ouverte (critère fonctionnel ; la beauté relève de l'étape 2) |
-| **2 — Rendu** | contrats v2, feuillage, LOD et imposteurs, textures du sol dans le Studio, importeur Godot aligné. **Lot 2A** : contrats et code. **Lot 2B** : fichiers livrés avec le socle, premier sol PBR et premier arbre réels, rendu Godot et Studio | **un** arbre et **un** sol convaincants, prouvés par des captures Godot validées par l'humain, avant toute série |
-| **3 — Vitrine** | import CC0, forêt tempérée (~30 modèles, ~8 matériaux), hameau en `core.shape_program` texturé | captures validées par l'humain |
+| **1 — Tranche agent** | CLI + MCP locaux, aperçu image rendu à l'agent, chargeur de catalogue partagé, cache vérifié par SHA-256, `terraloom.lock`, sortie Godot, paquet autonome (`npm pack`). **Acceptée en l'état** (2026-11-27) : son critère est constaté à la fin de l'étape 3, sur la vraie forêt | une phrase dans Claude Code produit une scène Godot ouverte (critère fonctionnel ; la beauté relève de l'étape 2) |
+| **2 — Rendu** | contrats v2, feuillage, LOD et imposteurs, textures du sol dans le Studio, importeur Godot aligné. **Lot 2A** : contrats et code. **Lot 2B** : fichiers livrés avec le socle, premier sol PBR et premier arbre réels, rendu Godot et Studio. **Terminée** (2026-11-27) | **un** arbre et **un** sol convaincants, prouvés par des captures Godot validées par l'humain, avant toute série |
+| **3 — Vitrine** | forêt tempérée réaliste, en quatre lots (ci-dessous) | captures de chaque lot validées par l'humain ; à la fin, une phrase dans Claude Code produit la scène Godot de la vraie forêt |
 | **4 — Contribution** | canal de Pull Requests (§4.0), calque local, banc d'essai | une contribution légère va du prompt à la publication |
 | **5 — Site** | Accueil (commande copiable, fond en relief de points tiré d'un vrai monde, figé si `prefers-reduced-motion`), Studio (aussi servable en local), Catalogue relié aux manques | `verify:gemini:full` vert |
 | **6 — Ouverture** | paquet publié, CDN, essai sur machine vierge | un inconnu réussit seul |
 
 **Contrats v2** (faits au lot 2A, `CONTRACTS_VERSION` 2.0.0, format de paquet 2.0) : découpe alpha et feuillage (`MaterialDef.alphaMode`, `alphaCutoff`, `doubleSided`, `translucency`), mode UV par emplacement, LOD stricts et imposteurs, vignettes dans `AssetManifest`, proxys dans `PackageAsset`, blueprints de référence dans `CatalogSnapshot.blueprints`. `CatalogKind` est resté intact : son miroir `catalog_kind` est gelé avec Supabase. Le lot 2B, sans changement de contrat, livre le premier arbre (`starter.tree.oak` : recette `veg.tree_broadleaf` graine 7, 10 286 -> 5 142 -> 2 056 triangles puis l'imposteur, atlas de feuilles et écorce procéduraux) et les quatre premiers sols PBR (Poly Haven, CC0, 1K, répétition = taille de l'échantillon : `ground.grass.meadow` « Leafy Grass » 2 m, `ground.forest.litter` « Forest Leaves 02 » 3 m, `ground.rock.granite` « Rock Face » 2,38 m, `ground.dirt.packed` « Dirt Floor » 2,07 m), embarqués dans le catalogue de départ `starter-3`, et leur rendu dans Godot et le Studio.
+
+**Étape 3, en lots.** On verrouille le poids et la qualité visuelle avant d'importer en série.
+
+- **3A — Poids et rendu de référence** : niveaux de fichiers N0 et N1 (§2.4), contrats 2.1.0 (ajout seulement : `FileRefSchema`, `MaterialDef.files`, aucune texture procédurale sur une classe naturelle), scans CC0 de l'écorce, des feuilles et des quatre sols de la forêt en 2K, catalogue `starter-4`, résolution N1 par l'agent (cache, repli N0), éclairage (AgX, brouillard par visibilité et décroissance d'altitude, SSAO, SSIL, perspective aérienne), budgets testés. Fini quand les captures d'une clairière (chêne isolé et en groupe, quatre sols, matin, midi, couchant) sont validées.
+- **3B — Couvert de sol 3D** : carte de densité du couvert dans le paquet, assets de couvert (herbes, sous-bois), nœud Godot de `MultiMesh` par tuile autour de la caméra.
+- **3C — Série** : chaîne d'import CC0 par URL + SHA-256, normalisation Blender, LOD et imposteurs ; fichiers N2 sur GitHub Releases (dépôt rendu public) ; ~30 modèles et ~8 matériaux de forêt.
+- **3D — Hameau et validation finale** : hameau en `core.shape_program` texturé ; une phrase dans Claude Code produit la scène Godot de la vraie forêt.
+
+Les trois sols hors forêt (herbe sèche, sable, vase) restent hors de la vitrine : le terrain a quatre couches texturées au plus.
 
 **Site, étape 5.** Retirés ou gelés : galerie, `/maps/[id]`, tâches, classement, connexion, données simulées, matrice de couverture, réponse d'IA simulée, test de charge visible, clés d'IA dans le navigateur. Style ultra-sobre ; sont exclus les dégradés violet/indigo/cyan, le néon, le crème et le beige, les cartes SaaS génériques, les badges pilules décoratifs et les slogans creux.
 
@@ -404,13 +435,15 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 
 ## 11. Décisions ouvertes et limites connues
 
-### Rendu (constats d'audit, traités à l'étape 2)
+### Rendu (constats d'audit de l'étape 2, repris à l'étape 3)
 
 - **Contenu réel** : depuis le lot 2B, le socle livre UN arbre (`starter.tree.oak`) et quatre sols (prairie, litière, roche, terre battue : les quatre couches de la forêt tempérée), plus l'atlas de feuilles et l'écorce, soit 20 fichiers et 27,7 Mo dans le dépôt (les sols en pèsent 25). Les autres assets restent des formes proxy, que l'importeur Godot dessine désormais (au lieu de la boîte englobante). La série (forêt tempérée, ~30 modèles) relève de l'étape 3.
-- **Trois générateurs seulement** : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`. L'arbre de démonstration est un feuillu générique : cartes de rameaux en atlas (texture procédurale), houppier assez régulier.
+- **Trois générateurs seulement** : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`. L'arbre de démonstration est un feuillu générique : cartes de rameaux en atlas (texture procédurale jusqu'au lot 2B, scan CC0 au lot 3A), houppier assez régulier.
 - **LOD et imposteur** : la bascule se fait par lot (centre de la boîte du chunk + rayon), donc l'imposteur n'apparaît qu'à plusieurs centaines de mètres d'un grand lot (option `lod/cellule_m` pour affiner). L'imposteur ne tourne qu'autour de +Y : vu de très haut, il s'amincit. Il ne projette pas d'ombre.
-- **Sol** : quatre couches texturées au plus, dans Godot comme dans le Studio (limite de 16 échantillonneurs des petits GPU) ; anti-répétition : dans Godot, seconde lecture à la même échelle, tournée et décalée, choisie par un bruit à transition étroite (aucune perte de netteté) ; le Studio mélange encore deux échelles (1 et 0,41). Les autres sols du socle (herbe sèche, sable, vase) restent en couleur unie. « Leafy Grass » est une herbe parsemée de feuilles brunes : sa couleur moyenne, reprise comme couleur de secours, est plus brune que l'ancienne prairie, aperçus compris.
-- **Densité** : herbe à 60/ha en forêt tempérée, terrain à 2 m de maille. Une couche d'herbe dédiée est à prévoir.
+- **Sol** : quatre couches texturées au plus, dans Godot comme dans le Studio (limite de 16 échantillonneurs des petits GPU) ; anti-répétition : dans Godot, seconde lecture à la même échelle, tournée et décalée, choisie par un bruit à transition étroite (aucune perte de netteté) ; le Studio mélange encore deux échelles (1 et 0,41). Les autres sols du socle (herbe sèche, sable, vase) restent en couleur unie, hors de la vitrine (§10). « Leafy Grass » est une herbe parsemée de feuilles brunes : sa couleur moyenne, reprise comme couleur de secours, est plus brune que l'ancienne prairie, aperçus compris.
+- **Densité** : herbe à 60/ha en forêt tempérée, terrain à 2 m de maille. La couche de couvert dédiée relève du lot 3B.
+- **Brouillard** : au lot 2B, il n'était réduit que dans le script de capture ; le lot 3A le corrige dans le solveur (visibilité, décroissance d'altitude).
+- **Poids** : au lot 2B, les fichiers du socle pesaient 27,7 Mo et l'archive du paquet 21 Mo ; ils restent dans l'historique Git, qui n'est pas réécrit. Le lot 3A les ramène sous les budgets de §2.4.
 - **Studio** : textures du sol et GLB du socle affichés (route `/catalog-files/`), feuillage en découpe alpha et UV d'atlas. Pas d'imposteur dans le Studio. Le rétroéclairage du feuillage n'y est pas rendu.
 - **Godot sans interface** : résolu au lot 2B. Les textures du sol sont des textures 2D, qui s'enregistrent même avec `--headless --import`.
 - **ambientCG** : les textures sont distribuées en ZIP et ne sont pas liées.
