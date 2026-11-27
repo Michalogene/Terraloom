@@ -2,7 +2,7 @@
  * Le paquet autonome, tel qu'un développeur l'aurait : archive `npm pack`, installée hors du monorepo, sans réseau.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync, writeSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -46,9 +46,9 @@ const run = (args: string[], cwd: string, input?: string) => spawnSync(process.e
 const served = (projectDir: string, extraEnv: Record<string, string> = {}): Program => ({ command: process.execPath, args: [main, "mcp", "--project", projectDir], cwd: installed, env: { ...env, ...extraEnv } });
 
 describe("paquet autonome", () => {
-  it("ne contient que le programme, le greffon et les licences ; il n'est pas publiable", () => {
+  it("ne contient que le programme, le greffon, les fichiers du catalogue et les licences ; il n'est pas publiable", () => {
     const dir = join(installed, "node_modules/terraloom");
-    expect(readdirSync(dir).sort()).toEqual(["LICENSE", "LICENSE-CATALOG", "README.md", "THIRD_PARTY_NOTICES.txt", "dist", "godot", "package.json"]);
+    expect(readdirSync(dir).sort()).toEqual(["LICENSE", "LICENSE-CATALOG", "README.md", "THIRD_PARTY_NOTICES.txt", "catalog", "dist", "godot", "package.json"]);
     expect(readdirSync(join(dir, "dist"))).toEqual(["terraloom.mjs"]);
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
     expect(manifest).toMatchObject({ name: "terraloom", version: AGENT_VERSION, private: true, bin: { terraloom: "dist/terraloom.mjs" } });
@@ -65,6 +65,15 @@ describe("paquet autonome", () => {
 
   it("embarque le greffon du dépôt, fichier pour fichier", () => {
     expect(tree(join(installed, "node_modules/terraloom/godot/addons/terraloom"))).toEqual(tree(join(REPOSITORY, "packages/exporters/importers/godot/addons/terraloom")));
+  });
+
+  it("embarque les fichiers indexés du catalogue de départ, et leurs sources", () => {
+    const shipped = tree(join(installed, "node_modules/terraloom/catalog"));
+    const repo = tree(join(REPOSITORY, "packages/starter-catalog/files"));
+    const indexed = Object.fromEntries(Object.entries(repo).filter(([path]) => !path.endsWith("asset.json")));
+    expect(Object.keys(indexed).length).toBeGreaterThan(0);
+    expect(Object.fromEntries(Object.entries(shipped).filter(([path]) => path !== "SOURCES.md"))).toEqual(indexed);
+    expect(Object.keys(shipped)).toContain("SOURCES.md");
   });
 
   it("s'exécute hors du monorepo : aide, version, consignes, construction identique à celle du dépôt", async () => {
@@ -125,10 +134,15 @@ describe("paquet autonome", () => {
   it("signale une installation incomplète sans rien écrire", async () => {
     const broken = join(tempDir("casse"), "terraloom");
     write(broken, "dist/terraloom.mjs", readFileSync(main, "utf8"));
-    const dir = tempDir("projet");
-    const r = spawnSync(process.execPath, [join(broken, "dist/terraloom.mjs"), "build", "-q", "-b", "-", "--create"], { cwd: dir, env, encoding: "utf8", input: bp });
-    expect([r.status, JSON.parse(r.stdout).error.code]).toEqual([1, "godot.addon_missing"]);
-    expect(readdirSync(dir)).toEqual([]);
+    const build = () => {
+      const dir = tempDir("projet");
+      const r = spawnSync(process.execPath, [join(broken, "dist/terraloom.mjs"), "build", "-q", "-b", "-", "--create"], { cwd: dir, env, encoding: "utf8", input: bp });
+      expect(readdirSync(dir)).toEqual([]);
+      return [r.status, JSON.parse(r.stdout).error.code];
+    };
+    expect(build()).toEqual([1, "catalog.file_missing"]);
+    cpSync(join(installed, "node_modules/terraloom/catalog"), join(broken, "catalog"), { recursive: true });
+    expect(build()).toEqual([1, "godot.addon_missing"]);
   });
 
   it("l'empaquetage ne remplace pas un dossier qui n'est pas le sien", async () => {

@@ -96,6 +96,12 @@ else r.error; // { code, message, hint, details }
 Jamais de repli silencieux. `build` crée le verrou s'il n'existe pas. Les fichiers du catalogue ne sont téléchargés que
 depuis l'origine de l'instantané ; cache : `TERRALOOM_CACHE_DIR` ou le dossier de cache de l'utilisateur.
 
+Le catalogue de départ livre ses propres fichiers (GLB et textures, URI `terraloom-starter:`) : ils sont lus sur le disque,
+dans `catalog/` du paquet autonome ou `packages/starter-catalog/files/` du dépôt, et vérifiés octet par octet contre
+l'index du socle, sans réseau. Un fichier absent ou modifié arrête `build` (`catalog.file_missing`, `catalog.hash_mismatch`).
+`build` les compte dans `package.catalogFiles.builtin`. Un projet verrouillé sur une version antérieure du socle doit
+régénérer son verrou (`terraloom lock --update`).
+
 ## Garde-fous
 
 - **Confinement** : lecture et écriture limitées au dossier de projet fixé par l'hôte ; liens et jonctions vers l'extérieur refusés.

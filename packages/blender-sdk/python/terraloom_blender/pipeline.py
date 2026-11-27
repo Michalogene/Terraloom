@@ -18,10 +18,12 @@ Le pipeline ne fait aucune écriture : il renvoie le contenu de chaque fichier, 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from . import export, lods, metrics
 from . import imposter as imposters
+from . import textures as texmod
 from . import thumbnails as vignettes
 from .metrics import tidy, tidy_vec
 from .normalize import NormalizedAsset, decorate, normalize
@@ -43,6 +45,9 @@ class PipelineOptions:
     thumbnail_size: int = vignettes.DEFAULT_SIZE
     #: côté d'une vue de l'imposteur (px), pour les catégories qui en exigent un
     imposter_frame_px: int = int(STANDARD["imposterFramePx"])
+    #: dossier des textures des emplacements (``<classe PBR>.png``) dont l'imposteur échantillonne
+    #: la couleur et la découpe alpha ; None : couleurs de secours des familles PBR
+    textures_dir: Optional[Path] = None
 
 
 @dataclass
@@ -117,8 +122,15 @@ def run(
     proxy = lods.proxies(asset.mesh, asset.materials)
     impostor: Optional[imposters.ImposterResult] = None
     if with_imposter:
+        sampler = None
+        if options.textures_dir is not None:
+            found, errors = texmod.load_textures(options.textures_dir, asset.materials)
+            for message in errors:
+                issues.append(Issue("textures", "texture.invalid", message, "warning"))
+            if found:
+                sampler = texmod.material_sampler(asset.materials, found)
         impostor = imposters.render_imposter(
-            asset.mesh, asset.normals, asset.materials, int(STANDARD["imposterViews"]), options.imposter_frame_px, asset.uv.uvs
+            asset.mesh, asset.normals, asset.materials, int(STANDARD["imposterViews"]), options.imposter_frame_px, asset.uv.uvs, sampler
         )
 
     # 8. collision

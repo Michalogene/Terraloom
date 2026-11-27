@@ -1,6 +1,7 @@
 import type { EngineBundle } from "@terraloom/contracts";
 import { createExporters } from "@terraloom/exporters";
 import { createWorldSolver } from "@terraloom/world-solver";
+import { studioFetchBytes } from "@/lib/catalog/files";
 import { loadCatalog } from "@/lib/catalog/loader";
 import { getAuthoringKit } from "@/lib/engine-client";
 
@@ -20,7 +21,8 @@ export function getEngine(): EngineBundle {
   bundle ??= {
     solver: createWorldSolver(),
     authoring: getAuthoringKit(),
-    exporters: createExporters(),
+    // Fichiers du catalogue de départ embarqués depuis la route du site (`/catalog-files/…`).
+    exporters: createExporters({ fetchBytes: studioFetchBytes }),
     loadCatalog: async () => (await loadCatalog()).catalog,
   };
   return bundle;

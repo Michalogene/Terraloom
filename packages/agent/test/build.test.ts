@@ -211,6 +211,42 @@ describe("build — fichiers d'un catalogue publié", () => {
   });
 });
 
+describe("build — fichiers livrés avec le catalogue de départ", () => {
+  const REPO_FILES = join(import.meta.dirname, "../../starter-catalog/files");
+
+  it("embarque les GLB et textures du socle, vérifiés, sans aucun réseau", async () => {
+    const dir = tempDir();
+    const r = success<BuildData & { package: { catalogFiles: { builtin: number } } }>(await build(dir, { create: true }));
+    expect(r.data.package.catalogFiles).toMatchObject({ unverified: 0, fromCache: 0 });
+    expect(r.data.package.catalogFiles.builtin).toBeGreaterThan(0);
+    expect(r.data.package.catalogFiles.builtin).toBe(r.data.package.catalogFiles.verified);
+    const pack = readWorldPackage(new Uint8Array(readFileSync(join(dir, "terraloom/worlds/petit-val.tlw"))));
+    const oak = pack.manifest.assets.find((a) => a.id === "starter.tree.oak");
+    expect(oak?.lods.map((l) => l.uri)).toEqual(["assets/starter.tree.oak/lod0.glb", "assets/starter.tree.oak/lod1.glb", "assets/starter.tree.oak/lod2.glb"]);
+    expect(oak?.imposter?.baseColor.uri).toBe("assets/starter.tree.oak/imposter_baseColor.png");
+    expect(oak?.materialBindings).toEqual([
+      { slot: "bark.rough", materialId: "bark.oak.rough", uvMode: "metric" },
+      { slot: "foliage.broadleaf", materialId: "foliage.broadleaf.green", uvMode: "atlas" },
+    ]);
+    const meadow = pack.manifest.materials.find((m) => m.id === "ground.grass.meadow");
+    expect(meadow?.maps).toMatchObject({ baseColor: "materials/ground.grass.meadow/baseColor.png", orm: "materials/ground.grass.meadow/orm.png" });
+    for (const path of ["assets/starter.tree.oak/lod0.glb", "materials/ground.grass.meadow/normal.png"])
+      expect(sha256Hex(pack.files.get(path)!)).toBe(sha256Hex(new Uint8Array(readFileSync(join(REPO_FILES, path)))));
+  });
+
+  it("refuse un fichier du socle modifié ou absent, et n'écrit rien", async () => {
+    const altered = tempDir("socle");
+    for (const [path, data] of Object.entries(tree(REPO_FILES))) {
+      mkdirSync(join(altered, path, ".."), { recursive: true });
+      writeFileSync(join(altered, path), Buffer.from(`${data}x`, "latin1"));
+    }
+    const dir = tempDir();
+    expect(failureOf(await build(dir, { create: true }, { starterFilesDir: altered })).code).toBe("catalog.hash_mismatch");
+    expect(failureOf(await build(dir, { create: true }, { starterFilesDir: tempDir("vide") })).code).toBe("catalog.file_missing");
+    expect(readdirSync(dir)).toEqual([]);
+  });
+});
+
 // Import réel : seulement si TERRALOOM_GODOT désigne un exécutable (la CI et les postes sans Godot l'ignorent).
 const GODOT = process.env.TERRALOOM_GODOT?.trim();
 describe.skipIf(!GODOT)("build — import réel dans Godot", () => {
@@ -220,12 +256,12 @@ describe.skipIf(!GODOT)("build — import réel dans Godot", () => {
     const run = (args: string[]) => spawnSync(GODOT as string, ["--headless", "--path", dir, ...args], { encoding: "utf8", timeout: 200_000 });
     const imported = run(["--import"]);
     expect(`${imported.stdout}${imported.stderr}`).toContain("importé en");
-    writeFileSync(
-      join(dir, "check.gd"),
-      'extends SceneTree\nfunc _init() -> void:\n\tvar s: Node = (load("res://terraloom/petit-val.tscn") as PackedScene).instantiate()\n\tprint("TERRAIN=", s.has_node("World/Terrain"), " CAMERA=", s.has_node("Camera3D"), " LOTS=", s.find_children("*", "MultiMeshInstance3D", true, false).size())\n\ts.free()\n\tquit(0)\n',
-    );
+    writeFileSync(join(dir, "check.gd"), readFileSync(join(import.meta.dirname, "godot-check.gd")));
     const checked = run(["-s", "res://check.gd"]);
     expect(checked.stdout).toMatch(/TERRAIN=true CAMERA=true LOTS=[1-9]/);
+    // Fichiers du socle rendus : imposteur du chêne, feuillage en découpe alpha double face, sol
+    // texturé, même après un import sans interface (textures 2D, enregistrables).
+    expect(checked.stdout).toMatch(/IMPOSTERS=[1-9]\d* FOLIAGE=true GROUND=true/);
     rmSync(join(dir, ".godot"), { recursive: true, force: true });
   });
 });

@@ -13,6 +13,9 @@ extends RefCounted
 ## Godot mesure la distance au CENTRE de la boîte du nœud (vérifié dans Godot 4.7) : pour qu'aucune
 ## instance ne soit jamais montrée plus grossière que demandé, chaque borne est repoussée du rayon
 ## horizontal R du lot : LOD k visible pour une distance au centre dans ]d_{k−1} + R, d_k + R].
+## L'imposteur, s'il existe, est le dernier niveau (`minScreenHeight` 0 : jamais masqué) ; il ne
+## projette pas d'ombre (orienté vers la caméra, il en donnerait une fausse, et il n'apparaît qu'au-delà
+## de la distance d'ombre usuelle).
 
 const C = preload("constants.gd")
 
@@ -180,10 +183,14 @@ func _add_group(parent: Node3D, name: String, entry: Dictionary, b: Dictionary, 
 		mm.instance_count = count
 		mm.buffer = native
 		mm.custom_aabb = aabb
+		var imposter := bool(lods[l].get("imposter", false))
 		var node := MultiMeshInstance3D.new()
-		node.name = name if lods.size() == 1 else "%s_lod%d" % [name, lods[l].level]
+		if imposter:
+			node.name = "%s_imposter" % name
+		else:
+			node.name = name if lods.size() == 1 else "%s_lod%d" % [name, lods[l].level]
 		node.multimesh = mm
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows and not imposter else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.custom_aabb = aabb
 		var begin := 0.0 if l == 0 else distances[l - 1] + radius
 		var end := distances[l] + radius
@@ -207,6 +214,8 @@ func _add_group(parent: Node3D, name: String, entry: Dictionary, b: Dictionary, 
 		node.set_meta("terraloom_lod", int(lods[l].level))
 		if entry.proxy:
 			node.set_meta("terraloom_proxy", true)
+		if imposter:
+			node.set_meta("terraloom_imposter", true)
 		parent.add_child(node)
 
 

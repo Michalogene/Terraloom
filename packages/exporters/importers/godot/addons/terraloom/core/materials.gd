@@ -10,7 +10,12 @@ extends RefCounted
 ##  - ORM (R occlusion, G rugosité, B métal) -> orm_texture, rugosité et métal à 1 (multiplicateurs) ;
 ##  - emissive -> emission_texture ; height ignorée (pas de parallaxe : coûteux et sans réglage
 ##    d'échelle dans le contrat) ;
-##  - UV des assets en mètres (C9) : uv1_scale = 1 / tilingM ;
+##  - UV selon l'emplacement (`materialBindings[].uvMode`) : « metric » (UV en mètres, C9)
+##    applique uv1_scale = 1 / tilingM, « atlas » aucune échelle : un matériau par (id, mode) ;
+##  - `alphaMode` « mask » : découpe alpha (alpha scissor) au seuil `alphaCutoff`, seulement avec
+##    une texture baseColor (sans elle, le secours reste opaque, comme le dit le contrat) ;
+##  - `doubleSided` : faces arrière rendues (cartes de feuillage) ; `translucency` : rétroéclairage
+##    (backlight) gris de cette intensité, multiplié par l'albédo ;
 ##  - teinte par instance : `vertex_color_use_as_albedo` (couleur MultiMesh, couleur linéaire).
 
 const Textures = preload("textures.gd")
@@ -76,10 +81,11 @@ func _texture(material_id: String, map: String, kind: int) -> Texture2D:
 	return tex
 
 
-## Matériau Godot d'un id de la palette (mis en cache), ou null si l'id est inconnu.
-func material(material_id: String) -> Material:
-	if _materials.has(material_id):
-		return _materials[material_id]
+## Matériau Godot d'un id de la palette pour un mode UV (mis en cache), ou null si l'id est inconnu.
+func material(material_id: String, uv_mode: String = "metric") -> Material:
+	var key := "%s|%s" % [material_id, uv_mode]
+	if _materials.has(key):
+		return _materials[key]
 	var d: Variant = defs.get(material_id)
 	if d == null:
 		return null
@@ -89,18 +95,28 @@ func material(material_id: String) -> Material:
 		m = ORMMaterial3D.new()
 	else:
 		m = StandardMaterial3D.new()
-	m.resource_name = material_id
+	m.resource_name = material_id if uv_mode == "metric" else "%s.%s" % [material_id, uv_mode]
 	m.set_meta("terraloom_material_id", material_id)
 	m.set_meta("terraloom_pbr_class", d.pbrClass)
-	var scale := 1.0 / float(d.tilingM)
+	m.set_meta("terraloom_uv_mode", uv_mode)
+	var scale := 1.0 / float(d.tilingM) if uv_mode == "metric" else 1.0
 	m.uv1_scale = Vector3(scale, scale, 1.0)
 	m.vertex_color_use_as_albedo = true
 	var albedo := _texture(material_id, "baseColor", Textures.Kind.COLOR)
 	if albedo != null:
 		m.albedo_texture = albedo
 		m.albedo_color = Color.WHITE
+		if String(d.get("alphaMode", "opaque")) == "mask":
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			m.alpha_scissor_threshold = float(d.get("alphaCutoff", 0.5))
 	else:
 		m.albedo_color = srgb_color(d.fallback.baseColor)
+	if bool(d.get("doubleSided", false)):
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var translucency := float(d.get("translucency", 0.0))
+	if translucency > 0.0:
+		m.backlight_enabled = true
+		m.backlight = Color(translucency, translucency, translucency)
 	if orm != null:
 		(m as ORMMaterial3D).orm_texture = orm
 		m.ao_enabled = true
@@ -118,7 +134,7 @@ func material(material_id: String) -> Material:
 		m.emission_enabled = true
 		m.emission = Color.WHITE
 		m.emission_texture = emissive
-	_materials[material_id] = m
+	_materials[key] = m
 	return m
 
 

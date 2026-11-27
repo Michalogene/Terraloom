@@ -148,8 +148,17 @@ func _material(m: Material) -> Dictionary:
 		out["metallic"] = b.metallic
 		out["vertex_color_use_as_albedo"] = b.vertex_color_use_as_albedo
 		out["uv1_scale"] = _v(b.uv1_scale)
+		out["transparency"] = b.transparency
+		out["alpha_scissor_threshold"] = b.alpha_scissor_threshold
+		out["cull_mode"] = b.cull_mode
+		out["backlight_enabled"] = b.backlight_enabled
+		out["backlight"] = _c(b.backlight)
+		out["uv_mode"] = m.get_meta("terraloom_uv_mode", "")
 		if m is ORMMaterial3D:
 			out["orm_texture"] = (m as ORMMaterial3D).orm_texture != null
+	elif m is ShaderMaterial:
+		var sm := m as ShaderMaterial
+		out["shader"] = sm.shader.resource_path if sm.shader != null else ""
 	return out
 
 
@@ -248,16 +257,30 @@ func _terrain(world: Node3D) -> Dictionary:
 			"layer_tiling": Array(sm.get_shader_parameter("layer_tiling")),
 			"layer_fallback": Array(sm.get_shader_parameter("layer_fallback")).map(func(v): return [v.x, v.y, v.z, v.w]),
 			"layer_maps": Array(sm.get_shader_parameter("layer_maps")).map(func(v): return [v.x, v.y, v.z, v.w]),
-			"has_albedo_array": sm.get_shader_parameter("has_albedo_array"),
-			"has_normal_array": sm.get_shader_parameter("has_normal_array"),
-			"has_orm_array": sm.get_shader_parameter("has_orm_array"),
-			"albedo_array_layers": (sm.get_shader_parameter("layer_albedo") as Texture2DArray).get_layers() if sm.get_shader_parameter("layer_albedo") is Texture2DArray else 0,
+			"layer_textures": _layer_textures(sm),
 			"splats": splats,
 		}
 	var col := t.get_node_or_null("Collision/HeightMap") as CollisionShape3D
 	if col != null:
 		var hm := col.shape as HeightMapShape3D
 		out["collision"] = {"width": hm.map_width, "depth": hm.map_depth, "scale": _v(col.scale), "position": _v(col.position), "data": Array(hm.map_data) if hm.map_data.size() <= 4096 else []}
+	return out
+
+
+## Textures des quatre couches texturables : [couleur, normale, ORM] -> taille de l'image lue
+## (0 si absente ou vide : une texture perdue à l'enregistrement de la scène se voit ici).
+static func _layer_textures(sm: ShaderMaterial) -> Array:
+	var out := []
+	for k in 4:
+		var row := []
+		for prefix in ["albedo", "normal", "orm"]:
+			var tex: Variant = sm.get_shader_parameter("%s_%d" % [prefix, k])
+			var size := 0
+			if tex is Texture2D:
+				var img := (tex as Texture2D).get_image()
+				size = img.get_width() if img != null and not img.is_empty() else 0
+			row.append(size)
+		out.append(row)
 	return out
 
 
@@ -281,6 +304,7 @@ func _batches(world: Node3D) -> Array:
 			"batch": mmi.get_meta("terraloom_batch", -1),
 			"lod": mmi.get_meta("terraloom_lod", -1),
 			"proxy": mmi.get_meta("terraloom_proxy", false),
+			"imposter": mmi.get_meta("terraloom_imposter", false),
 			"transform_format": mm.transform_format,
 			"instance_count": mm.instance_count,
 			"use_colors": mm.use_colors,

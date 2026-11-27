@@ -74,7 +74,7 @@ Après la génération, le `blender-sdk` **force** le standard (`ASSET_STANDARD`
 4. UV, selon le mode de l'emplacement (`MaterialSlot.uvMode`) **[existe]** : `metric`, dépliage automatique à densité de texels constante (512 px/m) pour que les textures PBR externes se raccordent entre assets ; `atlas` (feuillage), chaque carte recadrée sur [0, 1]², sans répétition ni miroir.
 5. Matériaux : chaque emplacement est renommé selon une **classe PBR** (`wood.planks`, `stone.masonry`…). Le GLB ne contient aucune texture : elles sont liées au moment de l'assemblage (`MaterialSlot` → `MaterialDef`). Un même mur change de matériau selon le biome ou le style.
 6. Sockets : les connecteurs déclarés deviennent des repères nommés, vérifiés dans la boîte englobante. Repère d'un socket : +Z = normale sortante, +Y = haut.
-7. LOD stricts **[existe]** : jusqu'à 4 niveaux (ratios 1 / 0,5 / 0,2 / 0,06), le niveau n plafonné à ratio × 1,25 du LOD0 (`lodChainIssues`, porte `lod.chain`). Un niveau qui ne tient pas sous son plafond termine la chaîne (un cube garde un seul niveau). Végétation : sous-ensembles emboîtés de cartes agrandies, bois décimé puis élagué de ses rameaux fins ; un arbre a trois niveaux maillés puis un **imposteur** (8 vues autour de +Y, atlas baseColor RGBA et normales, rendu logiciel en Python pur). Forme proxy (`ProxyShape`) en dernier recours.
+7. LOD stricts **[existe]** : jusqu'à 4 niveaux (ratios 1 / 0,5 / 0,2 / 0,06), le niveau n plafonné à ratio × 1,25 du LOD0 (`lodChainIssues`, porte `lod.chain`). Un niveau qui ne tient pas sous son plafond termine la chaîne (un cube garde un seul niveau). Végétation : sous-ensembles emboîtés de cartes agrandies, bois décimé puis élagué de ses rameaux fins ; un arbre a trois niveaux maillés puis un **imposteur** (8 vues autour de +Y, atlas baseColor RGBA et normales, rendu logiciel en Python pur). L'imposteur échantillonne les textures des emplacements (`--textures <dossier>`, une `<classe PBR>.png` par emplacement) : couleur et découpe alpha des cartes en atlas, couleur moyenne des autres **[existe, lot 2B]**. Forme proxy (`ProxyShape`) en dernier recours.
 8. Collision : enveloppe convexe simplifiée ou boîte.
 9. Vignettes : 4 vues normalisées (face, trois-quarts, dessus, silhouette avec un humain de 1,8 m), déclarées dans `AssetManifest.thumbnails`.
 10. Export GLB + `AssetManifest` + `AssetValidationReport`.
@@ -90,6 +90,8 @@ Après la génération, le `blender-sdk` **force** le standard (`ASSET_STANDARD`
 | **G4** republication | chaîne de confiance (GitHub Actions), après accord du mainteneur | reconstruction de confiance, LOD, mise en ligne sur le CDN | 0 |
 
 **La recette est la source de vérité** (quelques Ko dans le dépôt). Le GLB est un artefact reconstructible : c'est ce qui rend G2 possible sans confiance, et ce qui garde le dépôt léger. Le déterminisme est obtenu par une version de Blender épinglée, des graines explicites et un `metricsHash` calculé sur des métriques arrondies (pas sur les octets, qui varient selon les plateformes).
+
+**Fichiers livrés avec le catalogue de départ [existe, lot 2B].** Le socle porte quelques fichiers réels dans `packages/starter-catalog/files/` (GLB, PNG), désignés par des URI absolues d'un schéma réservé, `terraloom-starter:<chemin>`, indépendantes de `baseUrl`. L'index (`STARTER_FILES` : taille et SHA-256 de chaque fichier, généré par `npm --prefix packages run starter:files`) entre dans l'empreinte du catalogue. L'agent lit ces fichiers sur le disque (le paquet autonome les embarque dans `catalog/`) et vérifie chaque octet, sans réseau. Un catalogue publié ne peut pas employer ce schéma : le chargeur retire ces URI. Le Studio les sert sous `/catalog-files/<chemin>`, route pré-rendue et vérifiée. Sans embarquement, l'exporteur retire toute URI qui n'est pas http(s). Ces fichiers commités font foi : les reconstruire ailleurs peut changer leurs octets, donc `STARTER_VERSION`.
 
 ---
 
@@ -220,8 +222,8 @@ materials/<id>/*.png       textures PBR
 | Instancing | `MultiMeshInstance3D` par lot | `RenderMeshInstanced` / arbres de terrain | `HierarchicalInstancedStaticMesh` (+ Nanite) |
 | Soleil | `DirectionalLight3D` | lumière directionnelle en lux (HDRP) | `DirectionalLight` en lux |
 | Ciel et brouillard | `PhysicalSkyMaterial`, brouillard volumétrique | ciel physique, `Fog` | `SkyAtmosphere`, `ExponentialHeightFog` |
-| Matériaux | `ORMMaterial3D` | Lit (masque converti depuis ORM) | instance d'un matériau maître ORM |
-| LOD | plages de visibilité | `LODGroup` | LOD de `StaticMesh` |
+| Matériaux | `ORMMaterial3D`, un par (matériau, `uvMode`), découpe alpha, double face, rétroéclairage | Lit (masque converti depuis ORM) | instance d'un matériau maître ORM |
+| LOD | plages de visibilité, imposteur en dernier niveau (shader tourné vers la caméra) | `LODGroup` | LOD de `StaticMesh` |
 
 **Espaces de coordonnées.** L'espace canonique est celui de glTF : main droite, +Y haut, mètres, Nord = −Z (`WORLD_SPACE`).
 
@@ -388,13 +390,13 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 |---|---|---|
 | **0 — Décisions** | vision, canal de contribution, gel de Supabase, moteurs, licences | décisions écrites, vérifications vertes, commit local |
 | **1 — Tranche agent** | CLI + MCP locaux, aperçu image rendu à l'agent, chargeur de catalogue partagé, cache vérifié par SHA-256, `terraloom.lock`, sortie Godot, paquet autonome (`npm pack`). **Code terminé** ; le critère de fin reste à constater par l'humain dans Claude Code | une phrase dans Claude Code produit une scène Godot ouverte (critère fonctionnel ; la beauté relève de l'étape 2) |
-| **2 — Rendu** | contrats v2, feuillage, LOD et imposteurs, textures du sol dans le Studio, importeur Godot aligné | **un** arbre et **un** sol convaincants, prouvés par des captures Godot validées par l'humain, avant toute série |
+| **2 — Rendu** | contrats v2, feuillage, LOD et imposteurs, textures du sol dans le Studio, importeur Godot aligné. **Lot 2A** : contrats et code. **Lot 2B** : fichiers livrés avec le socle, premier sol PBR et premier arbre réels, rendu Godot et Studio | **un** arbre et **un** sol convaincants, prouvés par des captures Godot validées par l'humain, avant toute série |
 | **3 — Vitrine** | import CC0, forêt tempérée (~30 modèles, ~8 matériaux), hameau en `core.shape_program` texturé | captures validées par l'humain |
 | **4 — Contribution** | canal de Pull Requests (§4.0), calque local, banc d'essai | une contribution légère va du prompt à la publication |
 | **5 — Site** | Accueil (commande copiable, fond en relief de points tiré d'un vrai monde, figé si `prefers-reduced-motion`), Studio (aussi servable en local), Catalogue relié aux manques | `verify:gemini:full` vert |
 | **6 — Ouverture** | paquet publié, CDN, essai sur machine vierge | un inconnu réussit seul |
 
-**Contrats v2** (faits au lot 2A, `CONTRACTS_VERSION` 2.0.0, format de paquet 2.0) : découpe alpha et feuillage (`MaterialDef.alphaMode`, `alphaCutoff`, `doubleSided`, `translucency`), mode UV par emplacement, LOD stricts et imposteurs, vignettes dans `AssetManifest`, proxys dans `PackageAsset`, blueprints de référence dans `CatalogSnapshot.blueprints`. `CatalogKind` est resté intact : son miroir `catalog_kind` est gelé avec Supabase. Le lot 2B produit le premier arbre et le premier sol réels, et leur rendu dans Godot et le Studio.
+**Contrats v2** (faits au lot 2A, `CONTRACTS_VERSION` 2.0.0, format de paquet 2.0) : découpe alpha et feuillage (`MaterialDef.alphaMode`, `alphaCutoff`, `doubleSided`, `translucency`), mode UV par emplacement, LOD stricts et imposteurs, vignettes dans `AssetManifest`, proxys dans `PackageAsset`, blueprints de référence dans `CatalogSnapshot.blueprints`. `CatalogKind` est resté intact : son miroir `catalog_kind` est gelé avec Supabase. Le lot 2B, sans changement de contrat, livre le premier arbre (`starter.tree.oak` : recette `veg.tree_broadleaf` graine 7, 10 286 -> 5 142 -> 2 056 triangles puis l'imposteur, atlas de feuilles et écorce procéduraux) et les quatre premiers sols PBR (Poly Haven, CC0, 1K, répétition = taille de l'échantillon : `ground.grass.meadow` « Leafy Grass » 2 m, `ground.forest.litter` « Forest Leaves 02 » 3 m, `ground.rock.granite` « Rock Face » 2,38 m, `ground.dirt.packed` « Dirt Floor » 2,07 m), embarqués dans le catalogue de départ `starter-3`, et leur rendu dans Godot et le Studio.
 
 **Site, étape 5.** Retirés ou gelés : galerie, `/maps/[id]`, tâches, classement, connexion, données simulées, matrice de couverture, réponse d'IA simulée, test de charge visible, clés d'IA dans le navigateur. Style ultra-sobre ; sont exclus les dégradés violet/indigo/cyan, le néon, le crème et le beige, les cartes SaaS génériques, les badges pilules décoratifs et les slogans creux.
 
@@ -404,12 +406,13 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 
 ### Rendu (constats d'audit, traités à l'étape 2)
 
-- **Paquet exporté sans maillage ni texture** aujourd'hui : le catalogue de départ n'a ni GLB ni texture. `PackageAsset.proxy` existe depuis les contrats v2, mais les importeurs dessinent encore la boîte englobante d'un asset sans GLB (lot 2B pour Godot).
-- **Trois générateurs seulement** : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`. Depuis le lot 2A, les cartes de feuilles sont en atlas, en `alphaMode` MASK et double face dans le GLB ; l'atlas de feuilles lui-même (texture) et son rendu dans Godot viennent au lot 2B.
-- **LOD** : stricts depuis le lot 2A (l'arbre de démonstration : 9 266 -> 4 632 -> 2 080 triangles, puis l'imposteur). L'imposteur est rendu en couleurs de secours tant qu'aucune texture n'est fournie ; les importeurs le vérifient mais ne l'affichent pas encore (Godot : lot 2B). Ses PNG et les vignettes n'ont ni taille ni empreinte dans le manifeste du SDK (le zlib du Python de Blender peut différer) : la publication les renseigne.
+- **Contenu réel** : depuis le lot 2B, le socle livre UN arbre (`starter.tree.oak`) et quatre sols (prairie, litière, roche, terre battue : les quatre couches de la forêt tempérée), plus l'atlas de feuilles et l'écorce, soit 20 fichiers et 27,7 Mo dans le dépôt (les sols en pèsent 25). Les autres assets restent des formes proxy, que l'importeur Godot dessine désormais (au lieu de la boîte englobante). La série (forêt tempérée, ~30 modèles) relève de l'étape 3.
+- **Trois générateurs seulement** : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`. L'arbre de démonstration est un feuillu générique : cartes de rameaux en atlas (texture procédurale), houppier assez régulier.
+- **LOD et imposteur** : la bascule se fait par lot (centre de la boîte du chunk + rayon), donc l'imposteur n'apparaît qu'à plusieurs centaines de mètres d'un grand lot (option `lod/cellule_m` pour affiner). L'imposteur ne tourne qu'autour de +Y : vu de très haut, il s'amincit. Il ne projette pas d'ombre.
+- **Sol** : quatre couches texturées au plus, dans Godot comme dans le Studio (limite de 16 échantillonneurs des petits GPU) ; anti-répétition : dans Godot, seconde lecture à la même échelle, tournée et décalée, choisie par un bruit à transition étroite (aucune perte de netteté) ; le Studio mélange encore deux échelles (1 et 0,41). Les autres sols du socle (herbe sèche, sable, vase) restent en couleur unie. « Leafy Grass » est une herbe parsemée de feuilles brunes : sa couleur moyenne, reprise comme couleur de secours, est plus brune que l'ancienne prairie, aperçus compris.
 - **Densité** : herbe à 60/ha en forêt tempérée, terrain à 2 m de maille. Une couche d'herbe dédiée est à prévoir.
-- **Studio** : le sol ignore les textures PBR.
-- **Godot** : `--headless --import` retire les textures de sol du terrain (`Texture2DArray` non enregistrable) : passer par l'éditeur.
+- **Studio** : textures du sol et GLB du socle affichés (route `/catalog-files/`), feuillage en découpe alpha et UV d'atlas. Pas d'imposteur dans le Studio. Le rétroéclairage du feuillage n'y est pas rendu.
+- **Godot sans interface** : résolu au lot 2B. Les textures du sol sont des textures 2D, qui s'enregistrent même avec `--headless --import`.
 - **ambientCG** : les textures sont distribuées en ZIP et ne sont pas liées.
 
 ### Distribution et outillage

@@ -13,6 +13,7 @@ import { ContentCache, defaultCacheDir } from "./catalog/cache";
 import { catalogConfigFromEnv, loadCatalog, type CatalogConfig, type LoadedCatalog } from "./catalog/load";
 import { LOCK_FILE, lockWrite, readLock, type TerraloomLock } from "./catalog/lock";
 import { TerraloomError, type TerraloomErrorCode } from "./errors";
+import { repositoryStarterFilesDir } from "./catalog/starter-files";
 import { repositoryAddonDir } from "./godot/addon";
 import { ProjectRoot } from "./io/project-root";
 import { BriefInputSchema, ValidateInputSchema, blueprintText, briefFor, requireBlueprint, validateBlueprint } from "./ops/authoring-ops";
@@ -41,6 +42,8 @@ export interface TerraloomConfig {
   timeoutMs?: number;
   /** Dossier du greffon Godot à recopier (le paquet autonome l'embarque ailleurs). */
   godotAddonDir?: string;
+  /** Dossier des fichiers du catalogue de départ (GLB, PNG ; le paquet autonome les embarque ailleurs). */
+  starterFilesDir?: string;
 }
 
 export interface CallOptions {
@@ -136,6 +139,7 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
   const net = { fetchImpl: config.fetchImpl ?? globalThis.fetch, timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS };
   const catalogConfig = config.catalog ?? catalogConfigFromEnv(env);
   const addonDir = config.godotAddonDir ?? repositoryAddonDir();
+  const starterFilesDir = config.starterFilesDir ?? repositoryStarterFilesDir();
 
   const load = (lock: TerraloomLock | null, signal?: AbortSignal) => loadCatalog({ config: catalogConfig, lock, cache, ...net, signal });
 
@@ -164,7 +168,7 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
       assertUsableId(blueprint);
       const world = await solveWorld(blueprint, loaded.catalog, options);
       const report = worldReport(world, warnings);
-      const packed = await packWorld(world, loaded, { cache, ...net, signal: options.signal });
+      const packed = await packWorld(world, loaded, { cache, ...net, starterFilesDir, signal: options.signal });
       const preview = renderPreview(world, input.sizePx);
       if (options.signal?.aborted) throw new TerraloomError("aborted", "opération annulée");
       const plan = planBuild({ target, blueprint, world, packed, report, preview, addonDir }, input);

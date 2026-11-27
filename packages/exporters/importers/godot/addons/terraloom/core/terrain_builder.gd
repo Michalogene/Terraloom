@@ -9,6 +9,8 @@ extends RefCounted
 const C = preload("constants.gd")
 const Textures = preload("textures.gd")
 const TERRAIN_SHADER = preload("../shaders/terrain.gdshader")
+## Couches texturables (voir shaders/terrain.gdshader : 14 échantillonneurs au plus).
+const TEXTURED_LAYERS := 4
 
 var ctx
 var materials
@@ -18,6 +20,7 @@ var resolution := 0
 var size_m := 0.0
 var spacing := 0.0
 var _half := 0.0
+var _layer_textures := {}
 
 
 func _init(p_ctx, p_materials) -> void:
@@ -153,7 +156,6 @@ func build_material(t: Dictionary, splat_images: Array) -> ShaderMaterial:
 	maps.resize(8)
 	tiling.fill(1.0)
 	var images := {"baseColor": [], "normal": [], "orm": []}
-	var any := {"baseColor": false, "normal": false, "orm": false}
 	for k in count:
 		var id := String(layers[k].materialId)
 		tiling[k] = float(layers[k].tilingM)
@@ -171,74 +173,49 @@ func build_material(t: Dictionary, splat_images: Array) -> ShaderMaterial:
 			for map in images:
 				var img: Image = materials.image_for(id, map)
 				images[map].append(img)
-				if img != null:
-					any[map] = true
 			flags = Vector4(1.0 if images.baseColor[k] != null else 0.0, 1.0 if images.normal[k] != null else 0.0, 1.0 if images.orm[k] != null else 0.0, 0.0)
 		maps[k] = flags
 	mat.set_shader_parameter("layer_tiling", tiling)
 	mat.set_shader_parameter("layer_fallback", fallback)
 	mat.set_shader_parameter("layer_metallic", metallic)
-	mat.set_shader_parameter("layer_maps", maps)
-	var neutral := {"baseColor": Color(0.5, 0.5, 0.5, 1.0), "normal": Color(0.5, 0.5, 1.0, 1.0), "orm": Color(1.0, 1.0, 0.0, 1.0)}
 	var kinds := {"baseColor": Textures.Kind.COLOR, "normal": Textures.Kind.NORMAL, "orm": Textures.Kind.DATA}
-	var params := {"baseColor": "layer_albedo", "normal": "layer_normal", "orm": "layer_orm"}
-	var flags_param := {"baseColor": "has_albedo_array", "normal": "has_normal_array", "orm": "has_orm_array"}
-	for map in images:
-		if not any[map]:
-			mat.set_shader_parameter(flags_param[map], false)
-			continue
-		var array := _texture_array(images[map], neutral[map], kinds[map])
-		mat.set_shader_parameter(params[map], array)
-		mat.set_shader_parameter(flags_param[map], array != null)
+	var params := {"baseColor": "albedo_%d", "normal": "normal_%d", "orm": "orm_%d"}
+	for k in count:
+		var flags: Vector4 = maps[k]
+		for map in images:
+			var img: Image = images[map][k]
+			if img == null:
+				continue
+			if k >= TEXTURED_LAYERS:
+				ctx.warn("terrain.layer_texture_limit", "couche %d : seules les %d premières couches sont texturées, couleur de secours utilisée" % [k, TEXTURED_LAYERS], "terrain.layers[%d]" % k)
+				flags = Vector4.ZERO
+				break
+			var tex := _layer_texture(img, kinds[map])
+			mat.set_shader_parameter(params[map] % k, tex)
+		maps[k] = flags
+	mat.set_shader_parameter("layer_maps", maps)
 	for g in splat_images.size():
 		if g < 2:
 			mat.set_shader_parameter("splat_%d" % g, materials.textures.make_texture(splat_images[g], Textures.Kind.WEIGHTS))
 	return mat
 
 
-## Tableau de textures d'une carte pour toutes les couches : même taille (la plus grande,
-## bornée par l'option terrain/taille_max_texture_px), couches sans carte remplies d'une image
-## neutre (jamais lue : son drapeau est à 0).
-func _texture_array(list: Array, neutral: Color, kind: int) -> Texture2DArray:
-	var size := 4
-	for img in list:
-		if img != null:
-			size = maxi(size, maxi(img.get_width(), img.get_height()))
-	size = mini(size, int(ctx.opt("terrain/taille_max_texture_px")))
-	var prepared: Array[Image] = []
-	var format := -1
-	for img in list:
-		var im: Image = Textures.solid(size, neutral) if img == null else (img.duplicate() as Image)
+## Texture 2D d'une carte de couche (une texture par carte : enregistrable même en import sans
+## affichage, contrairement à un Texture2DArray), réduite à terrain/taille_max_texture_px.
+func _layer_texture(img: Image, kind: int) -> Texture2D:
+	var key := "%d|%d" % [img.get_instance_id(), kind]
+	if _layer_textures.has(key):
+		return _layer_textures[key]
+	var limit := int(ctx.opt("terrain/taille_max_texture_px"))
+	var im := img
+	if img.get_width() > limit or img.get_height() > limit:
+		im = img.duplicate() as Image
 		if im.is_compressed():
 			im.decompress()
-		im.convert(Image.FORMAT_RGBA8)
-		if im.get_width() != size or im.get_height() != size:
-			im.resize(size, size, Image.INTERPOLATE_LANCZOS)
-		im.generate_mipmaps(kind == Textures.Kind.NORMAL)
-		if materials.textures.compress:
-			materials.textures._compress(im, kind)
-		if format == -1:
-			format = im.get_format()
-		elif im.get_format() != format:
-			im.decompress()
-			im.convert(Image.FORMAT_RGBA8)
-		prepared.append(im)
-	# Formats hétérogènes (compression partiellement impossible) : tout en RGBA8.
-	for im in prepared:
-		if im.get_format() != prepared[0].get_format():
-			for other in prepared:
-				if other.is_compressed():
-					other.decompress()
-				other.convert(Image.FORMAT_RGBA8)
-				if not other.has_mipmaps():
-					other.generate_mipmaps()
-			break
-	var arr := Texture2DArray.new()
-	var err := arr.create_from_images(prepared)
-	if err != OK:
-		ctx.warn("terrain.texture_array", "tableau de textures du terrain impossible (%s) : couleurs de secours" % error_string(err))
-		return null
-	return arr
+		im.resize(mini(limit, img.get_width()), mini(limit, img.get_height()), Image.INTERPOLATE_LANCZOS)
+	var tex: Texture2D = materials.textures.make_texture(im, kind)
+	_layer_textures[key] = tex
+	return tex
 
 
 ## Nœud « Terrain » : un MeshInstance3D par chunk, plus la collision.

@@ -29,7 +29,7 @@ describe("search et describe", () => {
   it("cherche par mots, filtre et pagine", async () => {
     const tl = terraloom(tempDir());
     const oak = success<SearchData>(await tl.call("search", { query: "chêne" })).data;
-    expect(oak.results[0]).toMatchObject({ kind: "asset", id: "starter.tree.oak", hasMesh: false });
+    expect(oak.results[0]).toMatchObject({ kind: "asset", id: "starter.tree.oak", hasMesh: true });
     const forest = success<SearchData>(await tl.call("search", { kind: "asset", tags: ["tree"], biome: "temperate_forest" })).data;
     expect(forest.results.map((r) => r.id)).toContain("starter.tree.oak");
     const all = success<SearchData>(await tl.call("search", { limit: 5 })).data;

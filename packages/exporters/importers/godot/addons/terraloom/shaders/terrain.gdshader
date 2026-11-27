@@ -4,6 +4,19 @@
 // UV du maillage = (x + sizeM/2, z + sizeM/2) / sizeM : texel (col, row) de la carte de mélange
 // au même endroit que dans les contrats (ligne 0 = bord Nord). Chaque couche se répète tous les
 // `tilingM` mètres en coordonnées monde (x, z) ; sans texture, sa couleur de secours linéaire.
+//
+// Textures : les QUATRE premières couches peuvent être texturées (baseColor sRGB, normale OpenGL,
+// ORM), en textures 2D séparées : 2 cartes de mélange + 12 textures = 14 échantillonneurs, sous la
+// limite de 16 des petits GPU, et des textures 2D s'enregistrent même en import sans affichage
+// (un Texture2DArray non). Les couches 4 à 7 gardent leur couleur de secours.
+//
+// Projection plane monde : U = +X, V = +Z ; le vert d'une normale OpenGL pointe vers le HAUT de
+// l'image, soit V décroissant, donc −Z. Base (T, B, N) = (+X, −Z, normale du terrain), directe.
+// Anti-répétition sans flou : chaque texture est lue deux fois À LA MÊME ÉCHELLE, la seconde fois
+// tournée de ~41° et décalée (sa normale tournée en retour), et un bruit de valeur de période
+// ~17 m choisit l'une ou l'autre avec une transition étroite : presque partout une seule lecture,
+// donc tout le détail de la texture (un mélange 50/50 de deux lectures décorrélées en efface ~30 %).
+// L'albédo varie en plus de ±10 % à grande échelle (~70 m).
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
@@ -17,17 +30,77 @@ uniform vec4 layer_fallback[8];
 uniform float layer_metallic[8];
 // Cartes présentes : x = couleur, y = normale, z = ORM (1.0 ou 0.0).
 uniform vec4 layer_maps[8];
-uniform bool has_albedo_array = false;
-uniform bool has_normal_array = false;
-uniform bool has_orm_array = false;
-uniform sampler2DArray layer_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2DArray layer_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2DArray layer_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float anti_tiling = 1.0;
+uniform sampler2D albedo_0 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D albedo_1 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D albedo_2 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D albedo_3 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_0 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_1 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_2 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_3 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_0 : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_1 : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_2 : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_3 : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 
 varying vec3 world_position;
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+// Lectures avec gradients explicites : correctes même dans un branchement non uniforme.
+vec4 read_albedo(int k, vec2 uv, vec2 dx, vec2 dy) {
+	if (k == 0) {
+		return textureGrad(albedo_0, uv, dx, dy);
+	} else if (k == 1) {
+		return textureGrad(albedo_1, uv, dx, dy);
+	} else if (k == 2) {
+		return textureGrad(albedo_2, uv, dx, dy);
+	}
+	return textureGrad(albedo_3, uv, dx, dy);
+}
+
+vec4 read_normal(int k, vec2 uv, vec2 dx, vec2 dy) {
+	if (k == 0) {
+		return textureGrad(normal_0, uv, dx, dy);
+	} else if (k == 1) {
+		return textureGrad(normal_1, uv, dx, dy);
+	} else if (k == 2) {
+		return textureGrad(normal_2, uv, dx, dy);
+	}
+	return textureGrad(normal_3, uv, dx, dy);
+}
+
+vec4 read_orm(int k, vec2 uv, vec2 dx, vec2 dy) {
+	if (k == 0) {
+		return textureGrad(orm_0, uv, dx, dy);
+	} else if (k == 1) {
+		return textureGrad(orm_1, uv, dx, dy);
+	} else if (k == 2) {
+		return textureGrad(orm_2, uv, dx, dy);
+	}
+	return textureGrad(orm_3, uv, dx, dy);
+}
+
+vec3 unpack_normal(vec4 t) {
+	// Normale éventuellement compressée en RG : Z reconstruit.
+	vec2 xy = t.rg * 2.0 - 1.0;
+	return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
 }
 
 void fragment() {
@@ -41,34 +114,52 @@ void fragment() {
 		}
 		total += w[k];
 	}
-	vec3 albedo = vec3(0.0);
-	vec3 normal_ts = vec3(0.0);
-	float ao = 0.0;
-	float roughness = 0.0;
-	float metallic = 0.0;
 	if (total <= 0.0001) {
 		// Texel sans aucun poids (ne devrait pas arriver : somme 255 par texel) : couche 0.
 		w[0] = 1.0;
 		total = 1.0;
 	}
+	vec2 xz = world_position.xz;
+	vec2 dxz_x = dFdx(xz);
+	vec2 dxz_y = dFdy(xz);
+	// Choix de la lecture tournée et variation lente de l'albédo (mêmes pour toutes les couches).
+	float blend = smoothstep(0.44, 0.56, value_noise(xz / 17.0)) * anti_tiling;
+	float macro = mix(1.0, mix(0.9, 1.1, value_noise(xz / 71.0 + 17.0)), anti_tiling);
+	const float ROT_C = 0.7547;
+	const float ROT_S = 0.6561;
+	mat2 rot = mat2(vec2(ROT_C, ROT_S), vec2(-ROT_S, ROT_C));
+	mat2 unrot = mat2(vec2(ROT_C, -ROT_S), vec2(ROT_S, ROT_C));
+	vec3 albedo = vec3(0.0);
+	vec3 normal_ts = vec3(0.0);
+	float ao = 0.0;
+	float roughness = 0.0;
+	float metallic = 0.0;
 	for (int k = 0; k < 8; k++) {
 		float weight = w[k] / total;
 		if (weight <= 0.0) {
 			continue;
 		}
-		vec2 uv = world_position.xz / layer_tiling[k];
+		float tiling = layer_tiling[k];
+		vec2 uv = xz / tiling;
+		vec2 dx = dxz_x / tiling;
+		vec2 dy = dxz_y / tiling;
+		vec2 uv2 = rot * uv + vec2(0.37, 0.11);
+		vec2 dx2 = rot * dx;
+		vec2 dy2 = rot * dy;
 		vec3 a = layer_fallback[k].rgb;
 		vec3 n = vec3(0.0, 0.0, 1.0);
 		vec3 orm = vec3(1.0, layer_fallback[k].a, layer_metallic[k]);
-		if (has_albedo_array && layer_maps[k].x > 0.5) {
-			a = texture(layer_albedo, vec3(uv, float(k))).rgb;
+		bool textured = k < 4;
+		if (textured && layer_maps[k].x > 0.5) {
+			a = mix(read_albedo(k, uv, dx, dy).rgb, read_albedo(k, uv2, dx2, dy2).rgb, blend) * macro;
 		}
-		if (has_normal_array && layer_maps[k].y > 0.5) {
-			vec2 xy = texture(layer_normal, vec3(uv, float(k))).rg * 2.0 - 1.0;
-			n = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+		if (textured && layer_maps[k].y > 0.5) {
+			vec3 n2 = unpack_normal(read_normal(k, uv2, dx2, dy2));
+			n2.xy = unrot * n2.xy;
+			n = normalize(mix(unpack_normal(read_normal(k, uv, dx, dy)), n2, blend));
 		}
-		if (has_orm_array && layer_maps[k].z > 0.5) {
-			orm = texture(layer_orm, vec3(uv, float(k))).rgb;
+		if (textured && layer_maps[k].z > 0.5) {
+			orm = mix(read_orm(k, uv, dx, dy).rgb, read_orm(k, uv2, dx2, dy2).rgb, blend);
 		}
 		albedo += a * weight;
 		normal_ts += n * weight;
@@ -80,5 +171,12 @@ void fragment() {
 	ROUGHNESS = roughness;
 	METALLIC = metallic;
 	AO = ao;
-	NORMAL_MAP = normalize(normal_ts) * 0.5 + 0.5;
+	AO_LIGHT_AFFECT = 0.25;
+	// Normale du terrain en espace monde, base (+X, −Z, N), puis retour en espace vue.
+	vec3 geo = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 t = normalize(vec3(1.0, 0.0, 0.0) - geo * geo.x);
+	vec3 b = cross(geo, t);
+	vec3 nt = normalize(normal_ts);
+	vec3 world_n = normalize(t * nt.x + b * nt.y + geo * nt.z);
+	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 }

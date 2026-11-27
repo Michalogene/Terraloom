@@ -121,14 +121,9 @@ func import_to_scene(path: String, save_path: String, options: Dictionary = {}) 
 	return err
 
 
-## Enregistre une scène importée. Sans interface (moteur de rendu factice : `godot --headless
-## --import`, intégration continue), Godot ne sait pas relire les images d'un Texture2DArray pour
-## l'enregistrer : les textures de sol du terrain sont alors retirées de la scène (couleurs de
-## secours des couches) avec l'avertissement `terrain.textures_not_saved`, plutôt que d'écrire une
-## ressource qui échouerait au chargement. Dans l'éditeur, elles sont enregistrées normalement.
+## Enregistre une scène importée. Toutes les textures sont des textures 2D, qui s'enregistrent aussi
+## sans interface (`godot --headless --import`, intégration continue).
 func save_scene(root: Node3D, save_path: String) -> Error:
-	if DisplayServer.get_name() == "headless":
-		_drop_terrain_texture_arrays(root)
 	var scene := PackedScene.new()
 	var err := scene.pack(root)
 	if err != OK:
@@ -141,26 +136,6 @@ func save_scene(root: Node3D, save_path: String) -> Error:
 		error_code = "scene.save_failed"
 		error_message = "enregistrement de « %s » impossible (%s)" % [save_path, error_string(err)]
 	return err
-
-
-func _drop_terrain_texture_arrays(root: Node3D) -> void:
-	var terrain := root.get_node_or_null("Terrain")
-	if terrain == null:
-		return
-	var dropped := false
-	for child in terrain.get_children():
-		if not (child is MeshInstance3D):
-			continue
-		var mat := (child as MeshInstance3D).mesh.surface_get_material(0) as ShaderMaterial
-		if mat == null:
-			continue
-		for pair in [["layer_albedo", "has_albedo_array"], ["layer_normal", "has_normal_array"], ["layer_orm", "has_orm_array"]]:
-			if mat.get_shader_parameter(pair[0]) != null:
-				mat.set_shader_parameter(pair[0], null)
-				mat.set_shader_parameter(pair[1], false)
-				dropped = true
-	if dropped:
-		warnings.append({"code": "terrain.textures_not_saved", "message": "enregistrement sans interface : textures de sol du terrain remplacées par les couleurs de secours (réimporter depuis l'éditeur pour les garder)", "path": "terrain.layers"})
 
 
 func _parse_manifest(source, ctx) -> Variant:

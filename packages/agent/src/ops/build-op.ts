@@ -73,7 +73,11 @@ export interface PackedWorld {
   stats: FileStats;
 }
 
-export async function packWorld(world: WorldSolution, loaded: LoadedCatalog, deps: { cache: ContentCache; fetchImpl: typeof fetch; timeoutMs: number; signal?: AbortSignal | undefined }): Promise<PackedWorld> {
+export async function packWorld(
+  world: WorldSolution,
+  loaded: LoadedCatalog,
+  deps: { cache: ContentCache; fetchImpl: typeof fetch; timeoutMs: number; starterFilesDir: string; signal?: AbortSignal | undefined },
+): Promise<PackedWorld> {
   const { fetchBytes, stats } = createFileFetcher(loaded.catalog, loaded.fileOrigins, deps);
   try {
     const files = await createExporter("godot", { fetchBytes }).export(world, { embedAssets: true, ...(deps.signal ? { signal: deps.signal } : {}) });

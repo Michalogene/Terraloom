@@ -384,6 +384,7 @@ export function WorldCanvas({
             <Terrain
               terrain={terrain}
               materials={palette.materials}
+              baseUrl={palette.baseUrl}
               wireframe={activeWireframe}
               displayLayer={activeDisplayLayer}
               footprintsContext={footprintsContext}

@@ -43,14 +43,14 @@ export {
 } from "./calibration-world";
 
 import type { ExportTarget, WorldExporter } from "@terraloom/contracts";
-import { createExporter } from "./package-writer";
+import { createExporter, type ExporterConfig } from "./package-writer";
 
-/** Les quatre exporteurs, prêts pour `EngineBundle.exporters`. */
-export function createExporters(): Record<ExportTarget, WorldExporter> {
+/** Les quatre exporteurs, prêts pour `EngineBundle.exporters` (même configuration pour tous). */
+export function createExporters(config: ExporterConfig = {}): Record<ExportTarget, WorldExporter> {
   return {
-    godot: createExporter("godot"),
-    unity: createExporter("unity"),
-    unreal: createExporter("unreal"),
-    generic: createExporter("generic"),
+    godot: createExporter("godot", config),
+    unity: createExporter("unity", config),
+    unreal: createExporter("unreal", config),
+    generic: createExporter("generic", config),
   };
 }

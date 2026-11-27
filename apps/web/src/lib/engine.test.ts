@@ -87,6 +87,13 @@ describe("point d'intégration des moteurs", () => {
       .filter((f) => /from "@terraloom\/(world-solver|exporters|starter-catalog)"/.test(fs.readFileSync(f, "utf8")))
       .map((f) => path.relative(root, f).replaceAll("\\", "/"))
       .sort();
-    expect(importers).toEqual(["lib/catalog/loader.ts", "lib/engine-client.ts", "lib/engine.ts"]);
+    // files.ts et serve.ts : index des fichiers livrés avec le socle (route `/catalog-files/…`).
+    expect(importers).toEqual([
+      "lib/catalog/files.ts",
+      "lib/catalog/loader.ts",
+      "lib/catalog/serve.ts",
+      "lib/engine-client.ts",
+      "lib/engine.ts",
+    ]);
   });
 });

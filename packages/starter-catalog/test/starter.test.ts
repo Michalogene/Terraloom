@@ -1,11 +1,15 @@
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ASSET_STANDARD, CatalogSnapshotSchema, WorldSolutionSchema, validateBlueprintReferences } from "@terraloom/contracts";
+import { ASSET_STANDARD, CatalogSnapshotSchema, WorldSolutionSchema, lodChainIssues, validateBlueprintReferences } from "@terraloom/contracts";
 import type { AssetManifest, CatalogSnapshot, MapBlueprint } from "@terraloom/contracts";
 import { MOCK_BLUEPRINT, MOCK_CATALOG } from "@terraloom/contracts/mocks";
 import { createWorldSolver, hashCanonical } from "@terraloom/world-solver";
 import { biomeIssues, lightingIssues, styleKitIssues } from "../../contributor-cli/src/executors/rules";
 import { materialIssues } from "../../contributor-cli/src/executors/material";
-import { STARTER_CATALOG, STARTER_VERSION, isStarterOnly, mergeWithStarter, parseCatalogVersion } from "../src/index";
+import { STARTER_CATALOG, STARTER_FILES, STARTER_VERSION, isStarterFileUri, isStarterOnly, mergeWithStarter, parseCatalogVersion, starterFile } from "../src/index";
 
 const EMPTY: CatalogSnapshot = { ...STARTER_CATALOG, version: "0123abcd", baseUrl: "https://cdn.example/", assets: [], materials: [], biomes: [], styleKits: [], lightingPresets: [], generators: [] };
 
@@ -20,7 +24,10 @@ describe("catalogue de départ", () => {
   it("suit les règles imposées à la communauté (matériaux, biomes, kit, ambiances)", () => {
     const assets = new Map(STARTER_CATALOG.assets.map((a) => [a.id, a]));
     const refs = { materialIds: new Set(STARTER_CATALOG.materials.map((m) => m.id)), assetIds: new Set(assets.keys()), assetTags: new Set(STARTER_CATALOG.assets.flatMap((a) => a.tags)) };
-    for (const m of STARTER_CATALOG.materials) expect(materialIssues(m), m.id).toEqual([]);
+    // Seule exception aux règles communautaires : les cartes livrées avec le socle (`terraloom-starter:`),
+    // qu'aucune contribution ne peut désigner.
+    const own = (m: (typeof STARTER_CATALOG.materials)[number], path: string) => isStarterFileUri(String(m.maps[path.replace("item.maps.", "") as keyof typeof m.maps]));
+    for (const m of STARTER_CATALOG.materials) expect(materialIssues(m).filter((i) => !(i.code === "material.map_url" && own(m, i.path))), m.id).toEqual([]);
     for (const b of STARTER_CATALOG.biomes) expect(biomeIssues(b, refs), b.id).toEqual([]);
     for (const k of STARTER_CATALOG.styleKits) expect(styleKitIssues(k, assets), k.id).toEqual([]);
     for (const l of STARTER_CATALOG.lightingPresets) expect(lightingIssues(l), l.id).toEqual([]);
@@ -31,7 +38,7 @@ describe("catalogue de départ", () => {
     const biomes = new Set(STARTER_CATALOG.biomes.map((b) => b.id));
     for (const a of STARTER_CATALOG.assets) {
       expect(a.bounds.min[1], a.id).toBe(0);
-      expect(a.lods, a.id).toEqual([]);
+      expect(lodChainIssues(a), a.id).toEqual([]);
       expect(a.materialSlots.length, a.id).toBeLessThanOrEqual(ASSET_STANDARD.maxMaterialSlots);
       for (const s of a.materialSlots) expect(materials.get(s.defaultMaterialId as string)?.pbrClass, `${a.id}/${s.slot}`).toBe(s.pbrClass);
       for (const b of a.biomes) expect(biomes.has(b), `${a.id} : ${b}`).toBe(true);
@@ -67,10 +74,57 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "4b65d6421f61100075bfa17c99d31f3bb750158ba6fb505c984283a8c30c1d15",
-        "version": "starter-2",
+        "hash": "2d84b514806d554416024c7c692c377a3dc3fbaaaaaf1fb4e789416b47c613d9",
+        "version": "starter-3",
       }
     `);
+  });
+});
+
+describe("fichiers livrés avec le socle", () => {
+  const FILES = fileURLToPath(new URL("../files/", import.meta.url));
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [relative(FILES, join(dir, e.name)).split("\\").join("/")]));
+
+  it("l'index correspond octet pour octet au dossier files/ (rien de plus, rien de moins)", () => {
+    const onDisk = walk(FILES).filter((p) => !p.endsWith("asset.json")).sort();
+    expect(onDisk).toEqual(Object.keys(STARTER_FILES).sort());
+    for (const [path, f] of Object.entries(STARTER_FILES)) {
+      const data = readFileSync(join(FILES, path));
+      expect({ path, bytes: data.byteLength, sha256: createHash("sha256").update(data).digest("hex") }).toEqual({ path, ...f });
+    }
+  });
+
+  it("chaque URI de fichier du socle est indexée, avec la même empreinte que le manifeste", () => {
+    const uris: Array<{ uri: string; sha256?: string | null; bytes?: number | null }> = [];
+    for (const a of STARTER_CATALOG.assets) {
+      uris.push(...a.lods);
+      if (a.imposter) uris.push(a.imposter.baseColor, ...(a.imposter.normal ? [a.imposter.normal] : []));
+    }
+    for (const m of STARTER_CATALOG.materials) for (const uri of Object.values(m.maps)) if (uri !== null) uris.push({ uri });
+    expect(uris.length).toBeGreaterThan(0);
+    for (const u of uris) {
+      expect(isStarterFileUri(u.uri), u.uri).toBe(true);
+      const f = starterFile(u.uri);
+      expect(f, u.uri).not.toBeNull();
+      if (u.sha256 !== undefined) expect([u.sha256, u.bytes]).toEqual([f!.sha256, f!.bytes]);
+    }
+  });
+
+  it("l'arbre construit : LOD stricts, imposteur, emplacements nommés comme dans ses GLB, texturé", () => {
+    const oak = STARTER_CATALOG.assets.find((a) => a.id === "starter.tree.oak")!;
+    expect(oak.lods.map((l) => l.level)).toEqual([0, 1, 2]);
+    expect(oak.imposter).toMatchObject({ kind: "billboard", views: ASSET_STANDARD.imposterViews, framePx: ASSET_STANDARD.imposterFramePx, minScreenHeight: 0 });
+    expect(oak.recipe).toMatchObject({ generatorId: "veg.tree_broadleaf", seed: 7 });
+    expect(oak.materialSlots.map((s) => [s.slot, s.uvMode])).toEqual([["bark.rough", "metric"], ["foliage.broadleaf", "atlas"]]);
+    // le GLB nomme ses matériaux par emplacement : la liaison des matériaux en dépend
+    const glb = readFileSync(join(FILES, "assets/starter.tree.oak/lod0.glb"));
+    const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString("utf8")) as { materials: Array<{ name: string; alphaMode?: string; doubleSided?: boolean }> };
+    expect(json.materials.map((m) => m.name).sort()).toEqual(oak.materialSlots.map((s) => s.slot).sort());
+    expect(json.materials.find((m) => m.name === "foliage.broadleaf")).toMatchObject({ alphaMode: "MASK", doubleSided: true });
+    const leaves = STARTER_CATALOG.materials.find((m) => m.id === "foliage.broadleaf.green")!;
+    expect(leaves).toMatchObject({ alphaMode: "mask", doubleSided: true });
+    expect(leaves.maps.baseColor).not.toBeNull();
   });
 });
 

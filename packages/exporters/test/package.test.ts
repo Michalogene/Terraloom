@@ -596,6 +596,18 @@ describe("World Package — assets et textures", () => {
     readWorldPackage(files);
   });
 
+  it("fichiers d'un autre schéma (catalogue de départ) : embarqués par le téléchargeur de l'hôte, retirés sinon", async () => {
+    const s = withFiles();
+    const pine = s.palette.assets["veg.tree.pine_a"] as AssetManifest;
+    pine.lods = [{ level: 0, uri: "terraloom-starter:assets/pine/lod0.glb", triangles: 7000, minScreenHeight: 0.35, bytes: null, sha256: null }];
+    const { fetchBytes, calls } = fakeFetch();
+    const embedded = await buildWorldPackage(s, "godot", { embedAssets: true }, { fetchBytes });
+    expect(embedded.manifest.assets.find((a) => a.id === "veg.tree.pine_a")!.lods.map((l) => l.uri)).toEqual(["assets/veg.tree.pine_a/lod0.glb"]);
+    expect(calls).toContain("terraloom-starter:assets/pine/lod0.glb");
+    const remote = await buildWorldPackage(s, "godot", { embedAssets: false }, { fetchBytes });
+    expect(remote.manifest.assets.find((a) => a.id === "veg.tree.pine_a")!.lods).toEqual([]);
+  });
+
   it("omet les fichiers relatifs quand le catalogue n'a pas de baseUrl (proxys seulement)", async () => {
     const s = withFiles();
     s.palette.baseUrl = "";

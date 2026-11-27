@@ -6,6 +6,7 @@ export type TerraloomErrorCode =
   | "catalog.too_large"
   | "catalog.invalid"
   | "catalog.hash_mismatch"
+  | "catalog.file_missing"
   | "catalog.unknown_entry"
   | "lock.invalid"
   | "lock.mismatch"

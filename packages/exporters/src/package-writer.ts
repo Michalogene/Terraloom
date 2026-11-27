@@ -364,7 +364,11 @@ export async function buildWorldPackage(
   const packageUri = (uri: string, embeddedPath: (ext: string) => string, defaultExt: string, sha256: string | null): string | null => {
     const url = resolveCatalogUri(baseUrl, uri);
     if (url === null) return null;
-    return options.embedAssets ? embed(url, embeddedPath(uriExtension(url) ?? defaultExt), sha256) : url;
+    if (options.embedAssets) return embed(url, embeddedPath(uriExtension(url) ?? defaultExt), sha256);
+    // Sans embarquement, seul un moteur sait télécharger l'URI : http(s) seulement. Une URI d'un autre
+    // schéma (fichiers livrés avec le catalogue de départ, `terraloom-starter:`) n'existe que pour le
+    // téléchargeur de l'hôte : l'asset garde ses formes proxy.
+    return /^https?:\/\//i.test(url) ? url : null;
   };
 
   const assets: PackageAsset[] = assetIds.map((id) => {

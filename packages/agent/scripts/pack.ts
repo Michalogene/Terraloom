@@ -10,6 +10,8 @@ import { builtinModules } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { STARTER_FILES, starterFileUri } from "@terraloom/starter-catalog";
+import { readStarterFile, repositoryStarterFilesDir } from "../src/catalog/starter-files";
 import { addonFiles, repositoryAddonDir } from "../src/godot/addon";
 import { AGENT_VERSION } from "../src/terraloom";
 
@@ -118,6 +120,10 @@ export async function buildPackage(outDir: string): Promise<void> {
   if (foreign.length > 0) throw new Error(`le bundle n'est pas autonome : ${foreign.join(", ")}`);
 
   for (const f of addonFiles(repositoryAddonDir())) write(join(outDir, "godot", f.path), f.data);
+  // Fichiers du catalogue de départ, vérifiés contre leur index avant d'être recopiés.
+  const starterDir = repositoryStarterFilesDir();
+  for (const path of Object.keys(STARTER_FILES).sort()) write(join(outDir, "catalog", ...path.split("/")), readStarterFile(starterDir, starterFileUri(path)));
+  copyFileSync(join(PACKAGES, "starter-catalog/SOURCES.md"), join(outDir, "catalog", "SOURCES.md"));
   const used = Object.entries(output?.inputs ?? {}).filter(([, v]) => v.bytesInOutput > 0).map(([k]) => k);
   write(join(outDir, "THIRD_PARTY_NOTICES.txt"), thirdPartyNotices(used));
   copyFileSync(join(REPOSITORY, "LICENSE"), join(outDir, "LICENSE"));
@@ -133,7 +139,7 @@ export async function buildPackage(outDir: string): Promise<void> {
     repository: { type: "git", url: "git+https://github.com/Michalogene/terraloom.git", directory: "packages/agent" },
     engines: { node: ">=22.12" },
     bin: { terraloom: BUNDLE },
-    files: ["dist", "godot", "LICENSE", "LICENSE-CATALOG", "THIRD_PARTY_NOTICES.txt", "README.md"],
+    files: ["dist", "godot", "catalog", "LICENSE", "LICENSE-CATALOG", "THIRD_PARTY_NOTICES.txt", "README.md"],
   };
   write(join(outDir, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 }

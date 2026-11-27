@@ -105,7 +105,9 @@ const ABSOLUTE = /^[a-z][a-z0-9+.-]*:|^\/\//i;
 /**
  * Un catalogue ne doit pas pouvoir faire contacter n'importe quel hôte par la machine de l'utilisateur
  * (ni par Godot, qui télécharge les adresses absolues d'un paquet) : seuls les fichiers servis par
- * l'origine de l'instantané sont gardés, les autres références sont retirées.
+ * l'origine de l'instantané sont gardés, les autres références sont retirées. Les URI du catalogue de
+ * départ (`terraloom-starter:`) n'en font pas partie : un catalogue publié ne peut pas désigner un
+ * fichier local ; seules les entrées du socle, ajoutées APRÈS ce filtre, en portent.
  */
 function restrictFiles(snapshot: CatalogSnapshot, url: URL): { catalog: CatalogSnapshot; origins: Set<string> } {
   const origins = new Set([url.origin]);
@@ -120,6 +122,7 @@ function restrictFiles(snapshot: CatalogSnapshot, url: URL): { catalog: CatalogS
   const assets: AssetManifest[] = snapshot.assets.map((a) => ({
     ...a,
     lods: a.lods.every((l) => allowed(l.uri)) ? a.lods : [],
+    imposter: a.imposter && allowed(a.imposter.baseColor.uri) && (a.imposter.normal === null || allowed(a.imposter.normal.uri)) ? a.imposter : null,
     collision: { ...a.collision, uri: keep(a.collision.uri) },
   }));
   const materials: MaterialDef[] = snapshot.materials.map((m) => ({

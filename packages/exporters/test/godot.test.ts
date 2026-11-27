@@ -397,7 +397,24 @@ interface MeshSurface {
   extremes: { north: number[]; east: number[]; top: number[]; bottom: number[] };
   first_triangle_cross: number[];
   has_tangents: boolean;
-  material: { class?: string; id?: string; albedo_color?: number[]; roughness?: number; metallic?: number; vertex_color_use_as_albedo?: boolean; albedo_texture?: boolean; orm_texture?: boolean; normal_texture?: boolean; uv1_scale?: number[] };
+  material: {
+    class?: string;
+    name?: string;
+    id?: string;
+    albedo_color?: number[];
+    roughness?: number;
+    metallic?: number;
+    vertex_color_use_as_albedo?: boolean;
+    albedo_texture?: boolean;
+    orm_texture?: boolean;
+    normal_texture?: boolean;
+    uv1_scale?: number[];
+    transparency?: number;
+    cull_mode?: number;
+    backlight_enabled?: boolean;
+    uv_mode?: string;
+    shader?: string;
+  };
 }
 interface MeshDesc {
   class: string;
@@ -417,6 +434,7 @@ interface BatchDesc {
   batch: number;
   lod: number;
   proxy: boolean;
+  imposter: boolean;
   instance_count: number;
   use_colors: boolean;
   buffer: number[];
@@ -447,10 +465,7 @@ interface SceneDesc {
       layer_tiling: number[];
       layer_fallback: number[][];
       layer_maps: number[][];
-      has_albedo_array: boolean;
-      has_normal_array: boolean;
-      has_orm_array: boolean;
-      albedo_array_layers: number;
+      layer_textures: number[][];
       splats: Array<{ width: number; height: number; data: number[] }>;
     };
     collision: { width: number; depth: number; scale: number[]; position: number[]; data: number[] };
@@ -596,22 +611,11 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
   it("le greffon d'import (godot --import) et l'archive .tlw produisent la même scène que l'API", () => {
     const strip = (d: SceneDesc) => ({ tree: d.tree, batches: d.batches, terrain: d.terrain, lighting: d.lighting, gameplay: d.gameplay, water: d.water, roads: d.roads, collisions: d.collisions });
     expect(strip(zipReport.direct)).toEqual(strip(scene));
-    // Import SANS interface : Godot ne sait pas enregistrer un Texture2DArray (moteur de rendu
-    // factice) ; l'importeur retire alors les textures de sol (couleurs de secours) et le dit.
+    // Import SANS interface (moteur de rendu factice) : les textures 2D du sol s'enregistrent comme le
+    // reste ; la scène relue est celle de l'API, textures comprises.
     const imported = folderReport.imported as SceneDesc;
-    expect(importRun.stdout + importRun.stderr).toContain("terrain.textures_not_saved");
-    expect([imported.terrain.material.has_albedo_array, imported.terrain.material.has_normal_array, imported.terrain.material.has_orm_array]).toEqual([false, false, false]);
-    expect(imported.terrain.material.albedo_array_layers).toBe(0);
-    const withoutArrays = (d: SceneDesc) => {
-      const copy = structuredClone(strip(d));
-      const m = copy.terrain.material as Partial<SceneDesc["terrain"]["material"]>;
-      delete m.has_albedo_array;
-      delete m.has_normal_array;
-      delete m.has_orm_array;
-      delete m.albedo_array_layers;
-      return copy;
-    };
-    expect(withoutArrays(imported)).toEqual(withoutArrays(scene));
+    expect(importRun.stdout + importRun.stderr).not.toContain("terrain.");
+    expect(strip(imported)).toEqual(strip(scene));
   });
 
   it("terrain : quatre chunks, hauteurs du R16 au flottant près, faces vers le haut, collision exacte", async () => {
@@ -655,8 +659,12 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
       closeVec(m.layer_fallback[k] as number[], [...(def?.fallback.baseColor as number[]), def?.fallback.roughness as number], 6);
       expect(m.layer_maps[k]?.slice(0, 3)).toEqual(k === 0 ? [1, 1, 1] : [0, 0, 0]);
     });
-    expect([m.has_albedo_array, m.has_normal_array, m.has_orm_array]).toEqual([true, true, true]);
-    expect(m.albedo_array_layers).toBe(manifest.terrain.layers.length);
+    // Textures 2D par couche (quatre couches texturables) ; la couche de base est texturée.
+    const px = CALIBRATION_WORLD.textureSizePx;
+    expect(m.layer_textures).toEqual([[px, px, px], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    // Elles survivent à l'enregistrement de la scène par le greffon, même sans affichage (--headless) :
+    // un Texture2DArray, lui, y perdait ses images.
+    expect(folderReport.imported?.terrain.material.layer_textures).toEqual([[px, px, px], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
     const back = readWorldPackage(world.files);
     const n = CALIBRATION_WORLD.splatResolution;
     expect(m.splats.map((s) => [s.width, s.height])).toEqual([
@@ -741,6 +749,8 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
       expect(s.material.vertex_color_use_as_albedo).toBe(true);
       expect(s.material.albedo_texture).toBe(false);
       closeVec(s.material.uv1_scale as number[], [1 / (def?.tilingM as number), 1 / (def?.tilingM as number), 1], 6);
+      // Opaque, une seule face, sans rétroéclairage, UV métriques.
+      expect([s.material.transparency, s.material.cull_mode, s.material.backlight_enabled, s.material.uv_mode]).toEqual([0, 0, false, "metric"]);
     }
   });
 
@@ -780,12 +790,13 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
     });
   });
 
-  it("asset sans maillage : boîte englobante à la couleur de son matériau", () => {
+  it("asset sans maillage : ses formes proxy, à leur couleur (linéaire -> sRGB) ; aucun imposteur", () => {
     const m = scene.batches.find((b) => b.asset === CALIBRATION_MARKER_ID) as BatchDesc;
     closeVec(m.mesh.aabb.min, [-0.5, 0, -0.25], 5);
     closeVec(m.mesh.aabb.max, [0.5, 2, 0.25], 5);
-    expect(m.mesh.surfaces[0]?.material.id).toBe(CALIBRATION_MATERIAL_IDS.marker);
+    expect(m.mesh.surfaces.map((s) => [s.name, s.material.name])).toEqual([["proxy_0", "terraloom.proxy"]]);
     closeVec(m.mesh.surfaces[0]?.material.albedo_color as number[], [0.85, 0.7, 0.05].map(srgb).concat(1), 5);
+    expect(scene.batches.some((b) => b.imposter)).toBe(false);
   });
 
   it("collisions : formes à l'échelle, posées comme les instances ; lots sans collision ignorés", () => {

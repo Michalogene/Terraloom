@@ -21,6 +21,16 @@ export const SPLAT_LAYERS_PER_TEXTURE = 4;
 /** Textures de poids toujours liées par le shader (la seconde est vide jusqu'à 4 couches). */
 export const SPLAT_TEXTURE_COUNT = MAX_SPLAT_LAYERS / SPLAT_LAYERS_PER_TEXTURE;
 
+/**
+ * Couches de sol qui peuvent être texturées (baseColor, normale, ORM), comme dans l'importeur Godot :
+ * 2 cartes de poids + 12 textures = 14 échantillonneurs, sous la limite de 16 des petits GPU.
+ */
+export const TEXTURED_TERRAIN_LAYERS = 4;
+
+/** Cartes de `MaterialDef.maps` lues par le shader de sol, dans l'ordre des drapeaux `terrainLayerMaps`. */
+export const TERRAIN_TEXTURE_MAPS = ["baseColor", "normal", "orm"] as const;
+export type TerrainTextureMap = (typeof TERRAIN_TEXTURE_MAPS)[number];
+
 /** Calques d'affichage diagnostiques du viewer (G7). */
 export type ViewerDisplayLayer = "default" | "biomes" | "slope" | "footprints";
 
@@ -92,6 +102,14 @@ export interface TerrainSplatUniforms {
   /** rgb = couleur linéaire, a = rugosité. */
   terrainLayerSurface: { value: THREE.Vector4[] };
   terrainLayerMetallic: { value: number[] };
+  /** Taille monde (m) d'une répétition de texture, par couche. */
+  terrainLayerTiling: { value: number[] };
+  /** Cartes chargées : x = couleur, y = normale, z = ORM (1 ou 0), par couche. */
+  terrainLayerMaps: { value: THREE.Vector4[] };
+  /** Textures des `TEXTURED_TERRAIN_LAYERS` premières couches (une texture neutre tant qu'elles manquent). */
+  terrainAlbedo: { value: THREE.Texture[] };
+  terrainNormal: { value: THREE.Texture[] };
+  terrainOrm: { value: THREE.Texture[] };
 }
 
 export interface TerrainSplatMaterialOptions {
@@ -109,6 +127,8 @@ export interface TerrainSplatMaterialUserData {
   uniforms: TerrainSplatUniforms | null;
   /** Calques de diagnostic : couleur précalculée. `null` pour le calque par défaut. */
   colorTexture: THREE.DataTexture | null;
+  /** Textures PBR des couches chargées par `loadTerrainLayerTextures` (libérées avec le matériau). */
+  layerTextures: THREE.Texture[];
 }
 
 function clamp01(value: number): number {
@@ -563,10 +583,12 @@ function createSplatDataTexture(
 
 const SPLAT_VERTEX_PARS = /* glsl */ `
 varying vec2 vTerrainUv;
+varying vec2 vTerrainWorld;
 `;
 
 const SPLAT_VERTEX_MAIN = /* glsl */ `
 vTerrainUv = uv;
+vTerrainWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;
 `;
 
 const SPLAT_FRAGMENT_PARS = /* glsl */ `
@@ -576,7 +598,46 @@ uniform sampler2D terrainSplat1;
 uniform int terrainLayerCount;
 uniform vec4 terrainLayerSurface[ ${MAX_SPLAT_LAYERS} ];
 uniform float terrainLayerMetallic[ ${MAX_SPLAT_LAYERS} ];
+varying vec2 vTerrainWorld;
+uniform float terrainLayerTiling[ ${MAX_SPLAT_LAYERS} ];
+uniform vec4 terrainLayerMaps[ ${MAX_SPLAT_LAYERS} ];
+uniform sampler2D terrainAlbedo[ ${TEXTURED_TERRAIN_LAYERS} ];
+uniform sampler2D terrainNormal[ ${TEXTURED_TERRAIN_LAYERS} ];
+uniform sampler2D terrainOrm[ ${TEXTURED_TERRAIN_LAYERS} ];
+
+float terrainHash( vec2 p ) {
+  vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+  p3 += dot( p3, p3.yzx + 33.33 );
+  return fract( ( p3.x + p3.y ) * p3.z );
+}
+
+float terrainNoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( terrainHash( i ), terrainHash( i + vec2( 1.0, 0.0 ) ), u.x ), mix( terrainHash( i + vec2( 0.0, 1.0 ) ), terrainHash( i + vec2( 1.0, 1.0 ) ), u.x ), u.y );
+}
+
+vec3 terrainUnpackNormal( vec4 t ) {
+  vec2 xy = t.rg * 2.0 - 1.0;
+  return vec3( xy, sqrt( max( 0.0, 1.0 - dot( xy, xy ) ) ) );
+}
 `;
+
+/**
+ * Lecture des textures d'une couche (index constant : indexation d'un tableau d'échantillonneurs),
+ * à deux échelles mélangées par un bruit (anti-répétition, comme `terrain.gdshader`).
+ */
+function textureReads(k: number): string {
+  return /* glsl */ `
+{
+  vec2 uvA = terrainXZ / terrainLayerTiling[ ${k} ];
+  vec2 uvB = uvA * 0.41 + vec2( 0.37, 0.11 );
+  terrainTexA[ ${k} ] = mix( texture2D( terrainAlbedo[ ${k} ], uvA ).rgb, texture2D( terrainAlbedo[ ${k} ], uvB ).rgb, terrainBlend );
+  terrainTexN[ ${k} ] = normalize( mix( terrainUnpackNormal( texture2D( terrainNormal[ ${k} ], uvA ) ), terrainUnpackNormal( texture2D( terrainNormal[ ${k} ], uvB ) ), terrainBlend ) );
+  terrainTexO[ ${k} ] = mix( texture2D( terrainOrm[ ${k} ], uvA ).rgb, texture2D( terrainOrm[ ${k} ], uvB ).rgb, terrainBlend );
+}`;
+}
 
 /** Même calcul que `evaluateSplatSample` et que `terrain.gdshader` (importeur Godot). */
 const SPLAT_FRAGMENT_MIX = /* glsl */ `
@@ -600,14 +661,55 @@ if ( terrainTotal <= 0.0001 ) {
   terrainW[ 0 ] = 1.0;
   terrainTotal = 1.0;
 }
+// Textures des premières couches : projection plane monde (U = +X, V = +Z), lues sans branchement.
+vec2 terrainXZ = vTerrainWorld;
+float terrainBlend = smoothstep( 0.25, 0.75, terrainNoise( terrainXZ / 23.0 ) ) * 0.55;
+float terrainMacro = mix( 0.88, 1.12, terrainNoise( terrainXZ / 71.0 + 17.0 ) );
+vec3 terrainTexA[ ${TEXTURED_TERRAIN_LAYERS} ];
+vec3 terrainTexN[ ${TEXTURED_TERRAIN_LAYERS} ];
+vec3 terrainTexO[ ${TEXTURED_TERRAIN_LAYERS} ];
+${Array.from({ length: TEXTURED_TERRAIN_LAYERS }, (_, k) => textureReads(k)).join("\n")}
 vec4 terrainSurface = vec4( 0.0 );
 float terrainMetallic = 0.0;
+float terrainAo = 0.0;
+vec3 terrainNormalTs = vec3( 0.0 );
 for ( int k = 0; k < ${MAX_SPLAT_LAYERS}; k ++ ) {
   float w = terrainW[ k ] / terrainTotal;
-  terrainSurface += w * terrainLayerSurface[ k ];
-  terrainMetallic += w * terrainLayerMetallic[ k ];
+  vec4 surface = terrainLayerSurface[ k ];
+  float metal = terrainLayerMetallic[ k ];
+  vec3 nTs = vec3( 0.0, 0.0, 1.0 );
+  float ao = 1.0;
+  if ( k < ${TEXTURED_TERRAIN_LAYERS} ) {
+    vec4 present = terrainLayerMaps[ k ];
+    if ( present.x > 0.5 ) surface.rgb = terrainTexA[ k ] * terrainMacro;
+    if ( present.y > 0.5 ) nTs = terrainTexN[ k ];
+    if ( present.z > 0.5 ) {
+      ao = terrainTexO[ k ].r;
+      surface.a = terrainTexO[ k ].g;
+      metal = terrainTexO[ k ].b;
+    }
+  }
+  terrainSurface += w * surface;
+  terrainMetallic += w * metal;
+  terrainAo += w * ao;
+  terrainNormalTs += w * nTs;
 }
 diffuseColor.rgb *= terrainSurface.rgb;
+`;
+
+/**
+ * Normale du sol : base (+X, -Z, normale du terrain) en espace monde (le vert d'une normale OpenGL
+ * pointe vers le haut de l'image, V décroissant, soit -Z), puis retour en espace vue.
+ */
+const SPLAT_FRAGMENT_NORMAL = /* glsl */ `
+{
+  vec3 terrainGeo = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
+  vec3 terrainT = normalize( vec3( 1.0, 0.0, 0.0 ) - terrainGeo * terrainGeo.x );
+  vec3 terrainB = cross( terrainGeo, terrainT );
+  vec3 terrainN = normalize( terrainNormalTs );
+  vec3 terrainWorldN = normalize( terrainT * terrainN.x + terrainB * terrainN.y + terrainGeo * terrainN.z );
+  normal = normalize( ( viewMatrix * vec4( terrainWorldN, 0.0 ) ).xyz );
+}
 `;
 
 /** Remplace un point d'inclusion du shader de Three.js, en échouant si la version l'a renommé. */
@@ -655,11 +757,28 @@ export function patchTerrainSplatShader(
     "roughnessmap_fragment",
     "float roughnessFactor = terrainSurface.a;",
   );
-  shader.fragmentShader = patchChunk(
+  fragment = patchChunk(
     fragment,
     "metalnessmap_fragment",
     "float metalnessFactor = terrainMetallic;",
   );
+  fragment = patchChunk(
+    fragment,
+    "normal_fragment_maps",
+    `#include <normal_fragment_maps>${SPLAT_FRAGMENT_NORMAL}`,
+  );
+  shader.fragmentShader = patchChunk(
+    fragment,
+    "aomap_fragment",
+    "#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= terrainAo;",
+  );
+}
+
+/** Texture neutre 1 × 1 (blanche) liée tant qu'une carte de couche manque : jamais lue (drapeau à 0). */
+let neutralTerrainTexture: THREE.DataTexture | null = null;
+function neutralTexture(): THREE.DataTexture {
+  neutralTerrainTexture ??= createSplatDataTexture(new Uint8Array([255, 255, 255, 255]), 1, THREE.NoColorSpace);
+  return neutralTerrainTexture;
 }
 
 export function createTerrainSplatUniforms(
@@ -683,7 +802,74 @@ export function createTerrainSplatUniforms(
         (_, k) => layers[k]?.metallic ?? 0,
       ),
     },
+    terrainLayerTiling: {
+      value: Array.from({ length: MAX_SPLAT_LAYERS }, (_, k) => layers[k]?.tilingM ?? 1),
+    },
+    terrainLayerMaps: {
+      value: Array.from({ length: MAX_SPLAT_LAYERS }, () => new THREE.Vector4(0, 0, 0, 0)),
+    },
+    terrainAlbedo: { value: Array.from({ length: TEXTURED_TERRAIN_LAYERS }, () => neutralTexture()) },
+    terrainNormal: { value: Array.from({ length: TEXTURED_TERRAIN_LAYERS }, () => neutralTexture()) },
+    terrainOrm: { value: Array.from({ length: TEXTURED_TERRAIN_LAYERS }, () => neutralTexture()) },
   };
+}
+
+export interface TerrainTextureOptions {
+  /** `palette.baseUrl` (les URI du socle `terraloom-starter:` sont servies par le site). */
+  baseUrl?: string;
+  /** Chargeur de texture (par défaut `THREE.TextureLoader`, remplaçable dans les tests). */
+  textureLoader?: (url: string) => Promise<THREE.Texture>;
+  /** Résolution d'URI (le viewer passe `resolveCatalogUri`). */
+  resolveUri: (baseUrl: string, uri: string) => string;
+}
+
+/**
+ * Charge les textures (baseColor sRGB, normale OpenGL, ORM) des `TEXTURED_TERRAIN_LAYERS` premières
+ * couches et les lie au matériau de sol ; une carte absente ou en échec garde la couleur de secours.
+ * Rend le nombre de cartes liées. Sans effet sur un calque de diagnostic.
+ */
+export async function loadTerrainLayerTextures(
+  material: THREE.MeshStandardMaterial,
+  materials: Record<string, MaterialDef>,
+  options: TerrainTextureOptions,
+): Promise<number> {
+  const data = material.userData as TerrainSplatMaterialUserData;
+  if (!data.uniforms) return 0;
+  const uniforms = data.uniforms;
+  const load = options.textureLoader ?? ((url: string) => new THREE.TextureLoader().loadAsync(url));
+  const targets: Record<TerrainTextureMap, THREE.Texture[]> = {
+    baseColor: uniforms.terrainAlbedo.value,
+    normal: uniforms.terrainNormal.value,
+    orm: uniforms.terrainOrm.value,
+  };
+  const tasks: Promise<boolean>[] = [];
+  data.layers.slice(0, TEXTURED_TERRAIN_LAYERS).forEach((layer, k) => {
+    const def = materials[layer.materialId];
+    if (!def) return;
+    TERRAIN_TEXTURE_MAPS.forEach((map, m) => {
+      const uri = def.maps[map];
+      if (!uri) return;
+      tasks.push(
+        load(options.resolveUri(options.baseUrl ?? "", uri)).then(
+          (tex) => {
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.colorSpace = map === "baseColor" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+            tex.flipY = false;
+            tex.anisotropy = 8;
+            tex.needsUpdate = true;
+            targets[map][k] = tex;
+            data.layerTextures.push(tex);
+            uniforms.terrainLayerMaps.value[k]!.setComponent(m, 1);
+            return true;
+          },
+          () => false,
+        ),
+      );
+    });
+  });
+  const results = await Promise.all(tasks);
+  return results.filter(Boolean).length;
 }
 
 /**
@@ -728,6 +914,7 @@ export function createTerrainSplatMaterial(
       weightTextures: [],
       uniforms: null,
       colorTexture,
+      layerTextures: [],
     } satisfies TerrainSplatMaterialUserData;
     return material;
   }
@@ -749,7 +936,7 @@ export function createTerrainSplatMaterial(
     wireframe,
   });
   material.onBeforeCompile = (shader) => patchTerrainSplatShader(shader, uniforms);
-  material.customProgramCacheKey = () => "terraloom-terrain-splat-8";
+  material.customProgramCacheKey = () => "terraloom-terrain-splat-8-pbr";
   material.userData = {
     splatResolution,
     layers,
@@ -757,6 +944,7 @@ export function createTerrainSplatMaterial(
     weightTextures,
     uniforms,
     colorTexture: null,
+    layerTextures: [],
   } satisfies TerrainSplatMaterialUserData;
 
   return material;
@@ -770,6 +958,7 @@ export function disposeTerrainSplatMaterial(
 ): void {
   const userData = material.userData as Partial<TerrainSplatMaterialUserData> | undefined;
   for (const texture of userData?.weightTextures ?? []) texture.dispose();
+  for (const texture of userData?.layerTextures ?? []) texture.dispose();
   userData?.colorTexture?.dispose();
   material.dispose();
 }
