@@ -30,6 +30,10 @@ import { deflateSync } from "node:zlib";
 import { zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  UvModeSchema,
+  ProxyShapeSchema,
+  AssetImposterSchema,
+  AlphaModeSchema,
   CONTRACTS_VERSION,
   CollisionSchema,
   INSTANCE_LAYOUT,
@@ -193,6 +197,13 @@ describe("paquet Unity : contrôles statiques", () => {
     expect(c.LocalLightTypes).toEqual(LocalLightSchema.shape.type.options);
     expect(c.RoadNodeKinds).toEqual(RoadNodeSchema.shape.kind.options);
     expect(c.MaterialMaps).toEqual(Object.keys(MaterialDefSchema.shape.maps.shape));
+    expect(c.AlphaModes).toEqual(AlphaModeSchema.options);
+    expect(c.UvModes).toEqual(UvModeSchema.options);
+    expect(c.ProxyPrimitives).toEqual(ProxyShapeSchema.shape.primitive.options);
+    expect(c.ImposterKinds).toEqual([AssetImposterSchema.shape.kind.value]);
+    expect(c.ImposterMaxViews).toBe(AssetImposterSchema.shape.views.maxValue);
+    expect([c.ImposterMinFramePx, c.ImposterMaxFramePx]).toEqual([AssetImposterSchema.shape.framePx.minValue, AssetImposterSchema.shape.framePx.maxValue]);
+    expect(c.MaxProxies).toBe(8); // PackageAssetSchema.proxy : .max(8)
     expect(c.HeightmapEncoding).toBe(WorldPackageManifestSchema.shape.terrain.shape.heightmap.shape.encoding.value);
     expect(c.R16Max).toBe(65535);
     // TerrainSchema.layers : .min(1).max(8) (packages/contracts/src/world.ts).
@@ -1091,8 +1102,8 @@ describe.skipIf(!RUNNABLE || !ENGINE)("cœur C# de l'importeur Unity : plan d'im
       expect(r.meta.world.id).toBe(CALIBRATION_WORLD.id);
       expect(r.meta.world.totalInstances).toBe(CALIBRATION_WORLD_EXPECTED.instances.length);
       expect(r.meta.format).toBe(WORLD_PACKAGE_FORMAT);
-      // 4 LOD + collision + 3 textures de la couche de base, lus dans le paquet.
-      expect(r.fetch).toEqual({ package: 8, cache: 0, downloaded: 0, failed: 0 });
+      // LOD de la flèche + collision + 3 textures de la couche de base, lus dans le paquet.
+      expect(r.fetch).toEqual({ package: arrow.manifest.lods.length + 4, cache: 0, downloaded: 0, failed: 0 });
     }
     const strip = (r: Report) => ({ ...r, meta: { ...r.meta, source: "", timingsMs: {} } });
     expect(strip(archive)).toEqual(strip(folder));
@@ -1410,8 +1421,8 @@ describe.skipIf(!RUNNABLE || !ENGINE)("cœur C# de l'importeur Unity : plan d'im
       const first = await importReport(remote.folder, { "telechargement/cache": cache });
       expect(first.ok, JSON.stringify(first.error)).toBe(true);
       expect(first.warnings).toEqual([]);
-      expect(first.fetch).toEqual({ package: 0, cache: 0, downloaded: 8, failed: 0 });
-      expect(requests).toHaveLength(8);
+      expect(first.fetch).toEqual({ package: 0, cache: 0, downloaded: arrow.manifest.lods.length + 4, failed: 0 });
+      expect(requests).toHaveLength(arrow.manifest.lods.length + 4);
       expect(first.batches.filter((b) => b.asset === CALIBRATION_ARROW_ID).every((b) => !b.proxy)).toBe(true);
       const cached = readdirSync(cache).sort();
       for (const lod of arrow.manifest.lods) expect(cached).toContain(`${lod.sha256 as string}.glb`);
@@ -1420,7 +1431,7 @@ describe.skipIf(!RUNNABLE || !ENGINE)("cœur C# de l'importeur Unity : plan d'im
       const second = await importReport(remote.folder, { "telechargement/cache": cache, "telechargement/autorise": false });
       expect(second.ok).toBe(true);
       expect(requests).toEqual([]);
-      expect(second.fetch).toEqual({ package: 0, cache: 8, downloaded: 0, failed: 0 });
+      expect(second.fetch).toEqual({ package: 0, cache: arrow.manifest.lods.length + 4, downloaded: 0, failed: 0 });
       expect(second.batches).toEqual(first.batches);
       expect(second.materials).toEqual(first.materials);
     });
@@ -1431,7 +1442,7 @@ describe.skipIf(!RUNNABLE || !ENGINE)("cœur C# de l'importeur Unity : plan d'im
         const cache = join(work, "cache-b");
         const d = await importReport(remote.folder, { "telechargement/cache": cache });
         expect(d.ok).toBe(true);
-        expect(d.warnings.filter((w) => w.code === "asset.lod_missing")).toHaveLength(4);
+        expect(d.warnings.filter((w) => w.code === "asset.lod_missing")).toHaveLength(arrow.manifest.lods.length);
         expect(d.warnings.find((w) => w.code === "asset.lod_missing")?.message).toContain("SHA-256");
         expect(d.warnings.some((w) => w.code === "asset.proxy")).toBe(true);
         expect(d.batches.filter((b) => b.asset === CALIBRATION_ARROW_ID).every((b) => b.proxy)).toBe(true);
@@ -1445,9 +1456,9 @@ describe.skipIf(!RUNNABLE || !ENGINE)("cœur C# de l'importeur Unity : plan d'im
     it("serveur injoignable et téléchargements interdits : LOD manquants signalés, import réussi", async () => {
       const d = await importReport(remote.folder, { "telechargement/cache": join(work, "cache-c"), "telechargement/autorise": false });
       expect(d.ok).toBe(true);
-      expect(d.warnings.filter((w) => w.code === "asset.lod_missing").length).toBe(4);
+      expect(d.warnings.filter((w) => w.code === "asset.lod_missing").length).toBe(arrow.manifest.lods.length);
       expect(d.warnings.filter((w) => w.code === "material.texture_missing").length).toBe(3);
-      expect(d.fetch.failed).toBe(8);
+      expect(d.fetch.failed).toBe(arrow.manifest.lods.length + 4);
     });
   });
 
@@ -1474,8 +1485,8 @@ describe.skipIf(!RUNNABLE || !ENGINE)("cœur C# de l'importeur Unity : plan d'im
         f.data[0] = (f.data[0] as number) ^ 1;
         return fs;
       }],
-      ["version de format inconnue", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.formatVersion = "2.0"))],
-      ["contrats d'une autre version majeure", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.contractsVersion = "2.0.0"))],
+      ["version de format inconnue", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.formatVersion = "3.0"))],
+      ["contrats d'une autre version majeure", "package.unsupported_version", (fs) => editManifest(fs, (m) => (m.contractsVersion = "3.0.0"))],
       ["fichier manquant", "package.missing_file", (fs) => fs.filter((x) => x.path !== "terrain/splat_1.png")],
       ["chemin qui sort du paquet", "package.bad_path", (fs) => editManifest(fs, (m) => (m.buffers[0].uri = "../secret.bin"))],
       ["total d'instances faux", "package.bad_manifest", (fs) => editManifest(fs, (m) => (m.world.totalInstances += 1))],

@@ -33,6 +33,7 @@ import {
   TASK_PAYLOAD_SCHEMAS,
   TASK_RESULT_SCHEMAS,
   z,
+  lodChainIssues,
 } from "@terraloom/contracts";
 import { MOCK_GENERATORS, MOCK_TASKS } from "@terraloom/contracts/mocks";
 
@@ -294,8 +295,12 @@ describe.skipIf(!PYTHON)("runtime Python du blender-sdk (C8)", () => {
     expect(manifest.materialSlots.map((s) => s.slot)).toEqual(["wood.planks", "metal.iron"]);
     expect(manifest.sockets.map((s) => s.id)).toEqual(["seat_left", "seat_right"]);
     expect(manifest.sockets[1]?.payload).toEqual({ pose: "sit" });
-    expect(manifest.lods.map((l) => l.level)).toEqual([0, 1, 2, 3]);
-    expect(manifest.lods.map((l) => l.minScreenHeight)).toEqual([...ASSET_STANDARD.lodScreenHeights]);
+    // chaîne stricte : niveaux consécutifs sous leurs plafonds, seuils du standard (un banc simple peut en avoir moins de 4)
+    expect(manifest.lods.length).toBeGreaterThanOrEqual(2);
+    expect(manifest.lods.map((l) => l.level)).toEqual(manifest.lods.map((_, i) => i));
+    expect(manifest.lods.map((l) => l.minScreenHeight)).toEqual(ASSET_STANDARD.lodScreenHeights.slice(0, manifest.lods.length));
+    expect(lodChainIssues(manifest)).toEqual([]);
+    expect(manifest.imposter).toBeNull();
     expect(manifest.lods[0]?.triangles).toBe(report.metrics.triangles);
     for (let i = 1; i < manifest.lods.length; i++) {
       expect(manifest.lods[i]?.triangles).toBeLessThanOrEqual(manifest.lods[i - 1]?.triangles ?? 0);

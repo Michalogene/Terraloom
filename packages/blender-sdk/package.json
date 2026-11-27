@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Pont Blender headless : interprète les recettes, normalise, valide et exporte les assets.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "packages/blender-sdk"
+  },
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
     "@terraloom/contracts": "*"

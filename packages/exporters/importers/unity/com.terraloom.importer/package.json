@@ -1,8 +1,14 @@
 {
   "name": "com.terraloom.importer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Terraloom World Importer",
   "description": "Importe un World Package Terraloom (format terraloom.world 1.0, dossier ou archive .tlw) : terrain (TerrainData, TerrainLayer), lots d'instances (Graphics.RenderMeshInstanced ou LODGroup), matériaux PBR, soleil, ciel, brouillard, lumières, eau, ponts, routes et marqueurs de gameplay. Aucune dépendance.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "packages/exporters/importers/unity/com.terraloom.importer"
+  },
   "unity": "2022.3",
   "documentationUrl": "",
   "keywords": ["terraloom", "terrain", "world", "import", "procedural"],

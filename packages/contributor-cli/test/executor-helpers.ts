@@ -252,7 +252,7 @@ export function fakeBlender(script: BuildScript): FakeBlender {
         styleIds: request.descriptor?.styleIds ?? [],
         bounds: report.metrics.bounds,
         sockets: (out.sockets ?? []).map((type, i) => ({ id: `s${i}x`, type, role: "neutral", position: [0, 0, 0], rotation: [0, 0, 0, 1], payload: null })),
-        materialSlots: (out.classes ?? ["wood.planks"]).map((c) => ({ slot: c, pbrClass: c, defaultMaterialId: request.descriptor?.materials?.[c]?.defaultMaterialId ?? null, tintable: false })),
+        materialSlots: (out.classes ?? ["wood.planks"]).map((c) => ({ slot: c, pbrClass: c, uvMode: "metric" as const, defaultMaterialId: request.descriptor?.materials?.[c]?.defaultMaterialId ?? null, tintable: false })),
         recipe: request.recipe,
         author: request.descriptor?.author ?? null,
       };

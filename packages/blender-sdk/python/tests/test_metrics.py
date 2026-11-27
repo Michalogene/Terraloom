@@ -36,9 +36,10 @@ TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
-from terraloom_blender import export, lods, metrics, normalize, pipeline, runtime, thumbnails, validate  # noqa: E402
+from terraloom_blender import export, imposter, lods, metrics, normalize, pipeline, runtime, thumbnails, validate  # noqa: E402
 from terraloom_blender.generators import registry  # noqa: E402
 from terraloom_blender.generators import shape_program as sp  # noqa: E402
+from terraloom_blender.generators import tree_broadleaf  # noqa: E402
 from terraloom_blender.normalize import TriMesh  # noqa: E402
 from terraloom_blender.ops import PureBackend  # noqa: E402
 from terraloom_blender.ops import mathutil as mu  # noqa: E402
@@ -74,10 +75,11 @@ def dist(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def png_pixels(data: bytes) -> Tuple[int, int, List[bytes]]:
-    """Décodeur PNG indépendant (RVB 8 bits, filtres 0 à 4) : (largeur, hauteur, lignes RVB)."""
+    """Décodeur PNG indépendant (RVB ou RVBA 8 bits, filtres 0 à 4) : (largeur, hauteur, lignes)."""
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     pos = 8
     width = height = 0
+    bpp = 3
     idat = b""
     while pos < len(data):
         (length,) = struct.unpack(">I", data[pos : pos + 4])
@@ -87,21 +89,22 @@ def png_pixels(data: bytes) -> Tuple[int, int, List[bytes]]:
         assert crc == zlib.crc32(kind + body) & 0xFFFFFFFF, kind
         if kind == b"IHDR":
             width, height, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", body)
-            assert (depth, ctype, interlace) == (8, 2, 0)
+            assert (depth, interlace) == (8, 0) and ctype in (2, 6)
+            bpp = 3 if ctype == 2 else 4
         elif kind == b"IDAT":
             idat += body
         pos += 12 + length
     raw = zlib.decompress(idat)
-    stride = width * 3
+    stride = width * bpp
     rows: List[bytes] = []
     prev = bytearray(stride)
     for y in range(height):
         f = raw[y * (stride + 1)]
         line = bytearray(raw[y * (stride + 1) + 1 : (y + 1) * (stride + 1)])
         for i in range(stride):
-            a = line[i - 3] if i >= 3 else 0
+            a = line[i - bpp] if i >= bpp else 0
             b = prev[i]
-            c = prev[i - 3] if i >= 3 else 0
+            c = prev[i - bpp] if i >= bpp else 0
             if f == 1:
                 line[i] = (line[i] + a) & 0xFF
             elif f == 2:
@@ -147,7 +150,7 @@ DESCRIPTOR = {
     "tags": ["bench", "street.furniture"],
     "biomes": ["temperate.forest"],
     "styleIds": ["medieval.timber"],
-    "license": "CC-BY-4.0",
+    "license": "CC0-1.0",
     "author": "contributeur-c9",
     "materials": {"wood.planks": {"defaultMaterialId": "wood.oak_planks", "tintable": False}},
 }
@@ -403,11 +406,15 @@ class TestNormalize(unittest.TestCase):
     def test_uv_is_isometric_unmirrored_and_world_anchored(self) -> None:
         for params in (BENCH, TREE, prog({"op": "torus", "id": "t", "majorRadius": 1, "minorRadius": 0.3, "segments": 24, "sides": 12, "material": "metal.iron"})):
             a = normalized(params)
+            atlas = normalize.atlas_slots(a.materials)
             self.assertGreaterEqual(a.uv.coverage, 0.999)
             self.assertAlmostEqual(a.uv.texel_density, normalize.TEXEL_DENSITY_PX_PER_M, delta=0.5)
             for t, tri in enumerate(a.mesh.tris):
                 uv = a.uv.uvs[t]
                 self.assertGreater(normalize._orient2d(uv[0], uv[1], uv[2]), 0.0)  # aucun miroir
+                if a.mesh.mats[t] in atlas:  # feuillage : [0, 1]², pas d'isométrie
+                    self.assertTrue(all(-1e-9 <= c <= 1 + 1e-9 for q in uv for c in q), uv)
+                    continue
                 for k in range(3):
                     d3 = dist(a.mesh.positions[tri[k]], a.mesh.positions[tri[(k + 1) % 3]])
                     d2 = dist(uv[k], uv[(k + 1) % 3])
@@ -461,11 +468,12 @@ class TestLods(unittest.TestCase):
         self.assertEqual(again.mesh.positions, res.mesh.positions)
 
     def test_simple_shapes_are_not_destroyed(self) -> None:
+        # un cube reste un cube : aucun niveau ne tient sous son plafond sans erreur visible, la
+        # chaîne s'arrête au LOD0 au lieu de garder des niveaux trop lourds
         a = normalized(prog(box()))
         chain = lods.build_lods(a.mesh, validate.STANDARD["lodTriangleRatios"], validate.STANDARD["lodScreenHeights"])
-        self.assertEqual([c.mesh.triangle_count for c in chain], [12, 12, 12, 12])
-        self.assertEqual([c.stopped_by for c in chain[1:]], ["error"] * 3)
-        self.assertEqual(chain[3].mesh.bounds(), a.mesh.bounds())
+        self.assertEqual([c.mesh.triangle_count for c in chain], [12])
+        self.assertIs(chain[0].mesh, a.mesh)
 
     def test_open_border_and_material_frontier_survive(self) -> None:
         leaf = normalized(prog({"op": "plane", "id": "p", "size": [1, 2], "material": "foliage.leaves"}, {"op": "subdivide", "target": "p", "levels": 3}))
@@ -477,20 +485,42 @@ class TestLods(unittest.TestCase):
         res = lods.decimate(two.mesh, 24, 0.5)
         self.assertEqual(sorted(set(res.mesh.mats)), [0, 1])
 
-    def test_lod_chain_is_monotone_and_error_bounded(self) -> None:
-        a = normalized(TREE)
-        chain = lods.build_lods(a.mesh, validate.STANDARD["lodTriangleRatios"], validate.STANDARD["lodScreenHeights"])
+    def test_lod_chain_is_strict_and_error_bounded(self) -> None:
+        S = validate.STANDARD
+        a = normalized(prog({"op": "sphere", "id": "s", "radius": 1, "segments": 48, "rings": 24, "material": "stone.rock"}))
+        chain = lods.build_lods(a.mesh, S["lodTriangleRatios"], S["lodScreenHeights"], tolerance=S["lodRatioTolerance"])
         counts = [c.mesh.triangle_count for c in chain]
         self.assertEqual(counts[0], a.mesh.triangle_count)
-        self.assertTrue(all(counts[i + 1] <= counts[i] for i in range(3)), counts)
-        self.assertLess(counts[3], counts[1])
-        self.assertLess(counts[1], counts[0])
+        self.assertGreaterEqual(len(chain), 2)
         lo, hi = a.mesh.bounds()
         size = max(hi[k] - lo[k] for k in range(3))
-        for level in (1, 2, 3):
-            self.assertLessEqual(chain[level].max_error, lods.lod_max_error(size, level, validate.STANDARD["lodScreenHeights"]) + 1e-12)
+        for level in range(1, len(chain)):
+            self.assertLessEqual(counts[level], validate.lod_triangle_cap(counts[0], level), counts)
+            self.assertLessEqual(chain[level].max_error, lods.LOD_ERROR_RELAX * lods.lod_max_error(size, level, S["lodScreenHeights"]) + 1e-12)
             self.assertEqual(chain[level].mesh.edge_report().defects, 0)
         self.assertAlmostEqual(lods.lod_max_error(10.0, 1, [0.35, 0.15]), 2 * 10 / (0.35 * 1080))
+        self.assertEqual(validate.lod_triangle_cap(10000, 3), 750)
+        self.assertEqual(validate.lod_triangle_cap(10000, 0), 10000)
+
+    def test_vegetation_lods_thin_cards_and_prune_twigs(self) -> None:
+        S = validate.STANDARD
+        values = {"heightM": 9, "crownRadiusM": 3.5, "trunkRadiusM": 0.3, "branchLevels": 3, "leafDensity": 0.7}
+        mesh, materials, _ = tree_broadleaf.construct(values, 3)
+        a = normalize.normalize(mesh, materials, [])
+        chain = lods.build_lods(a.mesh, S["lodTriangleRatios"], S["lodScreenHeights"], tolerance=S["lodRatioTolerance"], category="vegetation_tree", materials=a.materials, max_levels=3)
+        counts = [c.mesh.triangle_count for c in chain]
+        self.assertEqual(len(chain), 3, counts)
+        for level in (1, 2):
+            self.assertLessEqual(counts[level], validate.lod_triangle_cap(counts[0], level), counts)
+        atlas = normalize.atlas_slots(a.materials)
+        cards = [len(normalize.atlas_cards(c.mesh, [t for t in range(c.mesh.triangle_count) if c.mesh.mats[t] in atlas])) for c in chain]
+        self.assertTrue(cards[0] > cards[1] > cards[2] > 0, cards)
+        # les cartes gardées sont agrandies : la surface de feuillage baisse moins vite que leur nombre
+        leaf_area = [sum(c.mesh.tri_area(t) for t in range(c.mesh.triangle_count) if c.mesh.mats[t] in atlas) for c in chain]
+        self.assertGreater(leaf_area[2] / leaf_area[0], 1.5 * cards[2] / cards[0])
+        # même chaîne à chaque appel
+        again = lods.build_lods(a.mesh, S["lodTriangleRatios"], S["lodScreenHeights"], tolerance=S["lodRatioTolerance"], category="vegetation_tree", materials=a.materials, max_levels=3)
+        self.assertEqual([c.mesh.positions for c in again], [c.mesh.positions for c in chain])
 
     def test_convex_hull(self) -> None:
         rng = random.Random(11)
@@ -726,6 +756,7 @@ class TestExport(unittest.TestCase):
             ({**DESCRIPTOR, "id": "Bad Id"}, "asset.id"),
             ({**DESCRIPTOR, "category": "tree"}, "asset.category"),
             ({**DESCRIPTOR, "license": "GPL-3.0"}, "asset.license"),
+            ({**DESCRIPTOR, "license": "CC-BY-4.0"}, "asset.license"),
             ({**DESCRIPTOR, "colour": "red"}, "asset.colour"),
             ({**DESCRIPTOR, "tags": ["ok.tag", "Not OK"]}, "asset.tags[1]"),
             ({k: v for k, v in DESCRIPTOR.items() if k != "title"}, "asset.title"),
@@ -755,6 +786,68 @@ class TestExport(unittest.TestCase):
 
 
 # =====================================================================================
+# imposteur
+# =====================================================================================
+
+
+def alpha_coverage(data: bytes, frame: int, k: int, columns: int) -> float:
+    w, _, rows = png_pixels(data)
+    ox, oy = (k % columns) * frame, (k // columns) * frame
+    total = sum(rows[oy + y][4 * (ox + x) + 3] for y in range(frame) for x in range(frame))
+    return total / (255.0 * frame * frame)
+
+
+class TestImposter(unittest.TestCase):
+    def test_atlas_layout_views_and_coverage(self) -> None:
+        a = normalized(prog(box(size=[1, 2, 0.5])))
+        res = imposter.render_imposter(a.mesh, a.normals, a.materials, 8, 16, a.uv.uvs)
+        self.assertEqual((res.views, res.columns, res.frame_px), (8, 4, 16))
+        self.assertEqual(thumbnails.decode_png_size(res.base_color), (64, 32))
+        self.assertEqual(thumbnails.decode_png_size(res.normal), (64, 32))
+        # quadrilatère : 2 × la plus grande distance à l'axe Y, hauteur du sommet
+        self.assertEqual(res.size_m, (round(2 * math.hypot(0.5, 0.25), 4), 2.0))
+        # vue 0 (de face, 1 m de large) plus couvrante que la vue 2 (de côté, 0,5 m)
+        front, side = alpha_coverage(res.base_color, 16, 0, 4), alpha_coverage(res.base_color, 16, 2, 4)
+        self.assertAlmostEqual(front, 1 / res.size_m[0], delta=0.08)
+        self.assertAlmostEqual(side, 0.5 / res.size_m[0], delta=0.08)
+        # de face, la normale de la façade pointe vers la caméra : (128, 128, 255) au centre
+        _, _, rows = png_pixels(res.normal)
+        self.assertEqual(pixel(rows, 8, 8), (128, 128, 255))
+        again = imposter.render_imposter(a.mesh, a.normals, a.materials, 8, 16, a.uv.uvs)
+        self.assertEqual((again.base_color, again.normal), (res.base_color, res.normal))
+
+    def test_sampler_cuts_atlas_cards(self) -> None:
+        a = normalized(prog({"op": "plane", "id": "p", "size": [1, 1], "rotateDeg": [90, 0, 0], "material": "foliage.leaves"}))
+        self.assertEqual(normalize.atlas_slots(a.materials), frozenset({0}))
+        full = imposter.render_imposter(a.mesh, a.normals, a.materials, 1, 32, a.uv.uvs)
+        half = imposter.render_imposter(a.mesh, a.normals, a.materials, 1, 32, a.uv.uvs, lambda slot, u, v: (0.1, 0.3, 0.05, 1.0 if u < 0.5 else 0.0))
+        cov_full, cov_half = alpha_coverage(full.base_color, 32, 0, 1), alpha_coverage(half.base_color, 32, 0, 1)
+        self.assertGreater(cov_full, 0.3)
+        self.assertAlmostEqual(cov_half, cov_full / 2, delta=0.05)
+
+    def test_tree_pipeline_ends_with_an_imposter(self) -> None:
+        values = {"heightM": 8, "crownRadiusM": 3, "trunkRadiusM": 0.25, "branchLevels": 2, "leafDensity": 0.5}
+        recipe = {"recipeVersion": 1, "generatorId": "veg.tree_broadleaf", "generatorVersion": 1, "seed": 5, "params": values}
+        build = tree_broadleaf.build(values, 5, None)
+        out = pipeline.run(build, recipe, None, generator_category="vegetation_tree", sdk_version="test", blender_version=None,
+                           options=pipeline.PipelineOptions(thumbnails=False, imposter_frame_px=32))
+        self.assertTrue(out.passed, out.summary["failedChecks"])
+        man = out.manifest
+        self.assertEqual(len(man["lods"]), 3)
+        for i, lod in enumerate(man["lods"]):
+            self.assertLessEqual(lod["triangles"], validate.lod_triangle_cap(man["lods"][0]["triangles"], i))
+        imp = man["imposter"]
+        self.assertEqual((imp["kind"], imp["views"], imp["columns"], imp["framePx"], imp["minScreenHeight"]), ("billboard", 8, 4, 32, 0))
+        self.assertTrue(imp["baseColor"]["uri"].endswith("/imposter_baseColor.png"))
+        self.assertIn("imposter_baseColor.png", out.files)
+        slots = {s["slot"]: s["uvMode"] for s in man["materialSlots"]}
+        self.assertEqual(slots, {"bark.rough": "metric", "foliage.broadleaf": "atlas"})
+        doc, _ = export.read_glb(out.files["lod0.glb"])
+        leaves = next(m for m in doc["materials"] if m["name"] == "foliage.broadleaf")
+        self.assertEqual((leaves["alphaMode"], leaves["alphaCutoff"], leaves["doubleSided"]), ("MASK", 0.5, True))
+
+
+# =====================================================================================
 # porte G1
 # =====================================================================================
 
@@ -762,7 +855,7 @@ class TestExport(unittest.TestCase):
 class TestG1(unittest.TestCase):
     def checks(self, params: Dict[str, Any], category: str = "prop", lods_tris: Optional[List[int]] = None, facts: validate.SceneFacts = validate.SceneFacts()) -> Dict[str, Dict[str, Any]]:
         a = normalized(params)
-        tris = lods_tris if lods_tris is not None else [a.mesh.triangle_count] * 4
+        tris = lods_tris if lods_tris is not None else [a.mesh.triangle_count]
         out = validate.run_checks(a, category, tris, facts)
         for c in out:
             self.assertRegex(c["id"], r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
@@ -794,6 +887,14 @@ class TestG1(unittest.TestCase):
         self.assertFalse(self.checks(BENCH, facts=validate.SceneFacts(0.01, 0.0, "blender"))["units.meters"]["passed"])
         self.assertFalse(self.checks(prog(box()), lods_tris=[12, 12, 14, 4])["lod.chain"]["passed"])
         self.assertFalse(self.checks(prog(box()), lods_tris=[12, 12, 4])["lod.chain"]["passed"])
+        self.assertTrue(self.checks(prog(box()), lods_tris=[12, 6, 3])["lod.chain"]["passed"])
+        self.assertFalse(self.checks(prog(box()), lods_tris=[12, 6, 3, 1, 1])["lod.chain"]["passed"])
+        leaf = prog({"op": "plane", "id": "p", "size": [1, 1], "material": "foliage.leaves"})
+        tree = self.checks(leaf, "vegetation_tree")["lod.chain"]
+        self.assertFalse(tree["passed"])
+        self.assertIn("imposteur", tree["message"])
+        a = normalized(leaf)
+        self.assertTrue({c["id"]: c for c in validate.run_checks(a, "vegetation_tree", [a.mesh.triangle_count], validate.SceneFacts(), True)}["lod.chain"]["passed"])
 
     def test_standard_mirrors_the_contract_constants(self) -> None:
         # comparaison complète avec ASSET_STANDARD dans python.test.ts (--describe)
@@ -806,23 +907,23 @@ class TestG1(unittest.TestCase):
 # runtime complet (--dry-run)
 # =====================================================================================
 
-EXPECTED_FILES = sorted(
-    ["build.json", "manifest.json", "report.json", "lod0.glb", "lod1.glb", "lod2.glb", "lod3.glb"]
-    + [thumbnails.file_name(v) for v in thumbnails.VIEWS]
-)
+EXPECTED_FILES = sorted(["build.json", "manifest.json", "report.json"] + [thumbnails.file_name(v) for v in thumbnails.VIEWS])
 
 
 def expected_files(out: Path) -> List[str]:
-    """Fichiers attendus : collision.glb seulement si le manifeste en référence un."""
+    """Fichiers attendus : un GLB par LOD du manifeste (chaîne stricte, de longueur variable),
+    collision.glb et l'imposteur seulement si le manifeste en référence."""
     man = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-    return sorted(EXPECTED_FILES + (["collision.glb"] if man["collision"]["uri"] else []))
+    lod_files = [f"lod{lod['level']}.glb" for lod in man["lods"]]
+    imp = ["imposter_baseColor.png", "imposter_normal.png"] if man["imposter"] else []
+    return sorted(EXPECTED_FILES + lod_files + imp + (["collision.glb"] if man["collision"]["uri"] else []))
 
 
 REPORT_KEYS = {"passed", "blenderVersion", "sdkVersion", "checks", "metrics", "metricsHash", "thumbnails"}
 METRIC_KEYS = {"triangles", "vertices", "bounds", "materialSlots", "nonManifoldEdges", "looseVertices", "uvCoverage"}
 MANIFEST_KEYS = {
     "id", "version", "title", "description", "category", "tags", "biomes", "styleIds", "bounds", "lods", "collision",
-    "sockets", "materialSlots", "placement", "proxy", "castShadows", "recipe", "license", "author",
+    "sockets", "materialSlots", "placement", "proxy", "castShadows", "recipe", "license", "author", "imposter", "thumbnails",
 }
 
 
@@ -867,7 +968,7 @@ class TestPipelineRuntime(unittest.TestCase):
         self.assertEqual(rep["thumbnails"], [thumbnails.file_name(v) for v in thumbnails.VIEWS])
         man = self.load(out, "manifest.json")
         self.assertEqual(set(man), MANIFEST_KEYS)
-        self.assertEqual((man["id"], man["version"], man["title"], man["license"], man["author"]), ("prop.bench.oak_c9", 2, "Banc de chêne", "CC-BY-4.0", "contributeur-c9"))
+        self.assertEqual((man["id"], man["version"], man["title"], man["license"], man["author"]), ("prop.bench.oak_c9", 2, "Banc de chêne", "CC0-1.0", "contributeur-c9"))
         self.assertEqual(man["recipe"], recipe(BENCH))
         self.assertEqual(man["bounds"], rep["metrics"]["bounds"])
         self.assertEqual([s["slot"] for s in man["materialSlots"]], ["wood.planks", "metal.iron"])
@@ -1024,7 +1125,8 @@ class TestBlenderPipeline(unittest.TestCase):
         script = cls.tmp / "import_gltf.py"
         script.write_text(GLTF_IMPORT_SCRIPT, encoding="utf-8")
         cls.imported_json = cls.tmp / "imported.json"
-        files = [str(cls.runs["full"]["out"] / "lod0.glb"), str(cls.runs["full"]["out"] / "lod3.glb")]
+        last = json.loads((cls.runs["full"]["out"] / "manifest.json").read_text(encoding="utf-8"))["lods"][-1]["level"]
+        files = [str(cls.runs["full"]["out"] / "lod0.glb"), str(cls.runs["full"]["out"] / f"lod{last}.glb")]
         if (cls.runs["full"]["out"] / "collision.glb").exists():
             files.append(str(cls.runs["full"]["out"] / "collision.glb"))
         cls.import_files = files
@@ -1072,7 +1174,8 @@ class TestBlenderPipeline(unittest.TestCase):
         self.assertEqual(run["report"]["metricsHash"], py_report["metricsHash"])
         # GLB et manifeste à l'octet près ; les PNG ne sont pas comparés (zlib peut différer entre
         # le Python embarqué de Blender et celui-ci)
-        for name in ("lod0.glb", "lod1.glb", "lod2.glb", "lod3.glb", "manifest.json"):
+        levels = [lod["level"] for lod in json.loads((self.pure_py / "manifest.json").read_text(encoding="utf-8"))["lods"]]
+        for name in [f"lod{n}.glb" for n in levels] + ["manifest.json"]:
             self.assertEqual((run["out"] / name).read_bytes(), (self.pure_py / name).read_bytes(), name)
 
     def test_blender_gltf_importer_reads_our_glb(self) -> None:

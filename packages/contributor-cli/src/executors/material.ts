@@ -167,6 +167,11 @@ export function materialExecutor(services: ExecutorServices): TaskExecutor {
           pbrClass: payload.pbrClass,
           maps: texture.maps,
           tilingM: candidate?.sizeM ?? draft.tilingM,
+          // Le feuillage est fait de cartes à découpe alpha, vues des deux côtés.
+          alphaMode: payload.pbrClass.startsWith("foliage.") ? "mask" : "opaque",
+          alphaCutoff: 0.5,
+          doubleSided: payload.pbrClass.startsWith("foliage."),
+          translucency: payload.pbrClass.startsWith("foliage.") ? 0.35 : 0,
           fallback: { baseColor: hexToLinear(draft.fallback.baseColorSrgb), roughness: draft.fallback.roughness, metallic: draft.fallback.metallic },
           resolutionPx: texture.resolutionPx,
           source: { provider: candidate?.provider ?? "procedural", url: candidate?.url ?? null, license: "CC0-1.0" },

@@ -3,7 +3,9 @@ import type {
   AssetManifest,
   MaterialDef,
   MaterialSlot,
+  UvMode,
 } from "@terraloom/contracts";
+import { isStarterUri, starterFileUrl } from "@/lib/catalog/files";
 
 /**
  * Convention de canaux ORM (glTF / contrat `MaterialDefSchema`) :
@@ -28,13 +30,22 @@ export interface PbrMaterialOptions {
   tintable?: boolean;
   slotOverrides?: Record<string, string>;
   textureLoader?: TextureLoaderFn;
+  /**
+   * Convention UV de l'emplacement (`MaterialSlot.uvMode`) : `metric` répète la texture tous les
+   * `tilingM` mètres, `atlas` (feuillage) la pose une fois, sans répétition. `metric` par défaut.
+   */
+  uvMode?: UvMode;
 }
 
 /**
- * Résout une URI relative (texture ou asset) par rapport à `baseUrl`.
+ * Résout une URI relative (texture ou asset) par rapport à `baseUrl`. Les fichiers du catalogue de
+ * départ (`terraloom-starter:<chemin>`) sont servis par le site sous `/catalog-files/<chemin>`.
  */
 export function resolveCatalogUri(baseUrl: string, uri: string): string {
   const trimmedUri = uri.trim();
+  if (isStarterUri(trimmedUri)) {
+    return starterFileUrl(trimmedUri) ?? trimmedUri;
+  }
   if (
     /^(https?:|data:|blob:)/i.test(trimmedUri)
   ) {
@@ -191,6 +202,8 @@ export function createFallbackPbrMaterial(
     roughness: def ? def.fallback.roughness : 0.85,
     metalness: def ? def.fallback.metallic : 0.05,
     wireframe: options.wireframe ?? false,
+    // Cartes de feuillage : les deux faces (`doubleSided`).
+    side: def?.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
   });
 
   material.userData = {
@@ -199,6 +212,7 @@ export function createFallbackPbrMaterial(
     slot: options.slotName ?? null,
     tintable: options.tintable ?? false,
     tilingM: def?.tilingM ?? 1,
+    uvMode: options.uvMode ?? "metric",
     ormChannels: ORM_CHANNELS,
   };
 
@@ -243,7 +257,16 @@ export async function applyMaterialDefMaps(
 ): Promise<THREE.MeshStandardMaterial> {
   const baseUrl = options.baseUrl ?? "";
   const loadTexture = options.textureLoader ?? defaultLoadTexture;
-  const { maps, tilingM } = def;
+  const { maps } = def;
+  // Atlas : une seule pose de la texture, bords serrés (aucune répétition ni bavure au filtrage).
+  const atlas = options.uvMode === "atlas";
+  const tilingM = atlas ? 1 : def.tilingM;
+  const clampIfAtlas = (tex: THREE.Texture) => {
+    if (atlas) {
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+    }
+  };
 
   const tasks: Promise<void>[] = [];
 
@@ -252,8 +275,15 @@ export async function applyMaterialDefMaps(
     tasks.push(
       Promise.resolve(loadTexture(url)).then((tex) => {
         configurePbrTexture(tex, tilingM, THREE.SRGBColorSpace);
+        clampIfAtlas(tex);
         material.map = tex;
         material.color.setRGB(1, 1, 1, THREE.LinearSRGBColorSpace);
+        // `alphaMode` « mask » : découpe nette au seuil, seulement avec la texture (le contrat
+        // garde le secours opaque).
+        if (def.alphaMode === "mask") {
+          material.alphaTest = def.alphaCutoff;
+          material.transparent = false;
+        }
       }),
     );
   }
@@ -263,6 +293,7 @@ export async function applyMaterialDefMaps(
     tasks.push(
       Promise.resolve(loadTexture(url)).then((tex) => {
         configurePbrTexture(tex, tilingM, THREE.NoColorSpace);
+        clampIfAtlas(tex);
         material.normalMap = tex;
         material.normalMapType = THREE.TangentSpaceNormalMap;
       }),
@@ -343,6 +374,7 @@ export async function buildAssetSlotMaterials(
         ...options,
         slotName: slot.slot,
         tintable: slot.tintable,
+        uvMode: slot.uvMode,
       });
       result.set(slot.slot, mat);
     }),
@@ -368,6 +400,7 @@ export function buildAssetSlotFallbackMaterials(
       ...options,
       slotName: slot.slot,
       tintable: slot.tintable,
+      uvMode: slot.uvMode,
     });
     result.set(slot.slot, mat);
   }

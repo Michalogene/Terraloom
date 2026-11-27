@@ -4,22 +4,24 @@
  *   STARTER_CATALOG                  instantané complet : un monde se calcule sans réseau ni contribution
  *   mergeWithStarter(published)      catalogue publié (CDN) complété par le socle là où il manque
  *   parseCatalogVersion(version)     lecture d'une version combinée « <publiée>+starter-<n> »
+ *   STARTER_FILES, starterFile…      fichiers livrés avec le socle (URI « terraloom-starter: », voir files.ts)
  *
  * Pur, sans E/S, sans dépendance à l'ordre : même catalogue publié => même catalogue combiné.
  */
 import type { AssetManifest, CatalogSnapshot } from "@terraloom/contracts";
 import { STARTER_ASSETS } from "./assets";
+export { STARTER_FILE_SCHEME, STARTER_FILES, isStarterFileUri, starterFile, starterFilePath, starterFileUri, type StarterFile } from "./files";
 import { STARTER_BIOMES, STARTER_LIGHTING_PRESETS, STARTER_MATERIALS, STARTER_STYLE_KITS } from "./rules";
 
 /**
  * Version du socle : entre dans le hash de reproductibilité des maps. À incrémenter à CHAQUE
  * changement de contenu (le test « empreinte » l'exige).
  */
-export const STARTER_VERSION = "starter-1";
+export const STARTER_VERSION = "starter-3";
 
 export const STARTER_CATALOG: CatalogSnapshot = {
   version: STARTER_VERSION,
-  generatedAt: "2026-11-25T00:00:00.000Z",
+  generatedAt: "2026-11-26T00:00:00.000Z",
   baseUrl: "",
   assets: STARTER_ASSETS,
   materials: STARTER_MATERIALS,
@@ -27,6 +29,7 @@ export const STARTER_CATALOG: CatalogSnapshot = {
   styleKits: STARTER_STYLE_KITS,
   lightingPresets: STARTER_LIGHTING_PRESETS,
   generators: [],
+  blueprints: [],
 };
 
 const SEPARATOR = "+";
@@ -67,7 +70,7 @@ function isCovered(starter: AssetManifest, published: readonly AssetManifest[]):
 /**
  * Complète un catalogue publié par le socle. Une entrée publiée l'emporte toujours ; un asset du socle
  * s'efface dès qu'un asset publié AVEC maillage le couvre, sauf si un kit ou un biome retenu le nomme.
- * Les assets du socle n'ont aucun fichier : `baseUrl` reste celle du catalogue publié.
+ * Les fichiers du socle ont des URI absolues (`terraloom-starter:`) : `baseUrl` reste celle du catalogue publié.
  */
 export function mergeWithStarter(published: CatalogSnapshot): CatalogSnapshot {
   const styleKits = complete(published.styleKits, STARTER_STYLE_KITS);
@@ -87,5 +90,6 @@ export function mergeWithStarter(published: CatalogSnapshot): CatalogSnapshot {
     styleKits,
     lightingPresets: complete(published.lightingPresets, STARTER_LIGHTING_PRESETS),
     generators: [...published.generators].sort(byId),
+    blueprints: [...published.blueprints].sort(byId),
   };
 }

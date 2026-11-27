@@ -23,7 +23,12 @@ Blender : la normalisation ne dépend que du maillage reçu.
       - faces dégénérées (hauteur < 1 µm) supprimées en scindant le triangle voisin au sommet
         aligné : la surface reste fermée, aucune fissure n'apparaît ;
       - sommets isolés retirés.
- 4. UV : dépliage ISOMÉTRIQUE par cartes. Chaque triangle est posé à plat sans déformation
+ 4. UV, selon le mode de l'emplacement (``MaterialSlot.uvMode``, déduit de la classe PBR) :
+    - ``atlas`` (feuillage) : mêmes cartes isométriques que ci-dessous (une carte de feuilles plane
+      donne une seule carte UV), puis chacune est tournée dans le rectangle englobant d'aire
+      minimale (axes pris le long de ses arêtes) et étirée sur [0, 1]², sans miroir, V tourné
+      vers le haut du monde autant que possible ;
+    - ``metric`` (tout le reste) : dépliage ISOMÉTRIQUE par cartes. Chaque triangle est posé à plat sans déformation
     (densité de texels exactement constante : 1 unité UV = 1 m, soit 512 px/m pour une texture
     de 512 px par unité) ; une carte croît par les arêtes douces (angle ≤ 46°, même matériau)
     tant que le dépliage reste cohérent à moins d'un demi-texel ; l'origine et les axes de
@@ -57,6 +62,24 @@ WELD_DISTANCE_M = 1e-4
 DEGENERATE_HEIGHT_M = 1e-6
 #: Angle maximal entre faces lisses voisines dont les normales sont moyennées.
 AUTO_SMOOTH_DEG = 60.0
+#: Familles de classes PBR dépliées en atlas (cartes à découpe alpha), comme dans les contrats.
+ATLAS_FAMILIES = frozenset({"foliage"})
+
+
+def pbr_family(pbr_class: str) -> str:
+    """Premier segment d'une classe PBR (« foliage.broadleaf » -> « foliage »)."""
+    return pbr_class.split(".", 1)[0].split("_", 1)[0].split("-", 1)[0]
+
+
+def uv_mode(pbr_class: str) -> str:
+    """``MaterialSlot.uvMode`` d'un emplacement : « atlas » pour le feuillage, sinon « metric »."""
+    return "atlas" if pbr_family(pbr_class) in ATLAS_FAMILIES else "metric"
+
+
+def atlas_slots(materials: Sequence[str]) -> frozenset:
+    return frozenset(i for i, m in enumerate(materials) if uv_mode(m) == "atlas")
+
+
 #: Densité de texels cible (``ASSET_STANDARD.texelDensityPxPerM``) et échelle UV : 1 unité = 1 m.
 TEXEL_DENSITY_PX_PER_M = 512
 UV_METERS_PER_UNIT = 1.0
@@ -780,10 +803,105 @@ class UvLayout:
     chart_of: List[int]
     charts: int
     coverage: Optional[float]
+    #: densité mesurée sur les seules surfaces en UV métriques (None s'il n'y en a pas)
     texel_density: Optional[float]
+    #: aire (m²) des surfaces en UV métriques
+    metric_area: float = 0.0
 
 
-def unwrap(mesh: TriMesh) -> UvLayout:
+def atlas_cards(mesh: TriMesh, tris: Sequence[int]) -> List[List[int]]:
+    """Composantes connexes (par sommets partagés) d'un ensemble de triangles, dans l'ordre du
+    premier triangle de chacune ; chaque liste est triée."""
+    parent: Dict[int, int] = {}
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for t in tris:
+        for v in mesh.tris[t]:
+            parent.setdefault(v, v)
+    for t in tris:
+        a, b, c = mesh.tris[t]
+        ra = find(a)
+        for v in (b, c):
+            rv = find(v)
+            if rv != ra:
+                if rv < ra:
+                    ra, rv = rv, ra
+                parent[rv] = ra
+    groups: Dict[int, List[int]] = {}
+    order: List[int] = []
+    for t in sorted(tris):
+        r = find(mesh.tris[t][0])
+        if r not in groups:
+            groups[r] = []
+            order.append(r)
+        groups[r].append(t)
+    return [groups[r] for r in order]
+
+
+#: Arêtes examinées au plus par carte pour trouver le rectangle englobant d'aire minimale.
+_ATLAS_MAX_AXES = 64
+
+
+def _fit_atlas_chart(mesh: TriMesh, tris: Sequence[int], uvs: List[Optional[List[Vec2]]]) -> None:
+    """Recadre une carte UV (isométrique, sans miroir) sur [0, 1]² : rotation dans le rectangle
+    englobant d'aire minimale, V vers le haut du monde, puis étirement."""
+    pts = [q for t in tris for q in uvs[t]]  # type: ignore[union-attr]
+    best: Optional[Tuple[float, Vec2]] = None
+    seen = 0
+    for t in tris:
+        q = uvs[t]
+        assert q is not None
+        for k in range(3):
+            if seen >= _ATLAS_MAX_AXES:
+                break
+            dx, dy = q[(k + 1) % 3][0] - q[k][0], q[(k + 1) % 3][1] - q[k][1]
+            ln = math.sqrt(dx * dx + dy * dy)
+            if ln <= 1e-12:
+                continue
+            seen += 1
+            d = (dx / ln, dy / ln)
+            a = [x * d[0] + y * d[1] for x, y in pts]
+            b = [-x * d[1] + y * d[0] for x, y in pts]
+            area = (max(a) - min(a)) * (max(b) - min(b))
+            if best is None or area < best[0] * (1.0 - 1e-9):
+                best = (area, d)
+    d = best[1] if best is not None else (1.0, 0.0)
+    # direction 3D de l'axe V = rotation de d de +90° dans le plan UV, lue sur le premier triangle
+    t0 = tris[0]
+    q0, q1, q2 = uvs[t0]  # type: ignore[misc]
+    P = [mesh.positions[v] for v in mesh.tris[t0]]
+    e1, e2 = (q1[0] - q0[0], q1[1] - q0[1]), (q2[0] - q0[0], q2[1] - q0[1])
+    det = e1[0] * e2[1] - e1[1] * e2[0]
+    perp = (-d[1], d[0])
+    if abs(det) > 1e-18:
+        alpha = (perp[0] * e2[1] - perp[1] * e2[0]) / det
+        beta = (e1[0] * perp[1] - e1[1] * perp[0]) / det
+        up = alpha * (P[1][1] - P[0][1]) + beta * (P[2][1] - P[0][1])
+        if up < 0.0:
+            d = (-d[0], -d[1])  # demi-tour : reste une rotation, donc sans miroir
+    a = [x * d[0] + y * d[1] for x, y in pts]
+    b = [-x * d[1] + y * d[0] for x, y in pts]
+    a0, a1, b0, b1 = min(a), max(a), min(b), max(b)
+    da, db = a1 - a0, b1 - b0
+    for t in tris:
+        q = uvs[t]
+        assert q is not None
+        uvs[t] = [
+            (
+                ((x * d[0] + y * d[1]) - a0) / da if da > 1e-12 else 0.5,
+                ((-x * d[1] + y * d[0]) - b0) / db if db > 1e-12 else 0.5,
+            )
+            for x, y in q
+        ]
+
+
+def unwrap(mesh: TriMesh, atlas: frozenset = frozenset()) -> UvLayout:
+    """UV par coin. ``atlas`` : emplacements dépliés en atlas (voir le point 4 en tête du module)."""
     p = mesh.positions
     T = len(mesh.tris)
     units: List[Optional[Vec3]] = []
@@ -812,6 +930,7 @@ def unwrap(mesh: TriMesh) -> UvLayout:
     uvs: List[Optional[List[Vec2]]] = [None] * T
     chart_of = [-1] * T
     charts = 0
+    is_atlas = [mesh.mats[t] in atlas for t in range(T)]
     tol2 = UV_SEAM_TOLERANCE_M * UV_SEAM_TOLERANCE_M
     for seed in range(T):
         if chart_of[seed] != -1:
@@ -875,22 +994,38 @@ def unwrap(mesh: TriMesh) -> UvLayout:
                 uvs[g] = [placed[v] if v != c else uc for v in tg]
                 queue.append(g)
 
-    # bilan : couverture (aire correctement dépliée) et densité de texels mesurée
-    total = good = uv_total = 0.0
+    # atlas : chaque carte (un seul emplacement par carte) recadrée sur [0, 1]²
+    if atlas:
+        members: Dict[int, List[int]] = {}
+        for t in range(T):
+            if is_atlas[t]:
+                members.setdefault(chart_of[t], []).append(t)
+        for cid in sorted(members):
+            _fit_atlas_chart(mesh, members[cid], uvs)
+
+    # bilan : couverture (aire correctement dépliée) et densité de texels mesurée (UV métriques)
+    total = good = uv_total = metric = 0.0
     final: List[Tuple[Vec2, Vec2, Vec2]] = []
     for t in range(T):
         tri_uv = uvs[t]
         assert tri_uv is not None
         final.append((tri_uv[0], tri_uv[1], tri_uv[2]))
         area = mesh.tri_area(t)
-        uv_area = 0.5 * _orient2d(tri_uv[0], tri_uv[1], tri_uv[2]) * UV_METERS_PER_UNIT * UV_METERS_PER_UNIT
         total += area
+        if is_atlas[t]:
+            # atlas : dans [0, 1]², sans retournement
+            inside = all(-1e-9 <= c <= 1.0 + 1e-9 for q in tri_uv for c in q)
+            if area > 0.0 and inside and _orient2d(tri_uv[0], tri_uv[1], tri_uv[2]) > 0.0:
+                good += area
+            continue
+        uv_area = 0.5 * _orient2d(tri_uv[0], tri_uv[1], tri_uv[2]) * UV_METERS_PER_UNIT * UV_METERS_PER_UNIT
+        metric += area
         uv_total += max(uv_area, 0.0)
         if area > 0.0 and uv_area > 0.0 and abs(math.sqrt(uv_area / area) - 1.0) <= UV_DENSITY_TOLERANCE:
             good += area
     coverage = (good / total) if total > 0.0 else None
-    density = (TEXEL_DENSITY_PX_PER_M * math.sqrt(uv_total / total)) if total > 0.0 else None
-    return UvLayout(final, chart_of, charts, coverage, density)
+    density = (TEXEL_DENSITY_PX_PER_M * math.sqrt(uv_total / metric)) if metric > 0.0 else None
+    return UvLayout(final, chart_of, charts, coverage, density, metric)
 
 
 # =====================================================================================
@@ -909,9 +1044,10 @@ class NormalizedAsset:
     stats: Dict[str, int] = field(default_factory=dict)
 
 
-def decorate(mesh: TriMesh) -> Tuple[List[Tuple[Vec3, Vec3, Vec3]], UvLayout]:
-    """Normales et UV d'un maillage déjà normalisé (sert aussi aux LOD)."""
-    return corner_normals(mesh), unwrap(mesh)
+def decorate(mesh: TriMesh, materials: Sequence[str] = ()) -> Tuple[List[Tuple[Vec3, Vec3, Vec3]], UvLayout]:
+    """Normales et UV d'un maillage déjà normalisé (sert aussi aux LOD) ; ``materials`` donne le
+    mode d'UV de chaque emplacement."""
+    return corner_normals(mesh), unwrap(mesh, atlas_slots(materials))
 
 
 def normalize(mesh: Mesh, materials: Sequence[str], sockets: Sequence[Dict[str, Any]]) -> NormalizedAsset:
@@ -989,12 +1125,13 @@ def normalize(mesh: Mesh, materials: Sequence[str], sockets: Sequence[Dict[str, 
         moved.append(q)
 
     # 4 et 6. UV et normales
-    normals, uv = decorate(tm)
+    normals, uv = decorate(tm, kept_materials)
     stats["uvCharts"] = uv.charts
     return NormalizedAsset(tm, normals, uv, kept_materials, moved, offset, stats)
 
 
 __all__ = [
+    "ATLAS_FAMILIES",
     "AUTO_SMOOTH_DEG",
     "DEGENERATE_HEIGHT_M",
     "EdgeReport",
@@ -1002,6 +1139,8 @@ __all__ = [
     "TEXEL_DENSITY_PX_PER_M",
     "TriMesh",
     "UvLayout",
+    "atlas_cards",
+    "atlas_slots",
     "WELD_DISTANCE_M",
     "clean_face",
     "compact",
@@ -1011,8 +1150,10 @@ __all__ = [
     "edge_report",
     "normalize",
     "orient_faces",
+    "pbr_family",
     "repair_degenerate",
     "triangulate_polygon",
     "unwrap",
+    "uv_mode",
     "weld",
 ]

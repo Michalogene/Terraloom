@@ -47,7 +47,7 @@ else:
 | `<id du monde>` | racine `Node3D` ; métadonnée `terraloom` (format, contrats, générateur, monde, importeur, statistiques) |
 | `Terrain/chunk_X_Z` | `MeshInstance3D` par chunk de `world.chunkSizeM`, shader `shaders/terrain.gdshader` |
 | `Terrain/Collision/HeightMap` | `HeightMapShape3D` unique (données ÷ pas, nœud mis à l'échelle uniforme du pas) |
-| `Instances/<couche>/<asset>_X_Z[_cN][_lodK]` | `MultiMeshInstance3D` par lot (et par cellule de LOD), un par niveau de LOD |
+| `Instances/<couche>/<asset>_X_Z[_cN][_lodK \| _imposter]` | `MultiMeshInstance3D` par lot (et par cellule de LOD), un par niveau de LOD, plus l'imposteur s'il existe |
 | `Collisions/<asset>_X_Z_collision` | `StaticBody3D` par lot avec `collision: true` : une `CollisionShape3D` par instance |
 | `Water/` | `Sea` (plan de 3 × la carte), un maillage par lac et par rivière |
 | `Roads/<tronçon>/` | `Deck` (tablier des ponts) + collision, `Path` (`Path3D`), `Roads/Nodes/` (carrefours) |
@@ -71,15 +71,35 @@ l'identifiant exact est dans les métadonnées `terraloom_*` de chaque nœud.
   transformation T · R · S. Aucun appel au serveur de rendu par instance.
 - **Lacet** : rotation autour de +Y, 0° = regard vers −Z (Nord) = avant natif de Godot.
 - **Matériaux** : `StandardMaterial3D` (ou `ORMMaterial3D` si le matériau a une carte ORM),
-  `albedo_color` = couleur de secours linéaire convertie en sRGB, `uv1_scale` = 1 / `tilingM` (UV des
-  assets en mètres), `vertex_color_use_as_albedo` pour la teinte par instance. La carte `height`
-  n'est pas utilisée (pas de parallaxe).
+  `albedo_color` = couleur de secours linéaire convertie en sRGB, `vertex_color_use_as_albedo` pour
+  la teinte par instance. Un matériau par (id, `uvMode` de l'emplacement) : `metric` (UV en mètres)
+  donne `uv1_scale` = 1 / `tilingM`, `atlas` (feuillage) aucune échelle. `alphaMode` « mask » avec une
+  texture baseColor : découpe alpha (`alpha_scissor_threshold` = `alphaCutoff`) ; `doubleSided` :
+  faces arrière rendues ; `translucency` : rétroéclairage (`backlight`) gris de cette intensité.
+  Tangentes calculées à l'import (cartes normales). La carte `height` n'est pas utilisée.
+- **Sol** : les quatre premières couches peuvent être texturées (baseColor, normale OpenGL, ORM), en
+  textures 2D (enregistrables même sans interface) ; projection plane monde (U = +X, V = +Z), normales
+  rendues dans la base (+X, −Z, normale du terrain) ; lecture à deux échelles mélangées par un bruit
+  et légère variation d'albédo à grande échelle (anti-répétition). Couches 5 à 8 : couleurs de secours.
+- **Imposteur** (`PackageAsset.imposter`, dernier niveau après le dernier LOD maillé) : quadrilatère
+  de `sizeM` que `shaders/imposter.gdshader` tourne vers la caméra autour de +Y, dans le repère de
+  l'instance (lacet compris) ; il affiche la vue de l'atlas la plus proche de l'azimut de la caméra
+  (vue k depuis k × 360° / views, 0° = caméra côté −Z), normales de la vue reprojetées, découpe à 0,5.
+  Il ne projette pas d'ombre.
+- **Formes de repli** : un asset sans maillage utilisable est rendu par ses formes `proxy` (boîte,
+  cylindre, cône, ellipsoïde, prisme), à leur couleur ; sans forme, par sa boîte englobante.
+- **Eau** : `shaders/water.gdshader`, eau douce vert-brun foncé, plus opaque vers l'horizon, rides fines et
+  lentes, reflets bornés (SPECULAR 0,12, rugosité 0,15 : pas de ciel ni de soleil « blanc brûlé » en vue rasante) ; les
+  rivières sont relevées de 8 cm et leurs berges, peu profondes, plus claires et plus transparentes.
+- **Sol** : les quatre premières couches sont texturées (couleur, normale, ORM), en filtrage anisotrope.
+  Godot l'applique au niveau du projet (`rendering/textures/default_filters/anisotropic_filtering_level`,
+  2× par défaut) : régler 16× garde le sol net en vue rasante.
 - **LOD** : le LOD k cède la place au suivant sous la hauteur d'écran `minScreenHeight_k`, soit à la
   distance `d_k = taille × échelle_max / (2 · minScreenHeight_k · tan(champ / 2))` (taille = plus
   grande dimension de la boîte de l'asset). Godot mesure la distance au **centre** de la boîte du
   nœud (vérifié sur Godot 4.7) : chaque borne est repoussée du rayon horizontal R du lot, ce qui
   garantit qu'aucune instance n'est jamais affichée plus grossière que demandé. Au-delà du dernier
-  LOD, le lot est masqué (option). Un asset sans GLB est rendu par sa boîte englobante.
+  LOD, le lot est masqué (option) ; l'imposteur (`minScreenHeight` 0) ne l'est jamais.
 - **Éclairage** (voir l'en-tête de `core/lighting_builder.gd`) :
   - mode classique (défaut de Godot) : exposition « cuite » dans les énergies avec
     N = 1 / (1,2 · 2^EV100) ; soleil `N · lux / π`, lumière locale `N · I / π` (I en candelas ;
@@ -99,7 +119,7 @@ l'identifiant exact est dans les métadonnées `terraloom_*` de chaque nœud.
 | `integrite/verifier_sha256` | vrai | contrôle le SHA-256 de chaque tampon déclaré |
 | `terrain/pas_maillage` | 1 | un sommet de terrain sur N (allège l'affichage ; la collision garde tout) |
 | `terrain/collision` | vrai | crée la `HeightMapShape3D` |
-| `terrain/taille_max_texture_px` | 1024 | côté maximal des tableaux de textures de sol |
+| `terrain/taille_max_texture_px` | 1024 | côté maximal des textures de sol (réduites au-delà) |
 | `instances/collisions` | vrai | collisions des lots qui en demandent |
 | `lod/champ_vision_deg` | 75 | champ vertical de référence pour les distances de LOD (caméra Godot par défaut) |
 | `lod/cellule_m` | 0 | si > 0, découpe chaque lot en cellules de cette taille pour des LOD plus fins (plus de nœuds) |
@@ -137,10 +157,11 @@ bloquantes (`importer.error_code`, l'import renvoie `null`) :
 
 Avertissements (`importer.warnings`, l'import continue) : `asset.lod_missing` (LOD absent,
 injoignable ou d'empreinte fausse : il n'est pas utilisé), `asset.glb_invalid`, `asset.proxy` (boîte
-englobante affichée), `asset.collision_missing`, `asset.material_missing`, `asset.unbound_slot`,
+de repli affichées), `asset.imposter_missing` (atlas illisible : la chaîne s'arrête au dernier LOD
+maillé), `asset.collision_missing`, `asset.material_missing`, `asset.unbound_slot`,
 `material.texture_missing`, `material.texture_invalid`, `texture.uncompressed`,
-`terrain.layer_material_missing`, `terrain.splat_remapped`, `terrain.texture_array`,
-`terrain.textures_not_saved`, `lighting.sky_fallback`, `water.lake_invalid`, `cache.unwritable`,
+`terrain.layer_material_missing`, `terrain.splat_remapped`, `terrain.layer_texture_limit` (couche
+texturée au-delà de la quatrième), `lighting.sky_fallback`, `water.lake_invalid`, `cache.unwritable`,
 `option.unknown`.
 
 ## Validation manuelle avec le monde de calibration
@@ -198,16 +219,14 @@ comparé : c'est l'objet de la validation manuelle.
 
 ## Limites connues
 
-- Import **sans interface** (`godot --headless --import`, intégration continue) : Godot ne sait pas
-  enregistrer un `Texture2DArray` ; les textures de sol du terrain sont retirées de la scène
-  enregistrée (couleurs de secours) avec `terrain.textures_not_saved`. Depuis l'éditeur, elles sont
-  conservées (vérifié avec Godot 4.7.2 et un GPU).
+- Sol : quatre couches texturées au plus (limite de 16 échantillonneurs des petits GPU).
+- Imposteur : tourné autour de +Y seulement ; vu de très haut, il s'amincit. Pas d'ombre.
 - LOD choisi par lot (un lot = un chunk, centre de sa boîte) : conservateur, donc plus de triangles
   que nécessaire près d'un grand lot ; `lod/cellule_m` affine au prix de plus de nœuds.
 - Collision « capsule » : le contrat ne donne pas de rayon ; 10 % de la plus petite largeur de la
   boîte (entre 10 cm et la demi-largeur).
 - `PackageAsset` n'a pas de liste d'emplacements teintables : la teinte d'un lot s'applique à tout
-  l'asset. Pas de forme proxy dans le paquet : un asset sans GLB est rendu par sa boîte englobante.
+  l'asset (imposteur compris).
 - Décroissance du brouillard avec l'altitude rendue seulement en mode volumétrique (portée limitée).
 - Les sockets des GLB (`socket_*`) ne sont pas recréés : les lumières des sockets arrivent déjà dans
   `lighting.localLights`.

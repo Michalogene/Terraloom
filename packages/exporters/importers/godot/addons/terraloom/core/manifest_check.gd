@@ -264,6 +264,44 @@ func _check_materials(m: Dictionary) -> bool:
 		if not (_obj(f, p + ".fallback") and _tuple(f.get("baseColor"), 3, p + ".fallback.baseColor", 0, 1) \
 			and _num(f, "roughness", p + ".fallback", 0, 1) and _num(f, "metallic", p + ".fallback", 0, 1)):
 			return false
+		if not (_enum(d, "alphaMode", p, C.ALPHA_MODES) and _num(d, "alphaCutoff", p, 0, 1) and _bool(d, "doubleSided", p) \
+			and _num(d, "translucency", p, 0, 1)):
+			return false
+	return true
+
+
+func _imposter_map(v: Variant, path: String) -> bool:
+	return _obj(v, path) and _relative_or_url(v, "uri", path) and _sha(v, "sha256", path)
+
+
+func _check_imposter(a: Dictionary, p: String) -> bool:
+	if not a.has("imposter"):
+		return _bad(p + ".imposter", "champ manquant (imposteur ou null)")
+	var im: Variant = a.imposter
+	if im == null:
+		return true
+	var ip := p + ".imposter"
+	if not (_obj(im, ip) and _enum(im, "kind", ip, C.IMPOSTER_KINDS) and _int(im, "views", ip, 1, C.IMPOSTER_MAX_VIEWS) \
+		and _int(im, "columns", ip, 1, C.IMPOSTER_MAX_VIEWS) \
+		and _int(im, "framePx", ip, C.IMPOSTER_MIN_FRAME_PX, C.IMPOSTER_MAX_FRAME_PX) and _tuple(im.get("sizeM"), 2, ip + ".sizeM", 1e-6) \
+		and _num(im, "minScreenHeight", ip, 0, 1) and _imposter_map(im.get("baseColor"), ip + ".baseColor")):
+		return false
+	if not im.has("normal"):
+		return _bad(ip + ".normal", "champ manquant (carte ou null)")
+	return im.normal == null or _imposter_map(im.normal, ip + ".normal")
+
+
+func _check_proxy(a: Dictionary, p: String) -> bool:
+	if not _arr(a, "proxy", p):
+		return false
+	if a.proxy.size() > C.MAX_PROXIES:
+		return _bad(p + ".proxy", "%d formes (au plus %d)" % [a.proxy.size(), C.MAX_PROXIES])
+	for k in a.proxy.size():
+		var s: Variant = a.proxy[k]
+		var sp := "%s.proxy[%d]" % [p, k]
+		if not (_obj(s, sp) and _enum(s, "primitive", sp, C.PROXY_PRIMITIVES) and _tuple(s.get("size"), 3, sp + ".size", 0) \
+			and _tuple(s.get("offset"), 3, sp + ".offset") and _tuple(s.get("color"), 3, sp + ".color", 0, 1)):
+			return false
 	return true
 
 
@@ -292,8 +330,10 @@ func _check_assets(m: Dictionary) -> bool:
 		for b in a.materialBindings.size():
 			var mb: Variant = a.materialBindings[b]
 			var bp := "%s.materialBindings[%d]" % [p, b]
-			if not (_obj(mb, bp) and _slug(mb, "slot", bp) and _slug(mb, "materialId", bp)):
+			if not (_obj(mb, bp) and _slug(mb, "slot", bp) and _slug(mb, "materialId", bp) and _enum(mb, "uvMode", bp, C.UV_MODES)):
 				return false
+		if not (_check_imposter(a, p) and _check_proxy(a, p)):
+			return false
 	return true
 
 

@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Outil local du contributeur : réclame des micro-tâches, appelle SON IA avec SA clé, lance Blender, soumet.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "packages/contributor-cli"
+  },
   "exports": {
     ".": "./src/index.ts"
   },

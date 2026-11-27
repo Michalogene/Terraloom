@@ -3,29 +3,70 @@
  * sont ceux de la taxonomie (supabase/schema.sql §12) ; une entrée publiée du même identifiant l'emporte.
  */
 import type { BiomeRule, Color, LightingPreset, MaterialDef, Range, ScatterLayer, StyleKit, TerrainLayerRule } from "@terraloom/contracts";
+import { starterFileUri } from "./files";
 
-// ---------- matériaux (rendu de secours, aucune texture) ----------
+// ---------- matériaux (rendu de secours ; quelques-uns texturés par les fichiers du socle) ----------
+
+/** Classes rendues en cartes à découpe alpha, double face, éclairées par l'arrière (et dépliées en atlas). */
+export const isFoliageClass = (pbrClass: string): boolean => pbrClass.startsWith("foliage.");
 
 function material(id: string, title: string, pbrClass: string, baseColor: Color, roughness: number, metallic: number, tilingM: number): MaterialDef {
+  const foliage = isFoliageClass(pbrClass);
   return {
     id,
     title,
     pbrClass,
     maps: { baseColor: null, normal: null, orm: null, height: null, emissive: null },
     tilingM,
+    alphaMode: foliage ? "mask" : "opaque",
+    alphaCutoff: 0.5,
+    doubleSided: foliage,
+    translucency: foliage ? 0.35 : 0,
     fallback: { baseColor, roughness, metallic },
     resolutionPx: 2048,
     source: { provider: "procedural", url: null, license: "CC0-1.0" },
   };
 }
 
+/**
+ * Cartes d'un matériau livrées avec le socle (`files/materials/<id>/<carte>.png`). La couleur de secours
+ * est la moyenne linéaire de sa texture : un rendu sans texture garde la même teinte.
+ */
+function textured(m: MaterialDef, maps: Array<"baseColor" | "normal" | "orm">, resolutionPx: number, source: MaterialDef["source"]): MaterialDef {
+  const next = { ...m.maps };
+  for (const map of maps) next[map] = starterFileUri(`materials/${m.id}/${map}.png`);
+  return { ...m, maps: next, resolutionPx, source };
+}
+
+const PROCEDURAL: MaterialDef["source"] = { provider: "procedural", url: null, license: "CC0-1.0" };
+
 export const STARTER_MATERIALS: MaterialDef[] = [
   // sols
-  material("ground.grass.meadow", "Herbe de prairie", "ground.grass", [0.16, 0.3, 0.07], 0.95, 0, 4),
+  // Poly Haven « Leafy Grass » (Charlotte Baglioni, CC0), échantillon de 2 m × 2 m : une répétition tous les 2 m.
+  textured(material("ground.grass.meadow", "Herbe de prairie", "ground.grass", [0.322, 0.236, 0.106], 0.69, 0, 2), ["baseColor", "normal", "orm"], 1024, {
+    provider: "polyhaven",
+    url: "https://polyhaven.com/a/leafy_grass",
+    license: "CC0-1.0",
+  }),
   material("ground.grass.dry", "Herbe sèche", "ground.grass", [0.42, 0.37, 0.17], 0.95, 0, 4),
-  material("ground.forest.litter", "Litière forestière", "ground.forest", [0.12, 0.1, 0.05], 0.97, 0, 3),
-  material("ground.rock.granite", "Roche affleurante", "ground.rock", [0.32, 0.31, 0.3], 0.85, 0, 6),
-  material("ground.dirt.packed", "Terre battue", "ground.dirt", [0.3, 0.21, 0.13], 0.92, 0, 3),
+  // Poly Haven « Forest Leaves 02 » (Rob Tuytel, CC0), échantillon de 3 m × 3 m.
+  textured(material("ground.forest.litter", "Litière forestière", "ground.forest", [0.297, 0.179, 0.057], 0.93, 0, 3), ["baseColor", "normal", "orm"], 1024, {
+    provider: "polyhaven",
+    url: "https://polyhaven.com/a/forest_leaves_02",
+    license: "CC0-1.0",
+  }),
+  // Poly Haven « Rock Face » (Greg Zaal, Dario Barresi, CC0), échantillon de 2,38 m × 2,38 m.
+  textured(material("ground.rock.granite", "Roche affleurante", "ground.rock", [0.122, 0.061, 0.032], 0.83, 0, 2.38), ["baseColor", "normal", "orm"], 1024, {
+    provider: "polyhaven",
+    url: "https://polyhaven.com/a/rock_face",
+    license: "CC0-1.0",
+  }),
+  // Poly Haven « Dirt Floor » (eye-candy.xyz, CC0), échantillon de 2,07 m × 2,07 m.
+  textured(material("ground.dirt.packed", "Terre battue", "ground.dirt", [0.474, 0.264, 0.129], 0.92, 0, 2.07), ["baseColor", "normal", "orm"], 1024, {
+    provider: "polyhaven",
+    url: "https://polyhaven.com/a/dirt_floor",
+    license: "CC0-1.0",
+  }),
   material("ground.sand.dune", "Sable", "ground.sand", [0.62, 0.49, 0.3], 0.97, 0, 4),
   material("ground.mud.marsh", "Vase", "ground.dirt", [0.14, 0.12, 0.08], 0.7, 0, 3),
   // bâti et végétation
@@ -33,8 +74,9 @@ export const STARTER_MATERIALS: MaterialDef[] = [
   material("stone.masonry.rough", "Maçonnerie brute", "stone.masonry", [0.45, 0.43, 0.4], 0.88, 0, 2.5),
   material("roof.thatch.straw", "Chaume", "roof.thatch", [0.55, 0.43, 0.2], 0.97, 0, 2),
   material("plaster.lime.white", "Enduit à la chaux", "plaster.lime", [0.78, 0.74, 0.66], 0.9, 0, 3),
-  material("bark.oak.rough", "Écorce", "bark.rough", [0.17, 0.12, 0.08], 0.95, 0, 1),
-  material("foliage.broadleaf.green", "Feuillage caduc", "foliage.broadleaf", [0.1, 0.24, 0.05], 0.7, 0, 1),
+  // Écorce et rameau de feuilles procéduraux (blender-sdk, terraloom_blender/textures.py).
+  textured(material("bark.oak.rough", "Écorce", "bark.rough", [0.081, 0.061, 0.04], 0.95, 0, 1), ["baseColor", "normal"], 512, PROCEDURAL),
+  textured(material("foliage.broadleaf.green", "Feuillage caduc", "foliage.broadleaf", [0.07, 0.141, 0.023], 0.7, 0, 1), ["baseColor"], 512, PROCEDURAL),
   material("foliage.conifer.dark", "Aiguilles de conifère", "foliage.conifer", [0.04, 0.13, 0.06], 0.75, 0, 1),
   material("metal.iron.wrought", "Fer forgé", "metal.iron", [0.2, 0.2, 0.21], 0.55, 1, 1),
 ];

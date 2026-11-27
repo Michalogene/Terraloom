@@ -259,7 +259,7 @@ rouge, Y vert, Z bleu).
    - [ ] `calibration-spawn` (`PlayerStart`) au centre, regardant −Y ; `calibration-spawn-west` en
      (400, 0) regardant −X ; toutes les faces visibles de l'extérieur (aucune flèche « creuse ») ;
    - [ ] LOD : en s'éloignant de A (*Lit > LOD Coloration*), la flèche passe par ses 4 niveaux puis
-     disparaît ; l'éditeur de `SM_calibration_arrow_l` montre 4 LOD aux seuils du rapport ;
+     disparaît ; l'éditeur de `SM_calibration_arrow_l` montre les LOD du manifeste (2 pour la flèche, chaîne stricte) aux seuils du rapport ;
    - [ ] en jeu (*Play*) : on marche sur le terrain, on bute sur A, A', B et la boîte, on traverse C et D
      (lot sans collision), on passe sur le pont.
 

@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  AssetManifestSchema,
   CATALOG_DATA_SCHEMAS,
+  CONTRACTS_VERSION,
+  LicenseSchema,
+  PackageAssetSchema,
+  ReferenceBlueprintSchema,
+  WORLD_PACKAGE_FORMAT_VERSION,
+  lodChainIssues,
+  lodTriangleCap,
+  type AssetImposter,
+  type AssetManifest,
+  type MaterialDef,
   CatalogCoverageRowSchema,
   CatalogItemRowSchema,
   CatalogSnapshotSchema,
@@ -195,5 +206,74 @@ describe("moteurs simulés", () => {
     expect(engine.authoring.parseResponse("pas du json", request, catalog).ok).toBe(false);
     const files = await engine.exporters.godot.export(MOCK_WORLD_SOLUTION, { embedAssets: false });
     expect(files.length).toBeGreaterThan(0);
+  });
+});
+
+describe("contrats v2 : rendu", () => {
+  const tree = MOCK_CATALOG.assets.find((a) => a.category === "vegetation_tree") as AssetManifest;
+  const lod = (level: number, triangles: number, minScreenHeight: number) => ({ level, uri: `assets/t/lod${level}.glb`, triangles, minScreenHeight, bytes: null, sha256: null });
+  const imposter: AssetImposter = {
+    kind: "billboard",
+    views: 8,
+    columns: 4,
+    framePx: 256,
+    sizeM: [9, 12],
+    baseColor: { uri: "assets/t/imposter_basecolor.png", bytes: null, sha256: null },
+    normal: null,
+    minScreenHeight: 0,
+  };
+  const chain = [lod(0, 10000, 0.35), lod(1, 5000, 0.15), lod(2, 2000, 0.05), lod(3, 600, 0.015)];
+
+  it("seule la licence CC0-1.0 est admise pour le contenu", () => {
+    expect(LicenseSchema.options).toEqual(["CC0-1.0"]);
+    expect(LicenseSchema.safeParse("CC-BY-4.0").success).toBe(false);
+  });
+
+  it("le feuillage simulé est découpé en alpha, double face, en UV d'atlas", () => {
+    const leaves = MOCK_CATALOG.materials.find((m) => m.pbrClass === "foliage.broadleaf") as MaterialDef;
+    expect([leaves.alphaMode, leaves.doubleSided]).toEqual(["mask", true]);
+    expect(tree.materialSlots.find((s) => s.pbrClass.startsWith("foliage."))?.uvMode).toBe("atlas");
+    expect(tree.materialSlots.find((s) => s.pbrClass.startsWith("bark."))?.uvMode).toBe("metric");
+  });
+
+  it("un asset sans LOD (proxys seuls) n'est soumis à aucune chaîne", () => {
+    for (const a of MOCK_CATALOG.assets) expect(lodChainIssues(a), a.id).toEqual([]);
+  });
+
+  it("chaîne stricte : plafonds, ordre, seuils, imposteur obligatoire pour les arbres", () => {
+    expect(lodTriangleCap(10000, 3)).toBe(750);
+    expect(lodChainIssues({ category: "vegetation_tree", lods: chain, imposter })).toEqual([]);
+    const codes = (a: Parameters<typeof lodChainIssues>[0]) => lodChainIssues(a).map((i) => i.code);
+    // le cas de l'audit : 10 436 -> 4 268 triangles au dernier niveau
+    expect(codes({ category: "vegetation_tree", lods: [...chain.slice(0, 3), lod(3, 4268, 0.015)], imposter })).toEqual(["lod.budget"]);
+    expect(codes({ category: "vegetation_tree", lods: chain, imposter: null })).toEqual(["lod.imposter"]);
+    expect(codes({ category: "rock", lods: chain, imposter: null })).toEqual([]);
+    expect(codes({ category: "rock", lods: [chain[0]!, lod(2, 2000, 0.05)], imposter: null })).toEqual(["lod.order"]);
+    expect(codes({ category: "rock", lods: [chain[0]!, lod(1, 5000, 0.4)], imposter: null })).toEqual(["lod.screen"]);
+    expect(codes({ category: "vegetation_tree", lods: chain, imposter: { ...imposter, minScreenHeight: 0.02 } })).toEqual(["lod.screen"]);
+    expect(codes({ category: "vegetation_tree", lods: chain, imposter: { ...imposter, columns: 9 } })).toEqual(["lod.imposter"]);
+  });
+
+  it("le manifeste accepte imposteur et vignettes, et borne le nombre de LOD", () => {
+    const ok = { ...tree, lods: chain, imposter, thumbnails: [{ view: "front" as const, uri: "assets/t/front.png", widthPx: 256, heightPx: 256, sha256: null }] };
+    expect(AssetManifestSchema.safeParse(ok).success).toBe(true);
+    expect(AssetManifestSchema.safeParse({ ...ok, lods: [...chain, lod(4, 10, 0.001)] }).success).toBe(false);
+    expect(AssetManifestSchema.safeParse({ ...ok, thumbnails: [{ ...ok.thumbnails[0], view: "back" }] }).success).toBe(false);
+  });
+
+  it("les blueprints de référence sont des blueprints valides, sans toucher CatalogKind", () => {
+    expect(MOCK_CATALOG.blueprints.length).toBeGreaterThan(0);
+    for (const r of MOCK_CATALOG.blueprints) {
+      expect(() => ReferenceBlueprintSchema.parse(r)).not.toThrow();
+      expect(validateBlueprintReferences(r.blueprint, MOCK_CATALOG)).toEqual([]);
+    }
+    expect(Object.keys(CATALOG_DATA_SCHEMAS)).not.toContain("blueprint");
+  });
+
+  it("le format de paquet passe en 2.0 et lie chaque emplacement avec sa convention UV", () => {
+    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.0.0", "2.0"]);
+    const binding = PackageAssetSchema.shape.materialBindings.element;
+    expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green", uvMode: "atlas" }).success).toBe(true);
+    expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green" }).success).toBe(false);
   });
 });

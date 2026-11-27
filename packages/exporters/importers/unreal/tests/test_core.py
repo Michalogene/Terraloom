@@ -636,10 +636,10 @@ class ManifestTest(unittest.TestCase):
             check({"format": "autre"})
         self.assertEqual((e.exception.code, e.exception.field_path), ("package.bad_manifest", "format"))
         with self.assertRaises(TerraloomImportError) as e:
-            check({"format": "terraloom.world", "formatVersion": "2.0"})
+            check({"format": "terraloom.world", "formatVersion": "3.0"})
         self.assertEqual(e.exception.code, "package.unsupported_version")
         with self.assertRaises(TerraloomImportError) as e:
-            check({"format": "terraloom.world", "formatVersion": "1.0", "contractsVersion": "2.0.0"})
+            check({"format": "terraloom.world", "formatVersion": "2.0", "contractsVersion": "3.0.0"})
         self.assertEqual((e.exception.code, e.exception.field_path), ("package.unsupported_version", "contractsVersion"))
         with self.assertRaises(TerraloomImportError) as e:
             check([])

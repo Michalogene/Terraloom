@@ -1,9 +1,12 @@
 /**
- * Assets de départ. Ils n'ont aucun fichier GLB (`lods: []`) : le viewer les dessine avec leur forme
- * proxy et un moteur importeur avec leur boîte englobante. Un asset publié par la communauté qui porte
- * les mêmes tags les remplace (voir `mergeWithStarter`).
+ * Assets de départ. La plupart n'ont aucun fichier GLB (`lods: []`) : le viewer et les importeurs les
+ * dessinent avec leurs formes proxy. Ceux que le pipeline du blender-sdk a construits (`STARTER_BUILT_ASSETS`,
+ * fichiers livrés dans `files/`) prennent ses LOD, son imposteur, ses bornes et sa recette. Un asset publié
+ * par la communauté qui porte les mêmes tags les remplace (voir `mergeWithStarter`).
  */
 import type { AssetCategory, AssetManifest, Color, Footprint, MaterialSlot, ProxyShape, Socket, Vec3 } from "@terraloom/contracts";
+import { STARTER_BUILT_ASSETS } from "./files";
+import { isFoliageClass } from "./rules";
 
 const C = {
   plaster: [0.76, 0.71, 0.6],
@@ -36,7 +39,13 @@ const cone = (size: Vec3, offset: Vec3, color: Color): ProxyShape => ({ primitiv
 const ball = (size: Vec3, offset: Vec3, color: Color): ProxyShape => ({ primitive: "sphere", size, offset, color });
 const roof = (size: Vec3, offset: Vec3, color: Color): ProxyShape => ({ primitive: "prism", size, offset, color });
 
-const slot = (name: string, pbrClass: string, defaultMaterialId: string, tintable = false): MaterialSlot => ({ slot: name, pbrClass, defaultMaterialId, tintable });
+const slot = (name: string, pbrClass: string, defaultMaterialId: string, tintable = false): MaterialSlot => ({
+  slot: name,
+  pbrClass,
+  uvMode: isFoliageClass(pbrClass) ? "atlas" : "metric",
+  defaultMaterialId,
+  tintable,
+});
 const circle = (radiusM: number): Footprint => ({ shape: "circle", radiusM });
 const rect = (x: number, z: number): Footprint => ({ shape: "rect", halfExtentsM: [x, z] });
 
@@ -81,7 +90,11 @@ function boundsOf(proxy: readonly ProxyShape[]): AssetManifest["bounds"] {
   return { min, max };
 }
 
+/** Copie profonde d'une donnée JSON (les entrées générées restent intactes). */
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
 function asset(s: Spec): AssetManifest {
+  const built = Object.hasOwn(STARTER_BUILT_ASSETS, s.id) ? STARTER_BUILT_ASSETS[s.id] : undefined;
   return {
     id: s.id,
     version: 1,
@@ -91,8 +104,9 @@ function asset(s: Spec): AssetManifest {
     tags: s.tags,
     biomes: s.biomes ?? [],
     styleIds: s.styleIds ?? [],
-    bounds: boundsOf(s.proxy),
-    lods: [],
+    bounds: built ? copy(built.bounds) : boundsOf(s.proxy),
+    lods: built ? copy(built.lods) : [],
+    imposter: built ? copy(built.imposter) : null,
     collision: { type: s.collision, uri: null },
     sockets: s.sockets ?? [],
     materialSlots: s.slots,
@@ -107,15 +121,17 @@ function asset(s: Spec): AssetManifest {
       flattenTerrain: s.flattenTerrain ?? false,
     },
     proxy: s.proxy,
+    thumbnails: [],
     castShadows: s.castShadows ?? true,
-    recipe: null,
+    recipe: built ? copy(built.recipe) : null,
     license: "CC0-1.0",
     author: "terraloom",
   };
 }
 
 const houseSlots = [slot("walls", "plaster.lime", "plaster.lime.white"), slot("frame", "wood.planks", "wood.planks.aged"), slot("roof", "roof.thatch", "roof.thatch.straw")];
-const treeSlots = (leaves: "foliage.broadleaf" | "foliage.conifer", material: string) => [slot("bark", "bark.rough", "bark.oak.rough"), slot("leaves", leaves, material, true)];
+// Emplacements nommés comme dans les GLB du blender-sdk (nom = classe PBR).
+const treeSlots = (leaves: "foliage.broadleaf" | "foliage.conifer", material: string) => [slot("bark.rough", "bark.rough", "bark.oak.rough"), slot(leaves, leaves, material, true)];
 const broadleaf = treeSlots("foliage.broadleaf", "foliage.broadleaf.green");
 const conifer = treeSlots("foliage.conifer", "foliage.conifer.dark");
 const rockSlot = [slot("rock", "ground.rock", "ground.rock.granite")];
@@ -303,12 +319,12 @@ export const STARTER_ASSETS: AssetManifest[] = [
   asset({ ...tree, id: "starter.tree.kapok", title: "Fromager", description: "Grand arbre de canopée tropicale.", tags: ["tree", "broadleaf", "tropical", "evergreen"], biomes: ["tropical_rainforest"], proxy: [cyl([1.3, 13, 1.3], [0, 6.5, 0], C.bark), ball([11, 6.4, 11], [0, 14.6, 0], C.oakLeaf)], footprint: circle(1.8), slots: broadleaf, maxSlopeDeg: 30 }),
 
   // ---- buissons et végétation basse
-  asset({ ...low, id: "starter.bush.hazel", title: "Noisetier", description: "Buisson dense de sous-bois.", category: "vegetation_bush", tags: ["bush", "understory", "broadleaf"], biomes: ["temperate_forest", "boreal_taiga", "wetland_marsh", "tropical_rainforest"], proxy: [ball([2.4, 1.9, 2.4], [0, 0.9, 0], C.bush)], footprint: circle(0.9), slots: [slot("leaves", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 36 }),
-  asset({ ...low, id: "starter.bush.garrigue", title: "Buisson de garrigue", description: "Buisson bas et sec, aromatique.", category: "vegetation_bush", tags: ["bush", "dry", "shrub"], biomes: ["mediterranean_scrub", "grassland_steppe", "arid_desert"], proxy: [ball([1.5, 0.9, 1.5], [0, 0.4, 0], C.scrub)], footprint: circle(0.6), slots: [slot("leaves", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 38 }),
-  asset({ ...low, id: "starter.ground.grass_tuft", title: "Touffe d'herbe", description: "Touffe d'herbes hautes.", category: "vegetation_ground", tags: ["grass", "tuft"], biomes: ["temperate_forest", "alpine_meadow", "grassland_steppe", "wetland_marsh"], proxy: [cone([0.8, 0.6, 0.8], [0, 0.3, 0], C.grass)], footprint: circle(0.3), slots: [slot("leaves", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 40, castShadows: false }),
-  asset({ ...low, id: "starter.ground.dry_tuft", title: "Touffe sèche", description: "Graminée jaunie des milieux secs.", category: "vegetation_ground", tags: ["grass", "tuft", "dry"], biomes: ["grassland_steppe", "mediterranean_scrub", "arid_desert"], proxy: [cone([0.7, 0.7, 0.7], [0, 0.35, 0], C.dryGrass)], footprint: circle(0.3), slots: [slot("leaves", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 40, castShadows: false }),
-  asset({ ...low, id: "starter.ground.reeds", title: "Roseaux", description: "Massif de roseaux des berges.", category: "vegetation_ground", tags: ["reeds", "wetland"], biomes: ["wetland_marsh"], proxy: [cyl([1.2, 1.8, 1.2], [0, 0.9, 0], C.dryGrass)], footprint: circle(0.5), slots: [slot("leaves", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 15, castShadows: false }),
-  asset({ ...low, id: "starter.ground.cactus", title: "Cactus cierge", description: "Cactus ramifié du désert.", category: "vegetation_ground", tags: ["cactus", "dry", "evergreen"], biomes: ["arid_desert"], proxy: [cyl([0.5, 3.2, 0.5], [0, 1.6, 0], C.cactus), cyl([0.34, 1.2, 0.34], [0.55, 1.9, 0], C.cactus), box([0.6, 0.3, 0.3], [0.3, 1.4, 0], C.cactus)], footprint: circle(0.6), slots: [slot("leaves", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 25 }),
+  asset({ ...low, id: "starter.bush.hazel", title: "Noisetier", description: "Buisson dense de sous-bois.", category: "vegetation_bush", tags: ["bush", "understory", "broadleaf"], biomes: ["temperate_forest", "boreal_taiga", "wetland_marsh", "tropical_rainforest"], proxy: [ball([2.4, 1.9, 2.4], [0, 0.9, 0], C.bush)], footprint: circle(0.9), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 36 }),
+  asset({ ...low, id: "starter.bush.garrigue", title: "Buisson de garrigue", description: "Buisson bas et sec, aromatique.", category: "vegetation_bush", tags: ["bush", "dry", "shrub"], biomes: ["mediterranean_scrub", "grassland_steppe", "arid_desert"], proxy: [ball([1.5, 0.9, 1.5], [0, 0.4, 0], C.scrub)], footprint: circle(0.6), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 38 }),
+  asset({ ...low, id: "starter.ground.grass_tuft", title: "Touffe d'herbe", description: "Touffe d'herbes hautes.", category: "vegetation_ground", tags: ["grass", "tuft"], biomes: ["temperate_forest", "alpine_meadow", "grassland_steppe", "wetland_marsh"], proxy: [cone([0.8, 0.6, 0.8], [0, 0.3, 0], C.grass)], footprint: circle(0.3), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 40, castShadows: false }),
+  asset({ ...low, id: "starter.ground.dry_tuft", title: "Touffe sèche", description: "Graminée jaunie des milieux secs.", category: "vegetation_ground", tags: ["grass", "tuft", "dry"], biomes: ["grassland_steppe", "mediterranean_scrub", "arid_desert"], proxy: [cone([0.7, 0.7, 0.7], [0, 0.35, 0], C.dryGrass)], footprint: circle(0.3), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 40, castShadows: false }),
+  asset({ ...low, id: "starter.ground.reeds", title: "Roseaux", description: "Massif de roseaux des berges.", category: "vegetation_ground", tags: ["reeds", "wetland"], biomes: ["wetland_marsh"], proxy: [cyl([1.2, 1.8, 1.2], [0, 0.9, 0], C.dryGrass)], footprint: circle(0.5), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 15, castShadows: false }),
+  asset({ ...low, id: "starter.ground.cactus", title: "Cactus cierge", description: "Cactus ramifié du désert.", category: "vegetation_ground", tags: ["cactus", "dry", "evergreen"], biomes: ["arid_desert"], proxy: [cyl([0.5, 3.2, 0.5], [0, 1.6, 0], C.cactus), cyl([0.34, 1.2, 0.34], [0.55, 1.9, 0], C.cactus), box([0.6, 0.3, 0.3], [0.3, 1.4, 0], C.cactus)], footprint: circle(0.6), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 25 }),
 
   // ---- rochers
   asset({ id: "starter.rock.small", title: "Rocher", description: "Bloc de granite érodé.", category: "rock", tags: ["rock", "granite"], proxy: [ball([1.8, 1.3, 1.5], [0, 0.45, 0], C.stone)], footprint: circle(0.9), slots: rockSlot, collision: "convex", maxSlopeDeg: 52, alignToSlope: 1, sinkDepthM: 0.2, scaleRange: [0.6, 1.5] }),

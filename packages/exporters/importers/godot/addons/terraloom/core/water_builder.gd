@@ -8,13 +8,17 @@ extends RefCounted
 ## Chaque tronçon devient aussi un `Path3D` (navigation, PNJ, caméras), option routes/chemins_path3d.
 
 const Materials = preload("materials.gd")
+const WATER_SHADER := preload("../shaders/water.gdshader")
 
 const DECK_THICKNESS_M := 0.4
 const ROAD_LIFT_M := 0.03
+## Rivière légèrement au-dessus de sa cote : pas de scintillement contre les berges du lit.
+const RIVER_LIFT_M := 0.08
 
 var ctx
 var materials
-var _water_material: StandardMaterial3D
+var _water_material: ShaderMaterial
+var _river_materials := {}
 
 
 func _init(p_ctx, p_materials) -> void:
@@ -26,17 +30,27 @@ static func v3(a: Array) -> Vector3:
 	return Vector3(float(a[0]), float(a[1]), float(a[2]))
 
 
-func water_material() -> StandardMaterial3D:
+## Eau (shaders/water.gdshader) : vert-brun foncé, plus opaque vers l'horizon, reflets bornés.
+func water_material() -> ShaderMaterial:
 	if _water_material == null:
-		var m := StandardMaterial3D.new()
+		var m := ShaderMaterial.new()
 		m.resource_name = "terraloom.water"
-		m.albedo_color = Color(0.05, 0.16, 0.22, 0.82)
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.roughness = 0.06
-		m.metallic = 0.0
-		m.metallic_specular = 0.5
+		m.shader = WATER_SHADER
 		_water_material = m
 	return _water_material
+
+
+## Matériau d'une rivière de largeur `width` : berges peu profondes sur les bords du ruban.
+func river_material(width: float) -> ShaderMaterial:
+	var key := "%.3f" % width
+	if not _river_materials.has(key):
+		var m := ShaderMaterial.new()
+		m.resource_name = "terraloom.river"
+		m.shader = WATER_SHADER
+		m.set_shader_parameter("ribbon_width_m", width)
+		m.set_shader_parameter("bank_m", clampf(width * 0.12, 0.3, 1.5))
+		_river_materials[key] = m
+	return _river_materials[key]
 
 
 ## Ajoute le triangle (a, b, c) orienté vers le haut (sens horaire vu du dessus, convention Godot).
@@ -75,7 +89,7 @@ func build_water(manifest: Dictionary) -> Node3D:
 		if node != null:
 			root.add_child(node)
 	for river in w.rivers:
-		var node := _ribbon(river.points, float(river.widthM), 0.0, 0.0, water_material())
+		var node := _ribbon(river.points, float(river.widthM), RIVER_LIFT_M, 0.0, river_material(float(river.widthM)))
 		node.name = String(river.id)
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.set_meta("terraloom_river", {"widthM": river.widthM})

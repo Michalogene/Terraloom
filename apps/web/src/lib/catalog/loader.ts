@@ -14,6 +14,7 @@ import {
   GeneratorSpecSchema,
   LightingPresetSchema,
   MaterialDefSchema,
+  ReferenceBlueprintSchema,
   StyleKitSchema,
   type CatalogSnapshot,
 } from "@terraloom/contracts";
@@ -126,6 +127,7 @@ export function parseCatalogLeniently(raw: unknown): { snapshot: CatalogSnapshot
       styleKits: collect("styleKits", StyleKitSchema),
       lightingPresets: collect("lightingPresets", LightingPresetSchema),
       generators: collect("generators", GeneratorSpecSchema),
+      blueprints: collect("blueprints", ReferenceBlueprintSchema),
     },
     dropped,
   };

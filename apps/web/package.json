@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Site Next.js : vitrine, Studio de génération, viewer 3D, tableau de bord communautaire.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "apps/web"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",

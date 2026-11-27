@@ -1,30 +1,36 @@
 # Terraloom — Architecture
 
-> **Terraloom** est un nom de code provisoire (scope npm `@terraloom/*`). Le renommer = un rechercher-remplacer.
-> Ce document est **gelé** pendant les sessions parallèles : ni Claude ni Gemini ne le modifient.
+> Dépôt : <https://github.com/Michalogene/terraloom>. Code sous Apache-2.0, catalogue sous CC0-1.0 (§7.1).
+> Ce document est **gelé** hors session d'architecte (§9).
+> Repères d'état : **[existe]** code présent et testé · **[étape n]** prévu, pas encore écrit (§10) · **[gelé]** code conservé, hors du chemin critique.
 
 ## 0. L'essentiel en une minute
 
-- **Deux boucles indépendantes.** La *boucle de contribution* enrichit en continu un catalogue (assets 3D modulaires, matériaux PBR, règles de biomes, kits architecturaux, éclairages). La *boucle de génération* assemble une map unique à partir de ce catalogue.
-- **L'IA n'écrit jamais de géométrie ni de coordonnées.** Côté assets, elle remplit les paramètres d'un générateur Blender testé. Côté map, elle écrit une *intention* (`MapBlueprint`) ; un solveur déterministe calcule tout le reste.
-- **Aucun serveur de calcul.** L'IA et Blender tournent chez les contributeurs ; le solveur tourne dans le navigateur de l'utilisateur. Le centre ne fait que stocker et arbitrer (Supabase gratuit, fichiers statiques sur CDN gratuit, GitHub Actions gratuit).
-- **Deux agents, zéro collision.** `packages/` appartient à Claude, `apps/` à Gemini. Chacun a sa propre installation npm, son propre lockfile, sa propre commande de vérification, son propre fichier de suivi. Le seul pont est `packages/contracts/`, gelé et scellé par empreinte.
+- **Agent-first.** Le développeur demande à **son** IA de code (Claude Code, Cursor, Codex), en local, de créer un monde 3D à partir du catalogue communautaire : modèles, matériaux PBR, biomes, styles, ambiances. Le résultat visé est cohérent, texturé en PBR et exploitable dans un moteur de jeu. Le photoréalisme n'est pas promis.
+- **L'entrée principale est locale** : un CLI et un serveur MCP **[existe]**, façades de `packages/agent`, au-dessus des moteurs qui existent déjà. Le site est secondaire : trois pages (Accueil, Studio, Catalogue) **[étape 5]**.
+- **L'agent EST l'IA.** Terraloom n'appelle aucun modèle, ne demande et ne stocke aucune clé d'API.
+- **L'IA n'écrit ni géométrie, ni coordonnées, ni code exécuté.** Elle écrit des recettes JSON validées : une intention (`MapBlueprint`) ou les paramètres d'un générateur testé (`AssetRecipe`). Un solveur déterministe calcule tout le reste, en local.
+- **Aucun serveur de calcul.** Tout tourne sur la machine du développeur ; le centre n'est qu'un dépôt Git et des fichiers statiques.
+- **Contribution par Pull Request GitHub, à deux vitesses** **[étape 4]** : (a) sans Blender ; (b) modèles 3D, reconstruits par une chaîne de confiance et jamais publiés automatiquement (§4).
+- **Qualité avant quantité.** On n'ouvre pas avec les 29 formes du catalogue de départ : d'abord un biome vitrine complet, la forêt tempérée (~30 modèles, ~8 matériaux, un hameau) **[étape 3]**.
 
 ```
- BOUCLE DE CONTRIBUTION (enrichit le catalogue)              BOUCLE DE GÉNÉRATION (consomme le catalogue)
+ GÉNÉRATION (consomme le catalogue)                        CONTRIBUTION (enrichit le catalogue)
 
- PC du contributeur                                           Navigateur de l'utilisateur
- ┌──────────────────────────────┐                             ┌───────────────────────────────────┐
- │ contributor-cli              │                             │ Studio (Next.js)                  │
- │  1 claim_task ───────────────┼──► Supabase (file, RLS)     │  1 prompt ──► SON IA (SA clé)     │
- │  2 SON IA + SA clé ─► recette│                             │  2 MapBlueprint (intention)       │
- │  3 blender-sdk (headless)    │                             │  3 WorldSolver (Web Worker)       │
- │     ─► GLB, LOD, vignettes   │                             │  4 WorldSolution ─► viewer Three  │
- │  4 validation locale (G1)    │                             │  5 export World Package (.tlw)    │
- │  5 submit_task ──────────────┼──► revues par des pairs     └───────────────┬───────────────────┘
- └──────────────────────────────┘        │                                    │ lit
-                                         ▼                                    ▼
-                        Publisher (GitHub Actions) ──► catalogue STATIQUE sur CDN (R2 / Hugging Face)
+ Machine du développeur                                    Machine du contributeur
+ ┌─────────────────────────────────────┐                   ┌────────────────────────────────────┐
+ │ SON IA de code (Claude Code, …)     │                   │ SON IA de code                     │
+ │   │ phrase ─► MapBlueprint (JSON)   │                   │   │ recette ou fiche JSON          │
+ │   ▼                                 │                   │   ▼                                │
+ │ CLI + serveur MCP Terraloom         │                   │ calque local : utilisable aussitôt │
+ │   ├─ WorldSolver (déterministe)     │                   │   ▼                                │
+ │   ├─ aperçu image ─► relu par l'IA  │                   │ Pull Request GitHub                │
+ │   └─ World Package ─► scène Godot   │                   └───────────────┬────────────────────┘
+ └───────────────▲─────────────────────┘                                   ▼
+                 │ instantané versionné, vérifié       CI sans secret : schéma, plausibilité, monde test, aperçu
+                 │ par SHA-256 (terraloom.lock)                            │
+        catalogue STATIQUE sur CDN ◄── publication ◄── (a) fusion automatique possible
+                                                       (b) reconstruction de confiance + accord du mainteneur
 ```
 
 ---
@@ -33,16 +39,18 @@
 
 | Contrainte | Comment elle est tenue |
 |---|---|
-| **0 € de serveur et d'IA** | Aucun calcul central. Supabase Free (file de tâches, comptes, galerie), Vercel Hobby (site statique + pages), Cloudflare R2 ou Hugging Face Datasets (fichiers), GitHub Actions sur dépôt public (republication). Le catalogue consommé par les utilisateurs est un **fichier statique** : générer une map ne touche jamais la base. |
-| **Zéro clé API stockée** | Contributeurs : la clé vit dans une variable d'environnement de leur machine, lue par le CLI local. Utilisateurs : la clé reste dans le `localStorage` de leur navigateur et l'appel part directement vers le fournisseur (ou mode copier-coller sans clé). Le schéma SQL n'a **aucune colonne** pouvant contenir une clé ; `model_info` ne stocke que le nom du modèle. |
-| **100 % codé par des agents** | TypeScript strict, Zod, Next.js, Three.js, Python `bpy`, SQL. Chaque couloir a une vérification unique et automatique (`verify:*`). Les invariants métier sont des tests, pas des relectures humaines. |
-| **Deux agents simultanés dans le même dossier** | Voir §8 et §9 : propriété exclusive par dossier, deux racines npm, contrats scellés, commits par `git commit --only` restreints au couloir. |
+| **0 € de serveur et d'IA** | Aucun calcul central : IA, solveur et Blender tournent chez l'utilisateur. Le catalogue consommé est un **fichier statique** ; générer un monde ne touche jamais une base de données. |
+| **Aucune clé d'API stockée ni demandée** | L'agent du développeur est l'IA : Terraloom n'appelle aucun fournisseur. Les clés lues dans l'environnement par `contributor-cli` et dans le `localStorage` par le site sont un héritage **[gelé]** : ne pas les étendre ; celles du site sont retirées à l'étape 5. |
+| **Rien de ce que l'IA ou le catalogue écrit n'est exécuté** | Recettes JSON validées par Zod et JSON Schema, interprétées par du code figé et testé (§2). |
+| **Le catalogue n'est pas de confiance pour l'agent** | Le texte du catalogue entre dans un agent doté d'un terminal. Les réponses MCP sont surtout structurées, les textes bornés et échappés ; une entrée du catalogue n'est jamais présentée comme une instruction (`packages/agent/src/text.ts`) **[existe]**. |
+| **Reproductible** | Même blueprint, même graine, mêmes versions ⇒ même monde (§3.4). La version du catalogue est verrouillée par projet dans `terraloom.lock` **[existe]**. |
+| **Codé par des agents** | TypeScript strict, Zod, Next.js, Three.js, Python `bpy`. Une vérification automatique par dossier (`verify:*`) ; les invariants métier sont des tests. |
 
 ---
 
 ## 2. Défi 1 — Abstraction Blender et standardisation 3D
 
-**Principe : le LLM du contributeur ne produit jamais de code exécuté.** Un script `bpy` libre échoue souvent et peut tout faire sur la machine. On remplace « écrire du code » par « remplir un formulaire typé ».
+**Principe : l'IA du contributeur ne produit jamais de code exécuté.** Un script `bpy` libre échoue souvent et peut tout faire sur la machine. On remplace « écrire du code » par « remplir un formulaire typé ».
 
 ### 2.1 Trois niveaux de liberté
 
@@ -50,9 +58,11 @@
 |---|---|---|---|
 | **A. Paramètres** | `AssetRecipe.params` d'un générateur existant (ex. `veg.tree_broadleaf` : hauteur, rayon du houppier, niveaux de branches) | générateur Python testé | ≈ 99 % : le JSON Schema du générateur borne toutes les valeurs avant même de lancer Blender |
 | **B. Programme de formes** | un arbre d'opérations sûres pour le générateur `core.shape_program` (primitives, extrusion de profil, révolution, biseau, réseau, miroir, booléen exact, bruit de déplacement) | interpréteur Python figé | ≈ 95 % : opérations validées une à une, budget d'opérations plafonné |
-| **C. Nouveau générateur** | un module Python (tâche `generator.author`) | bac à sable + revue renforcée | réservé au niveau de confiance ≥ 2, quorum 3, analyse statique de l'AST (liste blanche d'imports), essai sur 20 jeux de paramètres aléatoires |
+| **C. Nouveau générateur** | un module Python (tâche `generator.author`) **[gelé]** | bac à sable + revue renforcée | hors du canal de contribution ; un nouveau générateur est du code, donc une Pull Request de code relue par un mainteneur |
 
 La variété vient de la combinatoire : peu de générateurs × beaucoup de jeux de paramètres × graines.
+
+Trois générateurs existent : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`.
 
 ### 2.2 Le pipeline de normalisation (aucune IA, toujours identique)
 
@@ -61,25 +71,27 @@ Après la génération, le `blender-sdk` **force** le standard (`ASSET_STANDARD`
 1. Unités : scène en mètres, échelle appliquée (1, 1, 1), rotation appliquée.
 2. Pivot : origine translatée au centre de la base, base posée sur **Z = 0** (Blender est Z-up ; l'export glTF donne Y-up avec la base à Y = 0).
 3. Maillage : fusion des sommets proches, normales recalculées vers l'extérieur, triangulation, suppression des faces dégénérées.
-4. UV : dépliage automatique à densité de texels constante (512 px/m), pour que les textures PBR externes se raccordent entre assets.
+4. UV, selon le mode de l'emplacement (`MaterialSlot.uvMode`) **[existe]** : `metric`, dépliage automatique à densité de texels constante (512 px/m) pour que les textures PBR externes se raccordent entre assets ; `atlas` (feuillage), chaque carte recadrée sur [0, 1]², sans répétition ni miroir.
 5. Matériaux : chaque emplacement est renommé selon une **classe PBR** (`wood.planks`, `stone.masonry`…). Le GLB ne contient aucune texture : elles sont liées au moment de l'assemblage (`MaterialSlot` → `MaterialDef`). Un même mur change de matériau selon le biome ou le style.
 6. Sockets : les connecteurs déclarés deviennent des repères nommés, vérifiés dans la boîte englobante. Repère d'un socket : +Z = normale sortante, +Y = haut.
-7. LOD : 4 niveaux par décimation (ratios 1 / 0,5 / 0,2 / 0,06) + forme proxy (`ProxyShape`) comme dernier recours.
+7. LOD stricts **[existe]** : jusqu'à 4 niveaux (ratios 1 / 0,5 / 0,2 / 0,06), le niveau n plafonné à ratio × 1,25 du LOD0 (`lodChainIssues`, porte `lod.chain`). Un niveau qui ne tient pas sous son plafond termine la chaîne (un cube garde un seul niveau). Végétation : sous-ensembles emboîtés de cartes agrandies, bois décimé puis élagué de ses rameaux fins ; un arbre a trois niveaux maillés puis un **imposteur** (8 vues autour de +Y, atlas baseColor RGBA et normales, rendu logiciel en Python pur). L'imposteur échantillonne les textures des emplacements (`--textures <dossier>`, une `<classe PBR>.png` par emplacement) : couleur et découpe alpha des cartes en atlas, couleur moyenne des autres **[existe, lot 2B]**. Forme proxy (`ProxyShape`) en dernier recours.
 8. Collision : enveloppe convexe simplifiée ou boîte.
-9. Vignettes : 4 vues normalisées (face, trois-quarts, dessus, silhouette avec un humain de 1,8 m).
+9. Vignettes : 4 vues normalisées (face, trois-quarts, dessus, silhouette avec un humain de 1,8 m), déclarées dans `AssetManifest.thumbnails`.
 10. Export GLB + `AssetManifest` + `AssetValidationReport`.
 
 ### 2.3 Portes de validation
 
 | Porte | Où | Quoi | Coût IA |
 |---|---|---|---|
-| **G0** structure | CLI (Zod, JSON Schema) puis SQL (`submit_task`) | la recette et le résultat ont la bonne forme | 0 |
+| **G0** structure | CLI (Zod, JSON Schema), puis SQL (`submit_task`) **[gelé]** | la recette et le résultat ont la bonne forme | 0 |
 | **G1** géométrie | `blender-sdk`, en local | échelle, pivot, budget de triangles, arêtes non variétés, UV présents, sockets dans les bornes, ≤ 4 emplacements matériau | 0 |
-| **G2** rejeu | un autre contributeur (`asset.verify.replay`) | il reconstruit l'asset depuis la recette et compare `metricsHash` | **0** — utile aux contributeurs sans crédit IA |
-| **G3** revue visuelle | un autre contributeur (`asset.review.visual`) | une IA de vision juge les vignettes face au brief, grille notée | faible |
-| **G4** republication | Publisher (GitHub Actions) | reconstruction de confiance, LOD, mise en ligne sur le CDN | 0 |
+| **G2** rejeu | CI **[étape 4]** ; un autre contributeur (`asset.verify.replay`) **[gelé]** | il reconstruit l'asset depuis la recette et compare `metricsHash` | 0 |
+| **G3** revue visuelle | le mainteneur, sur l'aperçu de la Pull Request **[étape 4]** ; un autre contributeur (`asset.review.visual`) **[gelé]** | l'asset répond au brief | 0 côté Terraloom |
+| **G4** republication | chaîne de confiance (GitHub Actions), après accord du mainteneur | reconstruction de confiance, LOD, mise en ligne sur le CDN | 0 |
 
-**La recette est la source de vérité** (quelques Ko en base). Le GLB est un artefact reconstructible : c'est ce qui rend G2 possible sans confiance, et ce qui garde la base minuscule. Le déterminisme est obtenu par une version de Blender épinglée, des graines explicites et un `metricsHash` calculé sur des métriques arrondies (pas sur les octets, qui varient selon les plateformes).
+**La recette est la source de vérité** (quelques Ko dans le dépôt). Le GLB est un artefact reconstructible : c'est ce qui rend G2 possible sans confiance, et ce qui garde le dépôt léger. Le déterminisme est obtenu par une version de Blender épinglée, des graines explicites et un `metricsHash` calculé sur des métriques arrondies (pas sur les octets, qui varient selon les plateformes).
+
+**Fichiers livrés avec le catalogue de départ [existe, lot 2B].** Le socle porte quelques fichiers réels dans `packages/starter-catalog/files/` (GLB, PNG), désignés par des URI absolues d'un schéma réservé, `terraloom-starter:<chemin>`, indépendantes de `baseUrl`. L'index (`STARTER_FILES` : taille et SHA-256 de chaque fichier, généré par `npm --prefix packages run starter:files`) entre dans l'empreinte du catalogue. L'agent lit ces fichiers sur le disque (le paquet autonome les embarque dans `catalog/`) et vérifie chaque octet, sans réseau. Un catalogue publié ne peut pas employer ce schéma : le chargeur retire ces URI. Le Studio les sert sous `/catalog-files/<chemin>`, route pré-rendue et vérifiée. Sans embarquement, l'exporteur retire toute URI qui n'est pas http(s). Ces fichiers commités font foi : les reconstruire ailleurs peut changer leurs octets, donc `STARTER_VERSION`.
 
 ---
 
@@ -88,7 +100,7 @@ Après la génération, le `blender-sdk` **force** le standard (`ASSET_STANDARD`
 **Principe : séparer l'intention (probabiliste, écrite par l'IA) de la géométrie (déterministe, calculée).**
 
 ```
-prompt ──► IA de l'utilisateur ──► MapBlueprint ──► WorldSolver ──► WorldSolution
+phrase ──► IA de code locale ──► MapBlueprint ──► WorldSolver ──► WorldSolution
            (créativité)            (zéro coordonnée)  (mathématiques)  (terrain, routes, instances, lumière)
 ```
 
@@ -118,15 +130,33 @@ Toute pose d'objet passe par une seule fonction, `OccupancyIndex.tryInsert(empri
 
 ### 3.4 Déterminisme
 
-`(hash du blueprint, graine, version du catalogue, version du solveur)` ⇒ monde identique à l'octet. Conséquences : on ne stocke que le blueprint (quelques Ko) dans `maps` ; partager une map = partager un lien ; un bug est rejouable. Règles pour le solveur : un seul PRNG (`createRng`), sous-graines par étape (`deriveSeed`), aucun `Math.random`, aucune dépendance à l'ordre d'itération d'un `Map` non trié, aucune E/S.
+`(hash du blueprint, graine, version du catalogue, version du solveur)` ⇒ monde identique à l'octet. Conséquences : un monde se conserve et se partage par son blueprint (quelques Ko) ; un bug est rejouable. Règles pour le solveur : un seul PRNG (`createRng`), sous-graines par étape (`deriveSeed`), aucun `Math.random`, aucune dépendance à l'ordre d'itération d'un `Map` non trié, aucune E/S.
 
 ---
 
-## 4. Défi 3 — Attribution des tâches et croissance infinie
+## 4. Défi 3 — Contribution et croissance du catalogue
 
-Tout est dans `supabase/schema.sql`, vérifié hors ligne par `npm run verify:db` (82 assertions sur un Postgres embarqué).
+### 4.0 Canal retenu : Pull Requests GitHub, à deux vitesses **[étape 4]**
 
-### 4.1 Cycle de vie
+| | (a) Contribution légère, sans Blender | (b) Modèle 3D |
+|---|---|---|
+| **Contenu** | biomes, règles, ambiances, liaisons de matériaux PBR CC0, blueprints de référence | recette (`AssetRecipe`) ; import CC0 par URL + SHA-256, puis normalisation et décimation **[étape 3]** |
+| **Forme** | JSON dans une Pull Request | JSON dans une Pull Request, jamais un binaire soumis tel quel |
+| **CI, sans secret** | schéma, plausibilité (`biomeIssues`, `styleKitIssues`, `lightingIssues`, `materialIssues`), monde test, aperçu | les mêmes, plus les portes G0 et G1 (§2.3) |
+| **Publication** | fusion automatique possible si tout est vert | reconstruction de confiance (G4) **et** accord du mainteneur ; jamais automatique |
+| **Licence** | CC0-1.0 uniquement | CC0-1.0 uniquement |
+
+- **La CI traite les Pull Requests comme des DONNÉES.** Elle exécute le code de la branche de base sur les fichiers JSON proposés, jamais le code de la Pull Request, et ne dispose d'aucun secret.
+- **Calque local.** L'auteur utilise ses entrées non publiées tout de suite, sans attendre la fusion.
+- **Banc d'essai** (~20 demandes types) : il mesure ce qu'une contribution apporte aux mondes générés.
+
+### 4.0 bis Gelé : file de tâches Supabase
+
+La file de tâches, les revues par quorum, la réputation, le classement et les méta-tâches sont **[gelés]** : code et schéma sont conservés, testés hors ligne et hors du chemin critique. Raison : le démarrage y est bloqué. Seules 8 tâches de départ existent, aucune de biome ni de style ; le relecteur doit différer de l'auteur ; `meta.gap_analysis` exige un niveau de confiance que personne n'a encore. Les §4.1 à §4.4 décrivent ce système gelé. `.github/workflows/publish.yml` ne fait rien tant que `TERRALOOM_SUPABASE_URL` et `TERRALOOM_STORE` ne sont pas définies dans le dépôt : elles restent absentes pendant le gel.
+
+Le schéma est dans `supabase/schema.sql`, vérifié hors ligne par `npm run verify:db` (82 assertions sur un Postgres embarqué).
+
+### 4.1 Cycle de vie **[gelé]**
 
 ```
             claim_task (SKIP LOCKED)        submit_task                 quorum atteint
@@ -141,7 +171,7 @@ Tout est dans `supabase/schema.sql`, vérifié hors ligne par `npm run verify:db
 - **Exclusion** : `p_exclude_task_ids` (100 au plus) écarte les tâches déjà essayées dans la session, pour qu'une tâche impossible en tête de file ne masque pas les autres.
 - **Capacités** : le CLI déclare `llm`, `vision`, `blender` ; il ne reçoit que des tâches qu'il peut exécuter.
 
-### 4.2 Filtrage automatique des contributions
+### 4.2 Filtrage automatique des contributions **[gelé]**
 
 1. **G0 en SQL** : forme du résultat, taille, artefacts obligatoires.
 2. **Revues par des pairs** : chaque soumission engendre `quorum` tâches de revue. On ne relit jamais son propre travail, on ne vote jamais deux fois. Quorum d'acceptations ⇒ accepté ; quorum de rejets ⇒ rejeté ; égalité ⇒ un relecteur de départage est ajouté.
@@ -149,7 +179,7 @@ Tout est dans `supabase/schema.sql`, vérifié hors ligne par `npm run verify:db
 4. **Publication** : une entrée acceptée reste `candidate` (`auto_publish = false`) jusqu'à sa reconstruction de confiance (G4) par le Publisher.
 5. **Anti-abus** : baux simultanés et soumissions quotidiennes plafonnés selon le niveau ; revues invisibles tant que la décision n'est pas prise.
 
-### 4.3 Croissance infinie sans serveur d'IA
+### 4.3 Croissance infinie sans serveur d'IA **[gelé]**
 
 Quand la file de production passe sous un seuil (`queue_low_watermark`), **la base crée elle-même** une méta-tâche `meta.gap_analysis` dont la charge utile contient l'instantané de couverture du catalogue (catégorie × biome) et la taxonomie. L'IA d'un contributeur y répond par une liste de propositions. Après revue, `materialize_proposals` les transforme en tâches, avec quatre garde-fous :
 
@@ -160,7 +190,7 @@ Quand la file de production passe sous un seuil (`queue_low_watermark`), **la ba
 
 Une seconde méta-tâche, `meta.taxonomy_expand`, étend le vocabulaire lui-même (nouveaux biomes, styles, classes PBR), au plus une fois par semaine. Le catalogue grandit donc en largeur (nouveaux termes) et en profondeur (cases de la matrice à remplir), indéfiniment.
 
-### 4.4 Tenir dans l'offre gratuite
+### 4.4 Tenir dans l'offre gratuite **[gelé]**
 
 - La base ne contient que du **travail en cours** et des recettes de quelques Ko. Le Publisher archive les lignes anciennes vers des fichiers statiques.
 - Les fichiers lourds transitent par le bucket `staging` (20 Mo max par fichier) puis partent sur R2 / Hugging Face ; le bucket est purgé à la décision.
@@ -186,13 +216,14 @@ materials/<id>/*.png       textures PBR
 
 | | Godot 4 | Unity 6 | Unreal 5 |
 |---|---|---|---|
+| **Statut** | **pris en charge** (import réel exécuté en 4.7.2) | **expérimental** (jamais compilé par Unity) | **expérimental** (jamais exécuté dans Unreal) |
 | Importeur | addon GDScript (`EditorImportPlugin`) | paquet C# (`ScriptedImporter`) | script Python éditeur |
 | Terrain | maillage par chunk + `HeightMapShape3D` | `TerrainData` + `TerrainLayer` | Landscape depuis R16, couches de poids |
 | Instancing | `MultiMeshInstance3D` par lot | `RenderMeshInstanced` / arbres de terrain | `HierarchicalInstancedStaticMesh` (+ Nanite) |
 | Soleil | `DirectionalLight3D` | lumière directionnelle en lux (HDRP) | `DirectionalLight` en lux |
 | Ciel et brouillard | `PhysicalSkyMaterial`, brouillard volumétrique | ciel physique, `Fog` | `SkyAtmosphere`, `ExponentialHeightFog` |
-| Matériaux | `ORMMaterial3D` | Lit (masque converti depuis ORM) | instance d'un matériau maître ORM |
-| LOD | plages de visibilité | `LODGroup` | LOD de `StaticMesh` |
+| Matériaux | `ORMMaterial3D`, un par (matériau, `uvMode`), découpe alpha, double face, rétroéclairage | Lit (masque converti depuis ORM) | instance d'un matériau maître ORM |
+| LOD | plages de visibilité, imposteur en dernier niveau (shader tourné vers la caméra) | `LODGroup` | LOD de `StaticMesh` |
 
 **Espaces de coordonnées.** L'espace canonique est celui de glTF : main droite, +Y haut, mètres, Nord = −Z (`WORLD_SPACE`).
 
@@ -209,6 +240,8 @@ L'éclairage voyage en unités physiques (lux, kelvins, EV100, densité en 1/m) 
 ---
 
 ## 6. Défi 5 — Architecture bipiste zéro collision
+
+Cette architecture sert quand deux agents travaillent en même temps. Gemini est à l'arrêt : la feuille de route avance en session d'architecte, un seul agent actif (§9.1). La séparation en deux racines npm et les vérifications restent valables dans les deux cas.
 
 ### 6.1 Les cinq mécanismes
 
@@ -227,7 +260,9 @@ L'éclairage voyage en unités physiques (lux, kelvins, EV100, densité en 1/m) 
 
 Pendant la phase parallèle, `apps/` n'importait que `@terraloom/contracts`. Depuis l'intégration, `apps/` importe aussi les moteurs (par leur nom de paquet, jamais par chemin) : `verify:gemini` dépend désormais de `packages/world-solver`, `packages/exporters` et `packages/starter-catalog`, et `npm run setup` doit installer les deux racines.
 
-### 6.3 Le point d'intégration
+### 6.3 Le point d'intégration du site
+
+État actuel du site, à réduire à trois pages à l'étape 5 (§10). Le chargeur de catalogue passe dans un paquet partagé avec le CLI à l'étape 1.
 
 `apps/web/src/lib/engine.ts` est le point d'où le site obtient ses moteurs (`getEngine(): EngineBundle`) : `@terraloom/world-solver` et `@terraloom/exporters`, les vrais depuis la phase d'intégration (§10). Il est réservé au Web Worker, au serveur et aux tests ; le fil principal du navigateur passe par `engine-client.ts` (kit de rédaction, identité du solveur), qui n'embarque ni le solveur ni les exporteurs. Les mocks ne servent plus qu'aux tests et aux données communautaires de démonstration (bandeau « Données simulées » sur tout le site), chargées à la demande.
 
@@ -243,14 +278,23 @@ Pendant la phase parallèle, `apps/` n'importait que `@terraloom/contracts`. Dep
 
 | Brique | Rôle | Limite gratuite à surveiller |
 |---|---|---|
-| Supabase Free | comptes, file de tâches, revues, galerie de maps, bucket de transit | taille de base et de stockage, pause après inactivité |
-| Vercel Hobby | site Next.js | usage non commercial, bande passante |
-| Cloudflare R2 ou Hugging Face Datasets | GLB, textures, instantanés du catalogue | stockage (R2), pas de frais de sortie |
-| GitHub Actions (dépôt public) | Publisher : reconstruction de confiance, mise en ligne, archivage, battement de cœur | minutes gratuites sur dépôt public |
-| Machines des contributeurs | IA + Blender | — |
-| Navigateur des utilisateurs | solveur, viewer, export | — |
+| Machine du développeur | IA, solveur, aperçu, export, Blender | — |
+| GitHub (dépôt public) | code, Pull Requests, CI, reconstruction de confiance | minutes Actions |
+| Cloudflare R2 ou Hugging Face Datasets | GLB, textures, instantanés du catalogue | stockage |
+| npm | paquet installable **[étape 6]** | disponibilité du nom non vérifiée |
+| Vercel Hobby | site (secondaire) | usage non commercial, bande passante |
+| Supabase Free | **[gelé]** (§4.0 bis) | taille de base, pause après inactivité |
 
 Les quotas exacts évoluent : les revérifier au moment du déploiement. Le déploiement Vercel se fait avec `apps/web` comme répertoire racine, l'option d'inclusion des fichiers hors de ce répertoire, et `npm run setup` (depuis la racine du dépôt) comme commande d'installation, car le site compile `packages/contracts`.
+
+### 7.1 Licences
+
+| Quoi | Licence | Où |
+|---|---|---|
+| Code (tout le dépôt, sauf la ligne suivante) | **Apache-2.0** | `LICENSE` |
+| Contenu du catalogue : `packages/starter-catalog/**`, puis toute entrée publiée | **CC0-1.0** | `packages/starter-catalog/LICENSE` |
+
+Depuis les contrats v2, `LicenseSchema` n'admet que `CC0-1.0` (contenu du catalogue) et `packages/contracts/package.json` porte `"license": "Apache-2.0"` (code).
 
 ---
 
@@ -259,42 +303,62 @@ Les quotas exacts évoluent : les revérifier au moment du déploiement. Le dép
 ```
 /
 ├─ ARCHITECTURE.md            ce document (gelé)
-├─ CLAUDE.md                  règles de Claude Opus 5.5
-├─ GEMINI.md · .antigravityRules · .cursorrules · .agent/rules/   règles de Gemini Argon (copies identiques)
+├─ LICENSE                    Apache-2.0 (code)
+├─ CLAUDE.md                  règles de Claude
+├─ GEMINI.md · .antigravityRules · .cursorrules · .agent/rules/   règles de Gemini, à l'arrêt (copies identiques)
 ├─ AGENTS.md                  aiguillage commun
-├─ TRACK_CLAUDE.md            feuille de route + journal de Claude
-├─ TRACK_GEMINI.md            feuille de route + journal de Gemini
+├─ TRACK_CLAUDE.md            jalons passés + journal de Claude
+├─ TRACK_GEMINI.md            jalons passés + journal de Gemini
 ├─ package.json               scripts d'orchestration uniquement, aucune dépendance
 ├─ tsconfig.base.json
 ├─ scripts/                   verify.mjs · lane.mjs · contracts-lock.mjs · lanes.config.mjs · contracts.lock.json
-├─ supabase/
+├─ supabase/                  [gelé]
 │  ├─ schema.sql
-│  └─ tests/                  test hors ligne du schéma (3e racine npm, gelée)
+│  └─ tests/                  test hors ligne du schéma (3e racine npm)
 ├─ packages/                  ══ COULOIR CLAUDE ══ (racine npm n° 1)
-│  ├─ contracts/              ⛔ gelé : index.ts · mocks.ts · src/*.ts · test/
-│  ├─ world-solver/           MapBlueprint → WorldSolution
-│  ├─ starter-catalog/        catalogue de départ (biomes, sols, kit, ambiances)
+│  ├─ contracts/              scellé : index.ts · mocks.ts · src/*.ts · test/
+│  ├─ world-solver/           MapBlueprint → WorldSolution, kit de rédaction
+│  ├─ starter-catalog/        catalogue de départ (CC0-1.0)
 │  ├─ blender-sdk/            src/ (TypeScript) · python/terraloom_blender/ (runtime Blender)
-│  ├─ contributor-cli/        outil local des contributeurs
-│  └─ exporters/              World Package + importers/{godot,unity,unreal}/
+│  ├─ contributor-cli/        outil de la file de tâches [gelé] ; contrôles de plausibilité et Publisher à adapter
+│  ├─ exporters/              World Package + importers/{godot,unity,unreal}/
+│  └─ agent/                  cœur local de l'agent : catalogue, verrou, aperçu, construction Godot ; CLI, serveur MCP, paquet autonome
 ├─ apps/                      ══ COULOIR GEMINI ══ (racine npm n° 2)
-│  └─ web/                    Next.js : site, Studio, viewer 3D, tableau de bord
-└─ .github/workflows/         Publisher (couloir Claude)
+│  └─ web/                    Next.js : le site (secondaire)
+└─ .github/workflows/         Publisher [gelé]
 ```
+
+L'emplacement des fichiers JSON du catalogue est à fixer à l'étape 4.
 
 ---
 
-## 9. Matrice de propriété des fichiers
+## 9. Qui écrit quoi
+
+### 9.1 Deux régimes
+
+| Régime | Quand | Règles |
+|---|---|---|
+| **Session d'architecte** | l'humain l'ouvre **explicitement** ; un seul agent actif. C'est le régime de la feuille de route (§10). | Couloirs levés, dans les limites écrites par l'humain pour la session. Git : `git add` et `git commit --only` sur des **chemins explicites**. |
+| **Couloirs** | par défaut, et toujours si deux agents travaillent en même temps | Matrice ci-dessous ; git uniquement par `npm run commit:claude` / `commit:gemini`. |
+
+Dans les deux régimes :
+
+- aucun `git push`, aucune écriture sur `main`, aucun outil MCP Supabase ou GitHub sans demande explicite de l'humain ;
+- jamais `git add .`, `git add -A`, `git stash`, `git reset`, `git clean`, `git rebase`, `git merge` ;
+- la version scellée de `packages/contracts/` ne change que par la procédure « Changer un contrat ».
+
+### 9.2 Matrice des couloirs
 
 La source de vérité exécutable est `scripts/lanes.config.mjs`.
 
-| Chemin | Claude Opus 5.5 | Gemini Argon |
+| Chemin | Claude | Gemini |
 |---|---|---|
-| `packages/world-solver/**` | ✍️ écrit | 🚫 ne lit pas |
-| `packages/starter-catalog/**` | ✍️ écrit | 🚫 ne lit pas |
+| `packages/world-solver/**` | ✍️ écrit | 👁️ lecture seule |
+| `packages/starter-catalog/**` | ✍️ écrit | 👁️ lecture seule |
+| `packages/exporters/**` | ✍️ écrit | 👁️ lecture seule |
 | `packages/blender-sdk/**` | ✍️ écrit | 🚫 ne lit pas |
-| `packages/contributor-cli/**` | ✍️ écrit | 🚫 ne lit pas |
-| `packages/exporters/**` | ✍️ écrit | 🚫 ne lit pas |
+| `packages/contributor-cli/**` | ✍️ écrit | 🚫 ne lit pas, sauf `README.md` |
+| `packages/agent/**` | ✍️ écrit | 🚫 ne lit pas |
 | `packages/package.json`, `packages/package-lock.json`, `packages/tsconfig.json`, `packages/vitest.config.ts` | ✍️ écrit | 🚫 ne lit pas |
 | `.github/**` | ✍️ écrit | 🚫 ne touche pas |
 | `TRACK_CLAUDE.md` | ✍️ écrit | 🚫 ne lit pas |
@@ -302,40 +366,68 @@ La source de vérité exécutable est `scripts/lanes.config.mjs`.
 | `TRACK_GEMINI.md` | 🚫 ne lit pas | ✍️ écrit |
 | `packages/contracts/**` | 👁️ lecture seule | 👁️ lecture seule |
 | `supabase/**` | 👁️ lecture seule | 👁️ lecture seule |
-| `ARCHITECTURE.md`, `README.md`, `AGENTS.md` | 👁️ lecture seule | 👁️ lecture seule |
+| `ARCHITECTURE.md`, `README.md`, `AGENTS.md`, `LICENSE` | 👁️ lecture seule | 👁️ lecture seule |
 | `CLAUDE.md` | 👁️ lecture seule | 🚫 |
 | `GEMINI.md`, `.antigravityRules`, `.cursorrules`, `.agent/**` | 🚫 | 👁️ lecture seule |
 | `package.json` (racine), `tsconfig.base.json`, `scripts/**`, `.gitignore`, `.gitattributes` | 👁️ lecture seule | 👁️ lecture seule |
 
-« Ne lit pas » protège le contexte de chaque agent : le code de l'autre couloir est en cours d'écriture, souvent incomplet, et n'apporte rien — tout ce qui est partagé est dans les contrats.
+« Ne lit pas » protège le contexte de chaque agent : le code de l'autre couloir est souvent incomplet, et tout ce qui est partagé est dans les contrats.
 
 ### Changer un contrat
 
 1. L'agent écrit sa demande dans la section **« Demandes de changement de contrat »** de son propre `TRACK_*.md` (quoi, pourquoi, proposition de schéma) et continue sur un autre jalon, ou contourne localement dans son couloir.
 2. L'humain arrête les deux agents (ou attend la fin de leurs jalons en cours).
 3. Une session d'architecte, **seule**, modifie `packages/contracts/` ou `supabase/schema.sql`, met à jour les mocks et les tests, incrémente `CONTRACTS_VERSION`, puis lance `npm run contracts:seal -- --architect`, `npm run verify:claude`, `npm run verify:gemini` et `npm run verify:db`.
-4. Commit, puis reprise des deux agents.
+4. Commit, puis reprise du travail.
 
 ---
 
-## 10. Phases
+## 10. Feuille de route
 
-| Phase | Qui | Contenu |
+Les phases précédentes (fondation, travail en parallèle, intégration locale) sont terminées ; leur détail est dans les `TRACK_*.md`.
+
+| Étape | Contenu | Fini quand |
 |---|---|---|
-| **0 — Fondation** | architecte | ce dépôt : contrats, mocks, schéma, squelettes, garde-fous ✅ |
-| **1 — Parallèle** | Claude ∥ Gemini | chacun suit son `TRACK_*.md`, en simultané |
-| **2 — Intégration** | un seul agent à la fois | brancher les vrais moteurs dans `apps/web/src/lib/engine.ts` (le site ajoute alors `@terraloom/world-solver` et `@terraloom/exporters` à ses dépendances) ✅ en local ; Supabase réel et test de bout en bout en ligne restent à faire |
-| **3 — Ouverture** | — | déploiement, premiers contributeurs, Publisher |
+| **0 — Décisions** | vision, canal de contribution, gel de Supabase, moteurs, licences | décisions écrites, vérifications vertes, commit local |
+| **1 — Tranche agent** | CLI + MCP locaux, aperçu image rendu à l'agent, chargeur de catalogue partagé, cache vérifié par SHA-256, `terraloom.lock`, sortie Godot, paquet autonome (`npm pack`). **Code terminé** ; le critère de fin reste à constater par l'humain dans Claude Code | une phrase dans Claude Code produit une scène Godot ouverte (critère fonctionnel ; la beauté relève de l'étape 2) |
+| **2 — Rendu** | contrats v2, feuillage, LOD et imposteurs, textures du sol dans le Studio, importeur Godot aligné. **Lot 2A** : contrats et code. **Lot 2B** : fichiers livrés avec le socle, premier sol PBR et premier arbre réels, rendu Godot et Studio | **un** arbre et **un** sol convaincants, prouvés par des captures Godot validées par l'humain, avant toute série |
+| **3 — Vitrine** | import CC0, forêt tempérée (~30 modèles, ~8 matériaux), hameau en `core.shape_program` texturé | captures validées par l'humain |
+| **4 — Contribution** | canal de Pull Requests (§4.0), calque local, banc d'essai | une contribution légère va du prompt à la publication |
+| **5 — Site** | Accueil (commande copiable, fond en relief de points tiré d'un vrai monde, figé si `prefers-reduced-motion`), Studio (aussi servable en local), Catalogue relié aux manques | `verify:gemini:full` vert |
+| **6 — Ouverture** | paquet publié, CDN, essai sur machine vierge | un inconnu réussit seul |
+
+**Contrats v2** (faits au lot 2A, `CONTRACTS_VERSION` 2.0.0, format de paquet 2.0) : découpe alpha et feuillage (`MaterialDef.alphaMode`, `alphaCutoff`, `doubleSided`, `translucency`), mode UV par emplacement, LOD stricts et imposteurs, vignettes dans `AssetManifest`, proxys dans `PackageAsset`, blueprints de référence dans `CatalogSnapshot.blueprints`. `CatalogKind` est resté intact : son miroir `catalog_kind` est gelé avec Supabase. Le lot 2B, sans changement de contrat, livre le premier arbre (`starter.tree.oak` : recette `veg.tree_broadleaf` graine 7, 10 286 -> 5 142 -> 2 056 triangles puis l'imposteur, atlas de feuilles et écorce procéduraux) et les quatre premiers sols PBR (Poly Haven, CC0, 1K, répétition = taille de l'échantillon : `ground.grass.meadow` « Leafy Grass » 2 m, `ground.forest.litter` « Forest Leaves 02 » 3 m, `ground.rock.granite` « Rock Face » 2,38 m, `ground.dirt.packed` « Dirt Floor » 2,07 m), embarqués dans le catalogue de départ `starter-3`, et leur rendu dans Godot et le Studio.
+
+**Site, étape 5.** Retirés ou gelés : galerie, `/maps/[id]`, tâches, classement, connexion, données simulées, matrice de couverture, réponse d'IA simulée, test de charge visible, clés d'IA dans le navigateur. Style ultra-sobre ; sont exclus les dégradés violet/indigo/cyan, le néon, le crème et le beige, les cartes SaaS génériques, les badges pilules décoratifs et les slogans creux.
 
 ---
 
 ## 11. Décisions ouvertes et limites connues
 
-- **Nom** : « Terraloom » est provisoire ; vérifier la disponibilité avant toute publication.
-- **Licence** : non choisie. Recommandation : Apache-2.0 pour le code, CC0-1.0 pour le contenu du catalogue (le schéma n'accepte déjà que des licences redistribuables).
-- **Conventions d'axes Unity / Unreal** : à valider par l'asset de calibration (§5).
-- **Concurrence réelle de `claim_task`** : `SKIP LOCKED` est du Postgres standard, mais le test hors ligne n'a qu'une connexion ; à éprouver sur un vrai projet Supabase avec deux CLI simultanés (jalon C15).
-- **Stockage et `pg_cron`** : ces blocs du schéma ne s'exécutent que sur Supabase et n'ont pas pu être testés hors ligne.
-- **TypeScript** : épinglé en 6.0 dans les deux couloirs, parce que l'outillage ESLint ne prend pas encore en charge TypeScript 7.
-- **Version de Blender** : `ASSET_STANDARD.blenderVersion` l'épingle ; le rejeu déterministe (G2) n'a de sens qu'à version identique.
-- **Fichiers de règles d'Antigravity** : le nom exact lu par l'outil n'a pas pu être vérifié ici ; les mêmes règles sont donc copiées sous plusieurs noms (§8).
+### Rendu (constats d'audit, traités à l'étape 2)
+
+- **Contenu réel** : depuis le lot 2B, le socle livre UN arbre (`starter.tree.oak`) et quatre sols (prairie, litière, roche, terre battue : les quatre couches de la forêt tempérée), plus l'atlas de feuilles et l'écorce, soit 20 fichiers et 27,7 Mo dans le dépôt (les sols en pèsent 25). Les autres assets restent des formes proxy, que l'importeur Godot dessine désormais (au lieu de la boîte englobante). La série (forêt tempérée, ~30 modèles) relève de l'étape 3.
+- **Trois générateurs seulement** : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`. L'arbre de démonstration est un feuillu générique : cartes de rameaux en atlas (texture procédurale), houppier assez régulier.
+- **LOD et imposteur** : la bascule se fait par lot (centre de la boîte du chunk + rayon), donc l'imposteur n'apparaît qu'à plusieurs centaines de mètres d'un grand lot (option `lod/cellule_m` pour affiner). L'imposteur ne tourne qu'autour de +Y : vu de très haut, il s'amincit. Il ne projette pas d'ombre.
+- **Sol** : quatre couches texturées au plus, dans Godot comme dans le Studio (limite de 16 échantillonneurs des petits GPU) ; anti-répétition : dans Godot, seconde lecture à la même échelle, tournée et décalée, choisie par un bruit à transition étroite (aucune perte de netteté) ; le Studio mélange encore deux échelles (1 et 0,41). Les autres sols du socle (herbe sèche, sable, vase) restent en couleur unie. « Leafy Grass » est une herbe parsemée de feuilles brunes : sa couleur moyenne, reprise comme couleur de secours, est plus brune que l'ancienne prairie, aperçus compris.
+- **Densité** : herbe à 60/ha en forêt tempérée, terrain à 2 m de maille. Une couche d'herbe dédiée est à prévoir.
+- **Studio** : textures du sol et GLB du socle affichés (route `/catalog-files/`), feuillage en découpe alpha et UV d'atlas. Pas d'imposteur dans le Studio. Le rétroéclairage du feuillage n'y est pas rendu.
+- **Godot sans interface** : résolu au lot 2B. Les textures du sol sont des textures 2D, qui s'enregistrent même avec `--headless --import`.
+- **ambientCG** : les textures sont distribuées en ZIP et ne sont pas liées.
+
+### Distribution et outillage
+
+- **Paquet installable** : `npm --prefix packages run pack:agent` produit une archive autonome, `"private": true`, jamais publiée. Les autres paquets exportent du TypeScript non compilé. Nom npm `terraloom` : non attribué le 2026-11-25, à revérifier à l'étape 6.
+- **Vue de l'éditeur Godot** : à l'ouverture, elle part de l'origine, souvent sous le terrain. Godot ne range pas ce point de vue dans la scène : `build` rend aussi la commande `run`, qui montre le monde par la caméra.
+- **Importeurs distribués seuls** (Godot, Unity, Unreal) : chaque archive devra embarquer le texte d'Apache-2.0 (étape 6).
+- **`contributor-cli`** suppose une IA par clé ou Ollama et le catalogue Supabase, et ignore `starter-catalog`.
+- **Version de Blender** : `ASSET_STANDARD.blenderVersion` épingle 4.5 (CI : 4.5.17) ; la machine de développement a 5.2.3. Le rejeu déterministe (G2) n'a de sens qu'à version identique. `python -m terraloom_blender.runtime --dry-run` construit les générateurs purs sans Blender ; biseau et booléen l'exigent.
+- **TypeScript** : épinglé en 6.0 dans les deux racines, parce que l'outillage ESLint ne prend pas encore en charge TypeScript 7.
+
+### Jamais vérifié
+
+- **Agent réel** : l'échange MCP est testé avec le client officiel (révisions 2025 et 2026-07-28), pas encore avec Claude Code, Cursor ou Codex. macOS, Linux, Godot 4.4 à 4.6 et un vrai CDN ne l'ont pas été non plus.
+- **Unity** : jamais compilé par Unity. **Unreal** : jamais exécuté. Leurs conventions d'axes restent à valider par l'asset de calibration (§5).
+- **Publisher** : jamais passé dans GitHub Actions ni contre un vrai R2, Hugging Face ou Supabase.
+- **Supabase [gelé]** : concurrence réelle de `claim_task` (le test hors ligne n'a qu'une connexion), stockage et `pg_cron`.
+- **Fichiers de règles d'Antigravity** : le nom exact lu par l'outil n'a pas pu être vérifié ; les mêmes règles sont copiées sous plusieurs noms (§8). Elles décrivent encore l'ancienne vision : à réécrire avant toute reprise de Gemini. En cas de contradiction, ce document prime.

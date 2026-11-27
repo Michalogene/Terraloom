@@ -2,6 +2,12 @@
   "name": "terraloom-apps",
   "private": true,
   "description": "COULOIR GEMINI — racine npm indépendante (son propre lockfile et node_modules).",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "apps"
+  },
   "workspaces": ["web"],
   "scripts": {
     "dev": "npm run dev -w web",

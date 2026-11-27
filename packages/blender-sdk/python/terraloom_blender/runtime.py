@@ -9,6 +9,8 @@ Dans Blender (usage normal, mode sans interface) :
     --build-only                s'arrête à la scène construite (interpréteur seul, comportement C8)
     --no-thumbnails             n'écrit pas les vignettes
     --thumbnail-size <px>       côté des vignettes (32 à 2048, 512 par défaut)
+    --textures <dossier>        textures des emplacements (<classe PBR>.png, PNG 8 bits) dont
+                                l'imposteur échantillonne couleur et découpe alpha
     --save-blend                enregistre aussi sortie/asset.blend
     --scene-report              ajoute à build.json le relevé de la scène construite
 
@@ -88,9 +90,9 @@ BLEND_FILE = "asset.blend"
 USAGE = """\
 usage :
   blender --background --factory-startup --python runtime.py -- <recette.json> <sortie/> [--asset <descripteur.json>]
-          [--build-only] [--no-thumbnails] [--thumbnail-size <px>] [--save-blend] [--scene-report]
+          [--build-only] [--no-thumbnails] [--thumbnail-size <px>] [--textures <dossier>] [--save-blend] [--scene-report]
   python -m terraloom_blender.runtime --dry-run <recette.json> <sortie/> [--asset <descripteur.json>]
-          [--build-only] [--no-thumbnails] [--thumbnail-size <px>]
+          [--build-only] [--no-thumbnails] [--thumbnail-size <px>] [--textures <dossier>]
   python -m terraloom_blender.runtime --validate <recette.json>
   python -m terraloom_blender.runtime --describe [<fichier.json>]"""
 
@@ -376,7 +378,7 @@ def write_bytes(path: Path, data: bytes) -> None:
 # =====================================================================================
 
 #: Options qui prennent une valeur (« --opt valeur » ou « --opt=valeur »).
-VALUE_OPTIONS = ("--asset", "--thumbnail-size")
+VALUE_OPTIONS = ("--asset", "--thumbnail-size", "--textures")
 FLAG_OPTIONS = ("--describe", "--validate", "--dry-run", "--save-blend", "--scene-report", "--help", "--build-only", "--no-thumbnails")
 
 
@@ -501,8 +503,13 @@ def main(argv: Sequence[str]) -> int:
         if dry and ({"--save-blend", "--scene-report"} & flags):
             return _usage("--save-blend et --scene-report demandent une scène Blender (incompatibles avec --dry-run)")
         build_only = "--build-only" in flags
-        if build_only and (("--no-thumbnails" in flags) or values.keys() & {"--asset", "--thumbnail-size"}):
-            return _usage("--build-only exclut --asset, --no-thumbnails et --thumbnail-size (aucun pipeline)")
+        if build_only and (("--no-thumbnails" in flags) or values.keys() & {"--asset", "--thumbnail-size", "--textures"}):
+            return _usage("--build-only exclut --asset, --no-thumbnails, --thumbnail-size et --textures (aucun pipeline)")
+        textures_dir: Optional[Path] = None
+        if "--textures" in values:
+            textures_dir = Path(values["--textures"])
+            if not textures_dir.is_dir():
+                return _usage(f"--textures : dossier introuvable ({textures_dir.name})")
         size = thumbnails.DEFAULT_SIZE
         if "--thumbnail-size" in values:
             raw = values["--thumbnail-size"]
@@ -528,7 +535,7 @@ def main(argv: Sequence[str]) -> int:
             report = _rejected_input_report(backend_name, input_issues)
         else:
             save = out_dir / BLEND_FILE if "--save-blend" in flags else None
-            options = None if build_only else pipeline_mod.PipelineOptions(thumbnails="--no-thumbnails" not in flags, thumbnail_size=size)
+            options = None if build_only else pipeline_mod.PipelineOptions(thumbnails="--no-thumbnails" not in flags, thumbnail_size=size, textures_dir=textures_dir)
             code, report, files = run_recipe(
                 obj,
                 use_blender=blender and not dry,

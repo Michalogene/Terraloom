@@ -234,7 +234,7 @@ describe("World Package — monde simulé", async () => {
       expect(a.castShadows).toBe(src.castShadows);
       expect(a.lods).toEqual([]); // le catalogue simulé n'a aucun GLB
       // Chaque emplacement est lié à son matériau par défaut (tous présents dans la palette simulée).
-      expect(a.materialBindings).toEqual(src.materialSlots.map((s) => ({ slot: s.slot, materialId: s.defaultMaterialId })));
+      expect(a.materialBindings).toEqual(src.materialSlots.map((s) => ({ slot: s.slot, materialId: s.defaultMaterialId, uvMode: s.uvMode })));
     }
   });
 
@@ -463,7 +463,7 @@ describe("World Package — cas particuliers", () => {
     leaves.defaultMaterialId = null;
     leaves.pbrClass = "foliage.nowhere";
     const m = (await buildWorldPackage(s, "generic", { embedAssets: false })).manifest;
-    expect(m.assets.find((a) => a.id === oak.id)!.materialBindings).toEqual([{ slot: "bark", materialId: "bark.aa.first" }]);
+    expect(m.assets.find((a) => a.id === oak.id)!.materialBindings).toEqual([{ slot: "bark", materialId: "bark.aa.first", uvMode: "metric" }]);
   });
 
   it("refuse une solution incohérente avec un code stable", async () => {
@@ -493,7 +493,7 @@ describe("World Package — cas particuliers", () => {
     expect((await expectPackageError(exporter.export(nanJson, { embedAssets: false }), "solution.invalid")).path).toBe("$.lighting.sun.illuminanceLux");
 
     const future = clone();
-    future.contractsVersion = "2.0.0";
+    future.contractsVersion = "3.0.0";
     await expectPackageError(exporter.export(future, { embedAssets: false }), "solution.contracts_mismatch");
   });
 
@@ -594,6 +594,18 @@ describe("World Package — assets et textures", () => {
     expect(manifest.materials[0]!.maps.orm).toBe(`${BASE}materials/${manifest.materials[0]!.id}/orm.jpg`);
     expect(files.some((f) => f.path.startsWith("assets/") || f.path.startsWith("materials/"))).toBe(false);
     readWorldPackage(files);
+  });
+
+  it("fichiers d'un autre schéma (catalogue de départ) : embarqués par le téléchargeur de l'hôte, retirés sinon", async () => {
+    const s = withFiles();
+    const pine = s.palette.assets["veg.tree.pine_a"] as AssetManifest;
+    pine.lods = [{ level: 0, uri: "terraloom-starter:assets/pine/lod0.glb", triangles: 7000, minScreenHeight: 0.35, bytes: null, sha256: null }];
+    const { fetchBytes, calls } = fakeFetch();
+    const embedded = await buildWorldPackage(s, "godot", { embedAssets: true }, { fetchBytes });
+    expect(embedded.manifest.assets.find((a) => a.id === "veg.tree.pine_a")!.lods.map((l) => l.uri)).toEqual(["assets/veg.tree.pine_a/lod0.glb"]);
+    expect(calls).toContain("terraloom-starter:assets/pine/lod0.glb");
+    const remote = await buildWorldPackage(s, "godot", { embedAssets: false }, { fetchBytes });
+    expect(remote.manifest.assets.find((a) => a.id === "veg.tree.pine_a")!.lods).toEqual([]);
   });
 
   it("omet les fichiers relatifs quand le catalogue n'a pas de baseUrl (proxys seulement)", async () => {

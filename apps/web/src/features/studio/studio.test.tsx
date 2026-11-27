@@ -15,7 +15,9 @@ import StudioPage from "@/app/studio/page";
 import { createMockDataSource } from "@/lib/data";
 import { getDemoBlueprint, simulateLlmBlueprintResponse as mockLlmBlueprintResponse } from "@/lib/demo-blueprint";
 import { getEngine } from "@/lib/engine";
+import { STARTER_FILES_ROUTE } from "@/lib/catalog/files";
 import { loadCatalog } from "@/lib/catalog/loader";
+import { starterFileResponse } from "@/lib/catalog/serve";
 import { BlueprintEditor } from "./BlueprintEditor";
 import { ExportPanel } from "./ExportPanel";
 import { IssueList } from "./IssueList";
@@ -439,41 +441,58 @@ describe("Studio G9 — Éditeur de blueprint et export", () => {
     const targets: ExportTarget[] = ["godot", "unity", "unreal"];
     const decoder = new TextDecoder();
 
-    for (const target of targets) {
-      const result = await useStudioStore.getState().exportCurrentWorld({
-        target,
-        embedAssets: target === "unreal",
-        autoDownload: false,
-      });
+    // Unreal embarque les fichiers du socle, téléchargés depuis le site : la vraie route les sert ici.
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("location", { origin: "http://terraloom.test" });
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.origin === "http://terraloom.test" && url.pathname.startsWith(`${STARTER_FILES_ROUTE}/`)) {
+        return starterFileResponse(url.pathname.slice(STARTER_FILES_ROUTE.length + 1).split("/"));
+      }
+      return realFetch(input, init);
+    }) as typeof fetch);
+    try {
+      for (const target of targets) {
+        const result = await useStudioStore.getState().exportCurrentWorld({
+          target,
+          embedAssets: target === "unreal",
+          autoDownload: false,
+        });
 
-      expect(result).not.toBeNull();
-      expect(result!.target).toBe(target);
-      expect(result!.filename).toBe(formatExportZipFilename(world, target));
-      expect(result!.filename).toContain(`-${target}-seed-${world.seed}.tlw`);
-      expect(result!.files.length).toBeGreaterThanOrEqual(2);
-      expect(result!.zipBytes.byteLength).toBeGreaterThan(100);
+        expect(result).not.toBeNull();
+        expect(result!.target).toBe(target);
+        expect(result!.filename).toBe(formatExportZipFilename(world, target));
+        expect(result!.filename).toContain(`-${target}-seed-${world.seed}.tlw`);
+        expect(result!.files.length).toBeGreaterThanOrEqual(2);
+        expect(result!.zipBytes.byteLength).toBeGreaterThan(100);
 
-      // Vérifie l'intégrité de l'archive PKZIP et des sommes CRC-32 en la relisant
-      const extracted = readZipArchive(result!.zipBytes);
-      expect(extracted.map((f) => f.path)).toEqual(
-        result!.files.map((f) => f.path),
-      );
+        // Vérifie l'intégrité de l'archive PKZIP et des sommes CRC-32 en la relisant
+        const extracted = readZipArchive(result!.zipBytes);
+        expect(extracted.map((f) => f.path)).toEqual(
+          result!.files.map((f) => f.path),
+        );
 
-      // Le World Package est le vrai : manifeste conforme au contrat, tampons intacts
-      const manifestFile = extracted.find((f) => f.path === "world.json");
-      expect(manifestFile).toBeDefined();
-      const manifest = WorldPackageManifestSchema.parse(
-        JSON.parse(decoder.decode(manifestFile!.data)),
-      );
-      expect(manifest.world.title).toBe(world.title);
-      expect(manifest.world.seed).toBe(world.seed);
-      const heights = extracted.find((f) => f.path === "terrain/height.r16");
-      expect(heights!.data.byteLength).toBe(2 * TEST_RESOLUTION ** 2);
-      expect(extracted.some((f) => f.path.startsWith("instances/chunk_"))).toBe(true);
-      expect(computeCrc32(manifestFile!.data)).toBeGreaterThan(0);
+        // Le World Package est le vrai : manifeste conforme au contrat, tampons intacts
+        const manifestFile = extracted.find((f) => f.path === "world.json");
+        expect(manifestFile).toBeDefined();
+        const manifest = WorldPackageManifestSchema.parse(
+          JSON.parse(decoder.decode(manifestFile!.data)),
+        );
+        expect(manifest.world.title).toBe(world.title);
+        expect(manifest.world.seed).toBe(world.seed);
+        const heights = extracted.find((f) => f.path === "terrain/height.r16");
+        expect(heights!.data.byteLength).toBe(2 * TEST_RESOLUTION ** 2);
+        expect(extracted.some((f) => f.path.startsWith("instances/chunk_"))).toBe(true);
+        expect(computeCrc32(manifestFile!.data)).toBeGreaterThan(0);
 
-      // Nom attendu par les importeurs : un greffon Godot ou Unity ne reconnaît que « .tlw »
-      expect(result!.filename).toMatch(/^[a-z0-9._-]+\.tlw$/);
+        // L'archive Unreal contient les fichiers du socle, servis par la route du site.
+        if (target === "unreal") expect(extracted.some((f) => f.path.startsWith("assets/"))).toBe(true);
+
+        // Nom attendu par les importeurs : un greffon Godot ou Unity ne reconnaît que « .tlw »
+        expect(result!.filename).toMatch(/^[a-z0-9._-]+\.tlw$/);
+      }
+    } finally {
+      vi.unstubAllGlobals();
     }
 
     // Vérifie qu'une corruption d'octet dans le ZIP est détectée par CRC-32

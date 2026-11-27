@@ -3,11 +3,21 @@
   "private": true,
   "type": "module",
   "description": "COULOIR CLAUDE — racine npm indépendante (son propre lockfile et node_modules).",
-  "workspaces": ["contracts", "world-solver", "starter-catalog", "blender-sdk", "contributor-cli", "exporters"],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "packages"
+  },
+  "workspaces": ["contracts", "world-solver", "starter-catalog", "blender-sdk", "contributor-cli", "exporters", "agent"],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "terraloom": "tsx agent/src/main.ts",
+    "pack:agent": "tsx agent/scripts/pack.ts",
+    "demo:agent": "tsx agent/scripts/demo.ts",
+    "starter:files": "tsx starter-catalog/scripts/build-files.ts",
     "cli": "tsx contributor-cli/src/main.ts",
     "publisher": "tsx contributor-cli/src/publisher/main.ts"
   },

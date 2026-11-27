@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Catalogue de départ : biomes, sols, kit et ambiances minimaux, pour qu'un monde se calcule avant toute contribution.",
+  "license": "CC0-1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Michalogene/terraloom.git",
+    "directory": "packages/starter-catalog"
+  },
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts"
