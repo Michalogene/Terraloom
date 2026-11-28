@@ -35,9 +35,12 @@ export {
   CALIBRATION_WORLD,
   CALIBRATION_WORLD_EXPECTED,
   buildCalibrationWorld,
+  CALIBRATION_COVER,
+  calibrationCoverAt,
   calibrationLayerAt,
   calibrationTerrainHeight,
   calibrationTextures,
+  withCalibrationCover,
   type CalibrationInstance,
   type CalibrationWorldOptions,
 } from "./calibration-world";

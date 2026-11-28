@@ -45,6 +45,7 @@ import {
   SlugSchema,
   WORLD_PACKAGE_FORMAT,
   WORLD_PACKAGE_FORMAT_VERSION,
+  WORLD_PACKAGE_READABLE_FORMAT_VERSIONS,
   WORLD_PACKAGE_MANIFEST_NAME,
   WorldPackageManifestSchema,
   quatFromYawDeg,
@@ -173,6 +174,7 @@ describe("greffon Unreal : contrôles statiques", () => {
     const c = pyConstants(read(join(CORE, "constants.py")));
     expect(c.FORMAT).toBe(WORLD_PACKAGE_FORMAT);
     expect(c.FORMAT_VERSION).toBe(WORLD_PACKAGE_FORMAT_VERSION);
+    expect(c.READABLE_FORMAT_VERSIONS).toEqual([...WORLD_PACKAGE_READABLE_FORMAT_VERSIONS]);
     expect(c.MANIFEST_NAME).toBe(WORLD_PACKAGE_MANIFEST_NAME);
     expect(c.CONTRACTS_MAJOR).toBe(Number(CONTRACTS_VERSION.split(".")[0]));
     expect(c.INSTANCE_LAYOUT).toBe(INSTANCE_LAYOUT);
@@ -180,6 +182,7 @@ describe("greffon Unreal : contrôles statiques", () => {
     expect(c.INSTANCE_LAYERS).toEqual(InstanceLayerSchema.options);
     expect(c.COLLISION_TYPES).toEqual(CollisionSchema.shape.type.options);
     expect(c.MATERIAL_MAPS).toEqual(Object.keys(MaterialDefSchema.shape.maps.shape));
+    expect(c.OPTIONAL_MATERIAL_MAPS).toEqual(["opacity"]);
     expect(c.ALPHA_MODES).toEqual(AlphaModeSchema.options);
     expect(c.UV_MODES).toEqual(UvModeSchema.options);
     expect(c.PROXY_PRIMITIVES).toEqual(ProxyShapeSchema.shape.primitive.options);

@@ -258,6 +258,7 @@ func _terrain(world: Node3D) -> Dictionary:
 			"layer_fallback": Array(sm.get_shader_parameter("layer_fallback")).map(func(v): return [v.x, v.y, v.z, v.w]),
 			"layer_maps": Array(sm.get_shader_parameter("layer_maps")).map(func(v): return [v.x, v.y, v.z, v.w]),
 			"layer_textures": _layer_textures(sm),
+			"layer_compressed": _layer_compressed(sm),
 			"splats": splats,
 		}
 	var col := t.get_node_or_null("Collision/HeightMap") as CollisionShape3D
@@ -281,6 +282,16 @@ static func _layer_textures(sm: ShaderMaterial) -> Array:
 				size = img.get_width() if img != null and not img.is_empty() else 0
 			row.append(size)
 		out.append(row)
+	return out
+
+
+## Textures de la couche 0 [couleur, normale, ORM] : compressées en VRAM (S3TC/ETC2) ou non.
+static func _layer_compressed(sm: ShaderMaterial) -> Array:
+	var out := []
+	for prefix in ["albedo", "normal", "orm"]:
+		var tex: Variant = sm.get_shader_parameter("%s_0" % prefix)
+		var img: Image = (tex as Texture2D).get_image() if tex is Texture2D else null
+		out.append(img != null and img.is_compressed())
 	return out
 
 

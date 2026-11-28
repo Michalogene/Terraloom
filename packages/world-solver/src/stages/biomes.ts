@@ -69,11 +69,12 @@ export const LAPSE_RATE_C_PER_M = 0.0065;
 /** Ordre de peinture des rôles de sol (la base d'abord, le chemin en dernier). */
 const ROLE_ORDER: Readonly<Record<TerrainLayerRule["role"], number>> = {
   base: 0,
-  wet: 1,
-  shore: 2,
-  slope: 3,
-  peak: 4,
-  path: 5,
+  canopy: 1,
+  wet: 2,
+  shore: 3,
+  slope: 4,
+  peak: 5,
+  path: 6,
 };
 
 /** Part de surface minimale garantie à chaque biome demandé. */
@@ -109,6 +110,8 @@ export interface PlacedBiome {
   coverage: number;
   /** Indice de sa couche « path » dans `layers`, ou −1. */
   pathLayer: number;
+  /** Règles de sol retenues, dans l'ordre de peinture, avec l'indice de leur couche dans `layers`. */
+  rules: readonly PreparedRule[];
 }
 
 export interface BiomeStageResult {
@@ -246,7 +249,7 @@ function climateFields(blueprint: MapBlueprint, terrain: TerrainStageResult, hyd
 // sols : peinture des couches d'un biome
 // =====================================================================================
 
-interface PreparedRule {
+export interface PreparedRule {
   rule: TerrainLayerRule;
   layer: number;
 }
@@ -281,7 +284,8 @@ function paintBiome(
   const altSoft = Math.max(2, 0.03 * span);
   for (const p of rules) {
     const { rule } = p;
-    if (rule.role === "base" || rule.role === "path") continue;
+    // `canopy` : peint après la dispersion, d'après l'ombre des arbres posés (étape `cover`).
+    if (rule.role === "base" || rule.role === "path" || rule.role === "canopy") continue;
     let fit: number;
     switch (rule.role) {
       case "slope":
@@ -640,6 +644,7 @@ export function solveBiomes(
     targetShare: target[b] as number,
     coverage: share[b] as number,
     pathLayer: prepared[b]!.find((p) => p.rule.role === "path")?.layer ?? -1,
+    rules: prepared[b]!,
   }));
 
   return {

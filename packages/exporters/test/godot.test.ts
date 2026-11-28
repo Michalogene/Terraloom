@@ -43,6 +43,7 @@ import {
   RoadNodeSchema,
   WORLD_PACKAGE_FORMAT,
   WORLD_PACKAGE_FORMAT_VERSION,
+  WORLD_PACKAGE_READABLE_FORMAT_VERSIONS,
   WORLD_PACKAGE_MANIFEST_NAME,
   UvModeSchema,
   WorldPackageManifestSchema,
@@ -69,6 +70,9 @@ import {
   createExporter,
   readWorldPackage,
   type CalibrationInstance,
+  CALIBRATION_COVER,
+  calibrationCoverAt,
+  withCalibrationCover,
 } from "../src/index";
 import { buildCalibrationArrow, calibrationEngine, writeCalibrationWorld, type CalibrationArrow, type WrittenCalibrationWorld } from "../scripts/calibration-world";
 
@@ -194,6 +198,7 @@ describe("addon Godot : contrôles statiques", () => {
     const c = gdConstants(read(join(ADDON, "core", "constants.gd")));
     expect(c.FORMAT).toBe(WORLD_PACKAGE_FORMAT);
     expect(c.FORMAT_VERSION).toBe(WORLD_PACKAGE_FORMAT_VERSION);
+    expect(c.READABLE_FORMAT_VERSIONS).toEqual([...WORLD_PACKAGE_READABLE_FORMAT_VERSIONS]);
     expect(c.MANIFEST_NAME).toBe(WORLD_PACKAGE_MANIFEST_NAME);
     expect(c.CONTRACTS_MAJOR).toBe(Number(CONTRACTS_VERSION.split(".")[0]));
     expect(c.INSTANCE_LAYOUT).toBe(INSTANCE_LAYOUT);
@@ -205,6 +210,7 @@ describe("addon Godot : contrôles statiques", () => {
     expect(c.LOCAL_LIGHT_TYPES).toEqual(LocalLightSchema.shape.type.options);
     expect(c.ROAD_NODE_KINDS).toEqual(RoadNodeSchema.shape.kind.options);
     expect(c.MATERIAL_MAPS).toEqual(Object.keys(MaterialDefSchema.shape.maps.shape));
+    expect(c.OPTIONAL_MATERIAL_MAPS).toEqual(["opacity"]);
     expect(c.ALPHA_MODES).toEqual(AlphaModeSchema.options);
     expect(c.UV_MODES).toEqual(UvModeSchema.options);
     expect(c.PROXY_PRIMITIVES).toEqual(ProxyShapeSchema.shape.primitive.options);
@@ -466,6 +472,7 @@ interface SceneDesc {
       layer_fallback: number[][];
       layer_maps: number[][];
       layer_textures: number[][];
+      layer_compressed: boolean[];
       splats: Array<{ width: number; height: number; data: number[] }>;
     };
     collision: { width: number; depth: number; scale: number[]; position: number[]; data: number[] };
@@ -673,6 +680,11 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
     // Elles survivent à l'enregistrement de la scène par le greffon, même sans affichage (--headless) :
     // un Texture2DArray, lui, y perdait ses images.
     expect(folderReport.imported?.terrain.material.layer_textures).toEqual([[px, px, px], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    // Compressées en VRAM (S3TC ici, ce que le serveur annonce même en headless), à l'import direct
+    // comme dans la scène enregistrée : un projet neuf a ses réglages `import_*` à faux, qui
+    // désactivaient la compression sans avertissement. Les poids (splats) restent en RGBA8 exact.
+    expect(m.layer_compressed).toEqual([true, true, true]);
+    expect(folderReport.imported?.terrain.material.layer_compressed).toEqual([true, true, true]);
     const back = readWorldPackage(world.files);
     const n = CALIBRATION_WORLD.splatResolution;
     expect(m.splats.map((s) => [s.width, s.height])).toEqual([
@@ -961,6 +973,122 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
     expect(d.lighting.environment.volumetric_fog_enabled).toBe(true);
     expect(d.lighting.environment.fog_enabled).toBe(false);
     expect(d.tree.some((n) => n.path === "Lighting/HeightFog" && n.class === "FogVolume")).toBe(true);
+  });
+
+  describe("couvert de sol 3D (format 2.1) : TerraloomGroundCover", () => {
+    interface CoverReport {
+      ok: boolean;
+      error: string;
+      warnings: Array<{ code: string; message: string }>;
+      cover: boolean;
+      owned?: boolean;
+      meta?: { resolution: number; channels: string[] };
+      stats?: { tiles: number; instances: number; multimeshes: number; pooled: number; instance_buffer_bytes: number; data_bytes: number };
+      before_move?: { tiles: number; instances: number };
+      radius_m?: number;
+      tile_m?: number;
+      layers?: Array<{ channel: string; index: number; density_per_m2: number; assets: Array<{ id: string; surfaces: number; shader: string; sink: number; scale: number[] }> }>;
+      instances?: Array<{ key: string; p: number[]; s: number; c: number[]; shadow: number; custom: boolean }>;
+    }
+    let coverWorld: WrittenCalibrationWorld;
+    let direct: CoverReport;
+    let moved: CoverReport;
+    let small: CoverReport;
+    let off: CoverReport;
+    // nord-est : la colline ; le point de vue est au centre du quadrant
+    const at: [number, number] = [16, -16];
+
+    async function probe(pkg: string, x: number, z: number, extra: string[] = [], options: Record<string, unknown> = {}): Promise<CoverReport> {
+      const out = join(work, `cover-${Math.random().toString(36).slice(2)}.json`);
+      const args = ["--path", project, "-s", "res://terraloom_tests/cover_probe.gd", "--", "--package", pkg, "--out", out, "--x", `${x}`, "--z", `${z}`, ...extra, "--options", JSON.stringify(options)];
+      const run = await runGodot(args, project);
+      if (run.status !== 0 || !existsSync(out)) throw new Error(`cover_probe a échoué (${run.status})\n${run.stdout.slice(-3000)}\n${run.stderr.slice(-3000)}`);
+      return JSON.parse(read(out)) as CoverReport;
+    }
+    const key = (i: { p: number[] }) => i.p.map((v) => v.toFixed(4)).join(",");
+    /** Hauteur bilinéaire sur la grille du terrain (ce que le maillage et le couvert interpolent). */
+    const gridHeight = (x: number, z: number): number => {
+      const { sizeM, resolution: n } = CALIBRATION_WORLD;
+      const step = sizeM / (n - 1);
+      const gx = Math.min(Math.max((x + sizeM / 2) / step, 0), n - 1);
+      const gz = Math.min(Math.max((z + sizeM / 2) / step, 0), n - 1);
+      const c0 = Math.min(Math.floor(gx), n - 2);
+      const r0 = Math.min(Math.floor(gz), n - 2);
+      const h = (c: number, r: number) => calibrationTerrainHeight(-sizeM / 2 + c * step, -sizeM / 2 + r * step);
+      const u = gx - c0;
+      const v = gz - r0;
+      return (h(c0, r0) * (1 - u) + h(c0 + 1, r0) * u) * (1 - v) + (h(c0, r0 + 1) * (1 - u) + h(c0 + 1, r0 + 1) * u) * v;
+    };
+
+    beforeAll(async () => {
+      coverWorld = await writeCalibrationWorld({ outDir: join(work, "cover"), arrow, mutate: withCalibrationCover });
+      direct = await probe(coverWorld.folder, at[0], at[1]);
+      moved = await probe(coverWorld.tlw, at[0], at[1], ["--from-x", "-200", "--from-z", "200"]);
+      small = await probe(coverWorld.folder, at[0], at[1], [], { "couvert/rayon_m": 12, "couvert/densite": 0.5 });
+      off = await probe(coverWorld.folder, at[0], at[1], [], { "couvert/rayon_m": 0 });
+    }, 300_000);
+
+    it("paquet 2.1 : carte du couvert, couches et placement des assets relus tels qu'écrits", () => {
+      const m = coverWorld.manifest;
+      expect(m.formatVersion).toBe("2.1");
+      expect(m.terrain.cover?.uri).toBe("terrain/cover_0.png");
+      expect(m.terrain.cover?.layers.map((l) => [l.channel, l.assets.map((a) => a.id)])).toEqual([
+        ["grass", [CALIBRATION_COVER.grass.assetId]],
+        ["moss", [CALIBRATION_COVER.moss.assetId]],
+      ]);
+      const back = readWorldPackage(coverWorld.files);
+      expect(back.cover?.resolution).toBe(CALIBRATION_WORLD.splatResolution);
+      expect(Buffer.from(back.cover!.density).equals(Buffer.from(coverWorld.solution.terrain.cover!.density))).toBe(true);
+    });
+
+    it("nœud GroundCover enregistrable ; un asset sans maillage est signalé et n'est pas posé", () => {
+      expect(direct.ok, direct.error).toBe(true);
+      expect(direct.cover).toBe(true);
+      expect(direct.owned).toBe(true);
+      expect(direct.warnings.map((w) => w.code)).toEqual(["cover.asset_proxy"]);
+      expect(direct.meta).toEqual({ resolution: CALIBRATION_WORLD.splatResolution, channels: ["grass"] });
+      expect(direct.layers?.map((l) => [l.channel, l.index, l.assets.map((a) => a.id)])).toEqual([["grass", 0, [CALIBRATION_COVER.grass.assetId]]]);
+      for (const a of direct.layers![0]!.assets) expect(a.shader).toBe("res://addons/terraloom/shaders/ground_cover.gdshader");
+    });
+
+    it("individus : seulement où la densité est non nulle, sur le relief, dans l'anneau, sans ombre portée", () => {
+      const list = direct.instances!;
+      const placement = coverWorld.manifest.terrain.cover!.layers[0]!.assets[0]!;
+      expect(list.length).toBeGreaterThan(50);
+      const texel = CALIBRATION_WORLD.sizeM / CALIBRATION_WORLD.splatResolution;
+      for (const i of list) {
+        const [x, y, z] = i.p as [number, number, number];
+        // densité nulle hors du quadrant nord-est (à un demi-texel près : interpolation bilinéaire)
+        expect(calibrationCoverAt(x + texel / 2, z - texel / 2).grass, `${x},${z}`).toBe(255);
+        expect(i.s).toBeGreaterThanOrEqual(placement.scaleRange[0] - 1e-5);
+        expect(i.s).toBeLessThanOrEqual(placement.scaleRange[1] + 1e-5);
+        expect(y).toBeCloseTo(gridHeight(x, z) - placement.sinkDepthM * i.s, 3);
+        expect(Math.hypot(x - at[0], z - at[1])).toBeLessThanOrEqual((direct.radius_m as number) + Math.SQRT2 * (direct.tile_m as number));
+        for (const c of i.c) expect(c >= 0 && c < 1).toBe(true);
+        expect(i.shadow).toBe(0);
+        expect(i.custom).toBe(true);
+      }
+      // nombre d'individus : densité × aire du quadrant (la carte en couvre une partie) — ordre de grandeur
+      const area = (CALIBRATION_WORLD.sizeM / 2) ** 2;
+      expect(list.length).toBeGreaterThan(0.6 * CALIBRATION_COVER.grass.densityPerM2 * area);
+      expect(list.length).toBeLessThan(1.3 * CALIBRATION_COVER.grass.densityPerM2 * area);
+    });
+
+    it("déterministe : les mêmes individus, qu'on remplisse l'anneau d'un coup ou qu'on y arrive de loin (pool)", () => {
+      expect(moved.before_move?.instances).toBe(0);
+      expect(moved.stats?.pooled).toBeGreaterThanOrEqual(0);
+      expect(moved.instances!.map(key).sort()).toEqual(direct.instances!.map(key).sort());
+      expect(moved.stats?.instance_buffer_bytes).toBe(direct.instances!.length * 64);
+    });
+
+    it("options : rayon et densité réduits ; rayon nul = aucun nœud", () => {
+      expect(small.stats!.tiles).toBeLessThan(direct.stats!.tiles);
+      expect(small.instances!.length).toBeLessThan(0.6 * direct.instances!.length);
+      for (const i of small.instances!) expect(Math.hypot(i.p[0]! - at[0], i.p[2]! - at[1])).toBeLessThanOrEqual(12 + Math.SQRT2 * 16);
+      expect(off.ok).toBe(true);
+      expect(off.cover).toBe(false);
+      expect(off.warnings).toEqual([]);
+    });
   });
 
   describe("téléchargement des assets distants (cache par SHA-256)", () => {

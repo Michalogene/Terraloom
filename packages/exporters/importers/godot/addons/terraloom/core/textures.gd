@@ -82,14 +82,34 @@ func make_texture(img: Image, kind: int) -> Texture2D:
 	return ImageTexture.create_from_image(image)
 
 
+## Famille de compression VRAM à utiliser, ou -1 si le moteur de rendu n'en lit aucune.
+##
+## Les textures sont créées à l'exécution : c'est ce que le GPU sait échantillonner qui compte
+## (`RenderingServer.has_os_feature`), pas les réglages d'import du projet. Ceux-ci
+## (`rendering/textures/vram_compression/import_*`) valent `false` dans un projet neuf : s'y fier
+## laissait toutes les textures en RGBA8 sans le dire. Ils ne servent qu'à départager quand le
+## GPU lit les deux familles. En headless (`--import`, tests), le serveur factice annonce S3TC :
+## la scène importée garde des textures prêtes pour un poste de bureau.
+static func compress_mode() -> int:
+	var s3tc := RenderingServer.has_os_feature("s3tc")
+	var etc2 := RenderingServer.has_os_feature("etc2")
+	var want_s3tc := bool(ProjectSettings.get_setting("rendering/textures/vram_compression/import_s3tc_bptc", false))
+	var want_etc2 := bool(ProjectSettings.get_setting("rendering/textures/vram_compression/import_etc2_astc", false))
+	if s3tc and (want_s3tc or not want_etc2 or not etc2):
+		return Image.COMPRESS_S3TC
+	if etc2:
+		return Image.COMPRESS_ETC2
+	return -1
+
+
 func _compress(image: Image, kind: int) -> void:
-	var mode: Image.CompressMode = Image.COMPRESS_S3TC
-	if bool(ProjectSettings.get_setting("rendering/textures/vram_compression/import_s3tc_bptc", true)):
-		mode = Image.COMPRESS_S3TC
-	elif bool(ProjectSettings.get_setting("rendering/textures/vram_compression/import_etc2_astc", false)):
-		mode = Image.COMPRESS_ETC2
-	else:
+	var picked := compress_mode()
+	if picked < 0:
+		if not _warned_compress:
+			_warned_compress = true
+			ctx.warn("texture.uncompressed", "aucune compression VRAM lue par ce GPU (ni S3TC ni ETC2) : textures gardées non compressées")
 		return
+	var mode := picked as Image.CompressMode
 	var source := Image.COMPRESS_SOURCE_GENERIC
 	if kind == Kind.COLOR:
 		source = Image.COMPRESS_SOURCE_SRGB

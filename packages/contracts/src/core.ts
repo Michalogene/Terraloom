@@ -7,7 +7,7 @@ import { z } from "zod";
 /** Toujours importer `z` depuis @terraloom/contracts (une seule instance de Zod dans tout le dépôt). */
 export { z };
 
-export const CONTRACTS_VERSION = "2.1.0" as const;
+export const CONTRACTS_VERSION = "2.2.0" as const;
 
 /**
  * ESPACE MONDE CANONIQUE (identique à glTF 2.0 et Three.js) :

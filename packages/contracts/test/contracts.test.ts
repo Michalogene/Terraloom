@@ -37,6 +37,14 @@ import {
   sunDirection,
   validateBlueprintReferences,
   worldToChunk,
+  BiomeRuleSchema,
+  COVER_CHANNELS,
+  CoverLayerSchema,
+  TerrainSchema,
+  WORLD_PACKAGE_READABLE_FORMAT_VERSIONS,
+  WorldPackageManifestSchema,
+  type BiomeRule,
+  type CoverLayer,
 } from "../index";
 import {
   MOCK_BLUEPRINT,
@@ -273,8 +281,8 @@ describe("contrats v2 : rendu", () => {
     expect(Object.keys(CATALOG_DATA_SCHEMAS)).not.toContain("blueprint");
   });
 
-  it("le format de paquet reste en 2.0 (contrats 2.1.0, ajouts seulement) et lie chaque emplacement avec sa convention UV", () => {
-    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.1.0", "2.0"]);
+  it("format de paquet 2.1 (contrats 2.2.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
+    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.2.0", "2.1"]);
     const binding = PackageAssetSchema.shape.materialBindings.element;
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green", uvMode: "atlas" }).success).toBe(true);
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green" }).success).toBe(false);
@@ -316,5 +324,60 @@ describe("contrats 2.1.0 — fichiers hors du dépôt (ARCHITECTURE.md §2.4)", 
 
   it("nomme les familles de surfaces naturelles", () => {
     expect([...NATURAL_PBR_FAMILIES]).toEqual(["bark", "foliage", "ground", "rock"]);
+  });
+});
+
+describe("contrats 2.2.0 — couvert de sol 3D (lot 3B)", () => {
+  const forest = (): BiomeRule => structuredClone(MOCK_CATALOG.biomes[0] as BiomeRule);
+  const layer = (channel: CoverLayer["channel"]): CoverLayer => ({
+    channel,
+    assetIds: ["veg.ground.grass_a"],
+    densityPerM2: 6,
+    groundRoles: ["base"],
+    slopeDeg: [0, 35],
+    moisture: null,
+    canopy: [0, 0.5],
+    avoid: { roadsM: 0.5, waterM: 0.5 },
+  });
+
+  it("un biome sans `coverLayers` reste valide ; un canal au plus par couche, quatre canaux connus", () => {
+    expect(COVER_CHANNELS).toEqual(["grass", "fern", "debris", "moss"]);
+    expect(BiomeRuleSchema.safeParse(forest()).success).toBe(true);
+    expect(BiomeRuleSchema.safeParse({ ...forest(), coverLayers: [layer("grass"), layer("moss")] }).success).toBe(true);
+    expect(BiomeRuleSchema.safeParse({ ...forest(), coverLayers: [layer("grass"), layer("grass")] }).success).toBe(false);
+    expect(BiomeRuleSchema.safeParse({ ...forest(), coverLayers: [{ ...layer("grass"), channel: "flowers" }] }).success).toBe(false);
+    expect(CoverLayerSchema.safeParse({ ...layer("fern"), densityPerM2: 0 }).success).toBe(false);
+    expect(CoverLayerSchema.safeParse({ ...layer("fern"), assetIds: [] }).success).toBe(false);
+  });
+
+  it("rôle de sol `canopy` et carte `opacity` facultative (un matériau 2.1 se relit tel quel)", () => {
+    const b = forest();
+    b.terrainLayers = b.terrainLayers.map((r) => (r.role === "wet" ? { ...r, role: "canopy" } : r));
+    expect(BiomeRuleSchema.safeParse(b).success).toBe(true);
+    const m = structuredClone(MOCK_CATALOG.materials[0] as MaterialDef);
+    expect(MaterialDefSchema.safeParse(m).success).toBe(true);
+    expect(MaterialDefSchema.safeParse({ ...m, maps: { ...m.maps, opacity: "materials/x/opacity.png" } }).success).toBe(true);
+    expect(MaterialDefSchema.safeParse({ ...m, maps: { ...m.maps, opacity: null } }).success).toBe(true);
+  });
+
+  it("couvert de la solution : densités RGBA à la taille annoncée ; absent ou null accepté", () => {
+    const t = MOCK_WORLD_SOLUTION.terrain;
+    const cover = { resolution: 4, layers: [{ channel: "grass" as const, assetIds: ["a.b"], densityPerM2: 2 }], density: new Uint8Array(64) };
+    expect(TerrainSchema.safeParse(t).success).toBe(true);
+    expect(TerrainSchema.safeParse({ ...t, cover: null }).success).toBe(true);
+    expect(TerrainSchema.safeParse({ ...t, cover }).success).toBe(true);
+    expect(TerrainSchema.safeParse({ ...t, cover: { ...cover, density: new Uint8Array(63) } }).success).toBe(false);
+    expect(TerrainSchema.safeParse({ ...t, cover: { ...cover, layers: [cover.layers[0], cover.layers[0]] } }).success).toBe(false);
+  });
+
+  it("format de paquet : 2.1 écrit, 2.0 et 2.1 lus ; `terrain.cover` facultatif avec le placement de chaque asset", () => {
+    expect(WORLD_PACKAGE_READABLE_FORMAT_VERSIONS).toEqual(["2.0", "2.1"]);
+    const cover = WorldPackageManifestSchema.shape.terrain.shape.cover;
+    const ok = { uri: "terrain/cover_0.png", resolution: 8, layers: [{ channel: "grass", densityPerM2: 2, assets: [{ id: "a.b", scaleRange: [0.8, 1.2], alignToSlope: 0, sinkDepthM: 0.02 }] }] };
+    expect(cover.safeParse(undefined).success).toBe(true);
+    expect(cover.safeParse(ok).success).toBe(true);
+    expect(cover.safeParse({ ...ok, layers: [{ ...ok.layers[0], assets: [] }] }).success).toBe(false);
+    expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("2.0").success).toBe(true);
+    expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("3.0").success).toBe(false);
   });
 });

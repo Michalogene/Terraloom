@@ -1,7 +1,7 @@
 @tool
 class_name TerraloomWorldImporter
 extends RefCounted
-## Importeur de World Package Terraloom (format terraloom.world 1.0, contrats 1.x) pour Godot 4.
+## Importeur de World Package Terraloom (format terraloom.world 2.0 et 2.1, contrats 2.x) pour Godot 4.
 ##
 ## Utilisable dans l'éditeur (greffon d'import `.tlw`, menu Projet > Outils) ET à l'exécution
 ## (aucune API d'éditeur ici) :
@@ -17,6 +17,7 @@ extends RefCounted
 ##   <monde> (Node3D, métadonnée « terraloom »)
 ##     Terrain/chunk_X_Z (MeshInstance3D, shader de mélange)  Terrain/Collision (HeightMapShape3D)
 ##     Instances/<couche>/<asset>_X_Z[_lodN] (MultiMeshInstance3D)   Collisions/<couche>/...
+##     GroundCover (couvert de sol 3D posé autour de la caméra à l'exécution, format 2.1)
 ##     Water/ (mer, lacs, rivières)   Roads/<tronçon>/ (tablier des ponts, Path3D)
 ##     Lighting/Sun (DirectionalLight3D)  Lighting/Environment (WorldEnvironment)  Lighting/LocalLights/
 ##     Gameplay/SpawnPoints|Objectives|Pois|Settlements (Marker3D, groupes terraloom_*)
@@ -34,6 +35,7 @@ const Instances = preload("core/instance_builder.gd")
 const Lighting = preload("core/lighting_builder.gd")
 const Water = preload("core/water_builder.gd")
 const Gameplay = preload("core/gameplay_builder.gd")
+const Cover = preload("core/cover_builder.gd")
 
 ## Options d'import : nom -> [valeur par défaut, indice d'inspecteur, chaîne d'indice].
 const OPTIONS := {
@@ -53,6 +55,8 @@ const OPTIONS := {
 	"rendu/qualite": ["eleve", PROPERTY_HINT_ENUM, "bas,moyen,eleve"],
 	"brouillard/mode": ["auto", PROPERTY_HINT_ENUM, "auto,exponentiel,volumetrique,aucun"],
 	"brouillard/longueur_volumetrique_m": [256.0, PROPERTY_HINT_RANGE, "1,4096,1"],
+	"couvert/rayon_m": [72.0, PROPERTY_HINT_RANGE, "0,256,1"],
+	"couvert/densite": [1.0, PROPERTY_HINT_RANGE, "0,4,0.05"],
 	"routes/maillages": ["ponts", PROPERTY_HINT_ENUM, "ponts,toutes,aucune"],
 	"routes/chemins_path3d": [true, PROPERTY_HINT_NONE, ""],
 	"eau/maillages": [true, PROPERTY_HINT_NONE, ""],
@@ -246,6 +250,22 @@ func _splat_images(t: Dictionary, manifest: Dictionary, buffers: Dictionary, sou
 	return out
 
 
+## Carte du couvert de sol (RGBA8, résolution déclarée), ou null (erreur consignée).
+func _cover_image(c: Dictionary, manifest: Dictionary, buffers: Dictionary, source, ctx) -> Image:
+	var bytes := _bytes_for_uri(String(c.uri), manifest, buffers, source, ctx, "carte du couvert de sol")
+	if ctx.failed():
+		return null
+	var img := Image.new()
+	if Textures.sniff(bytes) != "png" or img.load_png_from_buffer(bytes) != OK:
+		ctx.fail("png.invalid", "carte du couvert de sol : PNG illisible", String(c.uri))
+		return null
+	var n := int(c.resolution)
+	if img.get_width() != n or img.get_height() != n or img.get_format() != Image.FORMAT_RGBA8:
+		ctx.fail("package.bad_buffer", "carte du couvert de sol %d × %d, %d² RGBA attendue" % [img.get_width(), img.get_height(), n], String(c.uri))
+		return null
+	return img
+
+
 static func _zero_channels(img: Image, used: int) -> void:
 	if used >= 4:
 		return
@@ -318,6 +338,15 @@ func _build(source, ctx) -> Node3D:
 	else:
 		collisions.free()
 	ctx.end_step("instances")
+
+	ctx.begin_step()
+	if t.get("cover") != null and float(ctx.opt("couvert/rayon_m")) > 0.0:
+		var cover_img := _cover_image(t.cover, manifest, buffers, source, ctx)
+		if ctx.failed():
+			root.free()
+			return null
+		root.add_child(Cover.new(ctx).build(manifest, cover_img, library, terrain))
+	ctx.end_step("cover")
 
 	ctx.begin_step()
 	var water := Water.new(ctx, materials)

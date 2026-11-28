@@ -5,7 +5,7 @@
 import type { TextureFile } from "@terraloom/contracts";
 
 /** Versions complètes (niveau N1) des cartes des scans : identifiant du matériau -> carte -> versions. */
-export const STARTER_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm", readonly TextureFile[]>>>>> = {
+export const STARTER_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm" | "opacity", readonly TextureFile[]>>>>> = {
   "ground.grass.meadow": {
     "baseColor": [
       {
@@ -225,6 +225,168 @@ export const STARTER_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record
         "resolutionPx": 2048
       }
     ]
+  },
+  "foliage.grass.meadow": {
+    "baseColor": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_01/grass_medium_01_diff_1k.jpg",
+        "sha256": "71495bd6a11fddcab0aaff38246fea1a7b802a705483f1c7cbca53955daa8050",
+        "bytes": 395673,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/grass_medium_01/grass_medium_01_diff_2k.jpg",
+        "sha256": "f768aa68daf14f37a92dd96621628a5252b169f4d94b4d1cc830d62cd3ac9e68",
+        "bytes": 1166527,
+        "resolutionPx": 2048
+      }
+    ],
+    "opacity": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_01/grass_medium_01_alpha_1k.jpg",
+        "sha256": "90ad8db2b471de6b61597c60bc218d1295c4bf68230be9083aa2001b9067b2e2",
+        "bytes": 447537,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/grass_medium_01/grass_medium_01_alpha_2k.jpg",
+        "sha256": "67f60bf77ca26c9b63318bd43cec9774678623f14743692f936a4d37a4231527",
+        "bytes": 1283417,
+        "resolutionPx": 2048
+      }
+    ],
+    "orm": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_01/grass_medium_01_arm_1k.jpg",
+        "sha256": "9a3a30f72bc02f4398967c5b08f2d20cce30bd423a2613b42a727034296fa3ae",
+        "bytes": 679518,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/grass_medium_01/grass_medium_01_arm_2k.jpg",
+        "sha256": "7b593b1c470c1817b937bb3ca00da7e4b27ca00120e98b06b43bb3a7d5810aa1",
+        "bytes": 2256355,
+        "resolutionPx": 2048
+      }
+    ]
+  },
+  "foliage.fern.green": {
+    "baseColor": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_diff_1k.jpg",
+        "sha256": "a828a6e7b4c01c826911e2eac4b3afc7457dab7b3b392a31c681ed88b7d50029",
+        "bytes": 315705,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/fern_02/fern_02_diff_2k.jpg",
+        "sha256": "9ee18172170728050871772e2cd6d8d37b52f9138e61b49b04486623f9caf84b",
+        "bytes": 993703,
+        "resolutionPx": 2048
+      }
+    ],
+    "opacity": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_alpha_1k.jpg",
+        "sha256": "4d8c4d57373651e500f1a3b2071cd59d2d9cc031bc30ff73bc8a5d2b2c91571a",
+        "bytes": 246038,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/fern_02/fern_02_alpha_2k.jpg",
+        "sha256": "9882f62a38def23a8707584e413a9ef210bb5819d9c60179a003a250b3d06279",
+        "bytes": 578755,
+        "resolutionPx": 2048
+      }
+    ],
+    "orm": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_arm_1k.jpg",
+        "sha256": "ebfb5d76ce9cbdaec20bcd22dce9b755f0b1b8650ef29ca13555e3e6961025d7",
+        "bytes": 280359,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/fern_02/fern_02_arm_2k.jpg",
+        "sha256": "1eaf9bd29e2d83a77ca5d89bdddebcd9216b8b4ba244644580fe5b89bbe713f1",
+        "bytes": 850856,
+        "resolutionPx": 2048
+      }
+    ]
+  },
+  "foliage.moss.green": {
+    "baseColor": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/moss_01/moss_01_diff_1k.jpg",
+        "sha256": "7c8d0794dd9db0a82f668a276896818d195c644cfed35f0fbf984a3260e70e50",
+        "bytes": 170297,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/moss_01/moss_01_diff_2k.jpg",
+        "sha256": "75acf965b37418e1f35401a307d759bb2f7171f231e88e0c327f94d142d2499a",
+        "bytes": 511727,
+        "resolutionPx": 2048
+      }
+    ],
+    "opacity": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/moss_01/moss_01_alpha_1k.jpg",
+        "sha256": "6a396a9d9723da56be6b09ee4f230eb7f80685bd1d5739434db2e2468d4353fd",
+        "bytes": 175211,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/moss_01/moss_01_alpha_2k.jpg",
+        "sha256": "9744ce2b4e1633248e3d95729d9667edb08926039639e64b87a344bbb6edabc3",
+        "bytes": 461116,
+        "resolutionPx": 2048
+      }
+    ],
+    "orm": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/moss_01/moss_01_arm_1k.jpg",
+        "sha256": "0cf0aabfc370a51e7d330ae01e63ca380f88a9bb0fcfa94730374476183a12cf",
+        "bytes": 336140,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/moss_01/moss_01_arm_2k.jpg",
+        "sha256": "91d01f1f37d3bc1ce9b699878dc42bd5ca7cf5508b8513607f900e643237b561",
+        "bytes": 1095803,
+        "resolutionPx": 2048
+      }
+    ]
+  },
+  "bark.branch.dry": {
+    "baseColor": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/dry_branches_medium_01/dry_branches_medium_01_diff_1k.jpg",
+        "sha256": "1fbaf810a9ca29d2faf0a179834e8dce10cf4854bafe13f63af111030b3ec660",
+        "bytes": 778799,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/dry_branches_medium_01/dry_branches_medium_01_diff_2k.jpg",
+        "sha256": "dcabdd1c0c4d801f5c0ce6376f42daba2a632a5433ea679d38bf4e44e5b4ead2",
+        "bytes": 2815859,
+        "resolutionPx": 2048
+      }
+    ],
+    "orm": [
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/dry_branches_medium_01/dry_branches_medium_01_arm_1k.jpg",
+        "sha256": "6d1ba6f4763d2815301a15bf62eaf68c345cecafb107e2681d12f26fbc657f5a",
+        "bytes": 831180,
+        "resolutionPx": 1024
+      },
+      {
+        "uri": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/dry_branches_medium_01/dry_branches_medium_01_arm_2k.jpg",
+        "sha256": "53cf4afec248f49ccea0a49975ec9ba0a91bae2124adc802fd80568e17019751",
+        "bytes": 2959483,
+        "resolutionPx": 2048
+      }
+    ]
   }
 };
 
@@ -254,6 +416,26 @@ export const STARTER_SCAN_MEANS: Readonly<Record<string, readonly [number, numbe
     0.129,
     0.106,
     0.064
+  ],
+  "foliage.grass.meadow": [
+    0.081,
+    0.08,
+    0.021
+  ],
+  "foliage.fern.green": [
+    0.07,
+    0.103,
+    0.017
+  ],
+  "foliage.moss.green": [
+    0.096,
+    0.097,
+    0.014
+  ],
+  "bark.branch.dry": [
+    0.085,
+    0.069,
+    0.055
   ],
   "foliage.broadleaf.green": [
     0.066,

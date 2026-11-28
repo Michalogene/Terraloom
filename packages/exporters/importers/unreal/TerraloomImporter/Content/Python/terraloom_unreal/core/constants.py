@@ -9,7 +9,9 @@ IMPORTER_NAME = "terraloom-unreal-importer"
 IMPORTER_VERSION = "0.2.0"
 
 FORMAT = "terraloom.world"
-FORMAT_VERSION = "2.0"
+FORMAT_VERSION = "2.1"
+# Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol, ignoré ici).
+READABLE_FORMAT_VERSIONS = ("2.0", "2.1")
 MANIFEST_NAME = "world.json"
 # Version majeure des contrats acceptée (CONTRACTS_VERSION « 2.x.y »).
 CONTRACTS_MAJOR = 2
@@ -22,7 +24,9 @@ COLLISION_TYPES = ("none", "box", "capsule", "convex", "trimesh")
 HEIGHTMAP_ENCODING = "r16-le"
 R16_MAX = 65535
 MAX_TERRAIN_LAYERS = 8
-MATERIAL_MAPS = ("baseColor", "normal", "orm", "height", "emissive")
+MATERIAL_MAPS = ("baseColor", "normal", "orm", "height", "emissive", "opacity")
+# Cartes facultatives (contrats 2.2.0) : absentes d'un manifeste plus ancien.
+OPTIONAL_MATERIAL_MAPS = ("opacity",)
 ALPHA_MODES = ("opaque", "mask")
 UV_MODES = ("metric", "atlas")
 PROXY_PRIMITIVES = ("box", "cylinder", "cone", "sphere", "prism")

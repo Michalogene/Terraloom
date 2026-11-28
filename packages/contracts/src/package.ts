@@ -6,6 +6,7 @@
  *   world.json                 ce manifeste
  *   terrain/height.r16         hauteurs uint16 little-endian, resolution², normalisées [minHeightM, maxHeightM]
  *   terrain/splat_0.png        poids des couches 0..3 (RGBA), splat_1.png pour 4..7
+ *   terrain/cover_0.png        densité du couvert de sol (RGBA = COVER_CHANNELS) [format 2.1, facultatif]
  *   instances/chunk_X_Z.bin    transforms float32 LE (TRS_F32_10) de tous les lots du chunk, puis teintes
  *   assets/<id>/lodN.glb       maillages (ou URL distantes mises en cache par sha256)
  *   assets/<id>/imposter_*.png atlas de l'imposteur (baseColor, normal)
@@ -14,8 +15,8 @@
  * Fichier GELÉ (voir ARCHITECTURE.md §9).
  */
 import { z } from "zod";
-import { AabbSchema, SeedSchema, Sha256Schema, SlugSchema, Vec3Schema } from "./core";
-import { AssetImposterSchema, CollisionSchema, MaterialDefSchema, ProxyShapeSchema, UvModeSchema } from "./catalog";
+import { AabbSchema, RangeSchema, SeedSchema, Sha256Schema, SlugSchema, Unit01Schema, Vec3Schema } from "./core";
+import { AssetImposterSchema, CollisionSchema, CoverChannelSchema, MaterialDefSchema, ProxyShapeSchema, UvModeSchema } from "./catalog";
 import {
   INSTANCE_LAYOUT,
   InstanceLayerSchema,
@@ -27,7 +28,10 @@ import {
 } from "./world";
 
 export const WORLD_PACKAGE_FORMAT = "terraloom.world" as const;
-export const WORLD_PACKAGE_FORMAT_VERSION = "2.0" as const;
+/** Version écrite. [format 2.1 : `terrain.cover` facultatif] */
+export const WORLD_PACKAGE_FORMAT_VERSION = "2.1" as const;
+/** Versions lisibles : une version mineure n'ajoute que des champs facultatifs. */
+export const WORLD_PACKAGE_READABLE_FORMAT_VERSIONS = ["2.0", "2.1"] as const;
 export const WORLD_PACKAGE_MANIFEST_NAME = "world.json" as const;
 
 export const ExportTargetSchema = z.enum(["godot", "unity", "unreal", "generic"]);
@@ -92,7 +96,7 @@ export type PackageInstanceBatch = z.infer<typeof PackageInstanceBatchSchema>;
 
 export const WorldPackageManifestSchema = z.object({
   format: z.literal(WORLD_PACKAGE_FORMAT),
-  formatVersion: z.literal(WORLD_PACKAGE_FORMAT_VERSION),
+  formatVersion: z.enum(WORLD_PACKAGE_READABLE_FORMAT_VERSIONS),
   contractsVersion: z.string(),
   generator: z.object({ name: z.string(), version: z.string() }),
   /** Rappel de l'espace canonique : les importeurs convertissent DEPUIS cet espace. */
@@ -124,6 +128,30 @@ export const WorldPackageManifestSchema = z.object({
     splatResolution: z.number().int().min(2),
     /** Une image RGBA par groupe de 4 couches. */
     splatmaps: z.array(z.object({ uri: z.string(), layerIndices: z.array(z.number().int().nonnegative()).max(4) })),
+    /**
+     * Couvert de sol 3D : image RGBA `resolution`², canal k = densité du canal COVER_CHANNELS[k]
+     * (0..255, rapportée à `densityPerM2`). Chaque asset est un `id` de `assets`, avec son placement
+     * (échelle, alignement sur la pente, enfoncement : `PlacementProfile`) ; le moteur pose les
+     * individus autour de la caméra. Absent : aucun couvert. [format 2.1, facultatif]
+     */
+    cover: z
+      .object({
+        uri: z.string().min(1),
+        resolution: z.number().int().min(2),
+        layers: z
+          .array(
+            z.object({
+              channel: CoverChannelSchema,
+              densityPerM2: z.number().positive().max(64),
+              assets: z
+                .array(z.object({ id: SlugSchema, scaleRange: RangeSchema, alignToSlope: Unit01Schema, sinkDepthM: z.number().min(0) }))
+                .min(1)
+                .max(4),
+            }),
+          )
+          .max(4),
+      })
+      .optional(),
   }),
   assets: z.array(PackageAssetSchema),
   materials: z.array(MaterialDefSchema),

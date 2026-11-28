@@ -141,6 +141,8 @@ export const MaterialFilesSchema = z.strictObject({
   orm: MaterialMapFilesSchema.optional(),
   height: MaterialMapFilesSchema.optional(),
   emissive: MaterialMapFilesSchema.optional(),
+  /** [contrats 2.2.0] */
+  opacity: MaterialMapFilesSchema.optional(),
 });
 export type MaterialFiles = z.infer<typeof MaterialFilesSchema>;
 
@@ -167,6 +169,12 @@ export const MaterialDefSchema = z.object({
     orm: z.string().nullable(),
     height: z.string().nullable(),
     emissive: z.string().nullable(),
+    /**
+     * Couverture en niveaux de gris (canal R : 0 transparent, 1 opaque), publiée à part par l'éditeur
+     * (Poly Haven « Alpha ») : si présente, elle REMPLACE l'alpha de baseColor. Absente ou null :
+     * l'alpha de baseColor fait foi. [contrats 2.2.0, facultatif]
+     */
+    opacity: z.string().nullable().optional(),
   }),
   /** Taille monde (m) d'une répétition de texture. Ignorée par les emplacements en UV `atlas`. */
   tilingM: z.number().positive(),
@@ -447,9 +455,47 @@ export type AssetManifest = z.infer<typeof AssetManifestSchema>;
 
 // ---------- règles de biome ----------
 
+export const TerrainLayerRoleSchema = z.enum(["base", "slope", "peak", "shore", "wet", "path", "canopy"]);
+export type TerrainLayerRole = z.infer<typeof TerrainLayerRoleSchema>;
+
+/**
+ * Couvert de sol 3D [contrats 2.2.0] : quatre canaux fixes, dans l'ordre des canaux RGBA de
+ * `terrain/cover_0.png` (graminées, fougères, débris, mousse).
+ */
+export const COVER_CHANNELS = ["grass", "fern", "debris", "moss"] as const;
+export const CoverChannelSchema = z.enum(COVER_CHANNELS);
+export type CoverChannel = z.infer<typeof CoverChannelSchema>;
+
+/**
+ * Couche de couvert de sol (herbes, fougères, débris, mousse) : une DENSITÉ, jamais des positions. Le
+ * solveur la calcule sur la grille du splat ; le moteur pose les individus autour de la caméra.
+ * densité = densityPerM2 × part des couches de sol dont le rôle est dans `groundRoles`
+ *           × bandes de pente, d'humidité et d'ombre de canopée × évitements. [contrats 2.2.0]
+ */
+export const CoverLayerSchema = z.object({
+  channel: CoverChannelSchema,
+  /** Assets `vegetation_ground` tirés au hasard (même poids) pour chaque individu. */
+  assetIds: z.array(SlugSchema).min(1).max(4),
+  /** Individus par m² en conditions idéales. */
+  densityPerM2: z.number().positive().max(64),
+  /** Rôles des couches de sol sur lesquelles pousse le couvert (ex. ["base"], ["canopy", "wet"]). */
+  groundRoles: z.array(TerrainLayerRoleSchema).min(1),
+  slopeDeg: RangeSchema,
+  /** Humidité 0..1 tolérée ; null : toute humidité. */
+  moisture: RangeSchema.nullable(),
+  /** Ombre de canopée 0..1 tolérée (0 : plein ciel, 1 : sous un houppier dense). */
+  canopy: RangeSchema,
+  avoid: z.object({
+    roadsM: z.number().min(0),
+    waterM: z.number().min(0),
+  }),
+});
+export type CoverLayer = z.infer<typeof CoverLayerSchema>;
+
 export const TerrainLayerRuleSchema = z.object({
   materialId: SlugSchema,
-  role: z.enum(["base", "slope", "peak", "shore", "wet", "path"]),
+  /** `canopy` [contrats 2.2.0] : sol à l'ombre des houppiers (litière), d'après les arbres posés. */
+  role: TerrainLayerRoleSchema,
   slopeDeg: RangeSchema.nullable(),
   altitudeM: RangeSchema.nullable(),
   weight: z.number().positive(),
@@ -496,6 +542,12 @@ export const BiomeRuleSchema = z.object({
   }),
   terrainLayers: z.array(TerrainLayerRuleSchema).min(1).max(4),
   scatterLayers: z.array(ScatterLayerSchema),
+  /** Couvert de sol 3D, un canal au plus par couche. Absent : aucun couvert. [contrats 2.2.0, facultatif] */
+  coverLayers: z
+    .array(CoverLayerSchema)
+    .max(COVER_CHANNELS.length)
+    .refine((list) => new Set(list.map((l) => l.channel)).size === list.length, "un canal de couvert au plus par couche")
+    .optional(),
   ambience: z.object({
     fogDensityScale: z.number().min(0),
     tint: ColorSchema.nullable(),

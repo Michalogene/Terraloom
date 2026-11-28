@@ -250,7 +250,7 @@ namespace Terraloom.Importer.Core
                     Roughness = d["fallback"]["roughness"].AsNumber,
                     Metallic = d["fallback"]["metallic"].AsNumber,
                 };
-                foreach (string key in TerraloomConstants.MaterialMaps) md.Maps[key] = StrOrNull(d["maps"][key]);
+                foreach (string key in TerraloomConstants.MaterialMaps) md.Maps[key] = d["maps"].Has(key) ? StrOrNull(d["maps"][key]) : null;
                 r.Materials.Add(md);
             }
 

@@ -70,6 +70,8 @@ export interface WriteCalibrationOptions {
   force?: boolean;
   /** Flèche déjà construite (évite de relancer le blender-sdk). */
   arrow?: CalibrationArrow;
+  /** Variante de la solution avant l'export (ex. `withCalibrationCover`). */
+  mutate?: (solution: WorldSolution) => WorldSolution;
 }
 
 export interface WrittenCalibrationWorld {
@@ -104,7 +106,8 @@ export async function writeCalibrationWorld(options: WriteCalibrationOptions): P
   }
   const arrow = options.arrow ?? (await buildCalibrationArrow());
   const remote = options.remoteBaseUrl ?? null;
-  const solution = buildCalibrationWorld(arrow.manifest, { baseUrl: remote ?? CALIBRATION_EMBED_BASE_URL, textures: options.textures ?? true });
+  const base = buildCalibrationWorld(arrow.manifest, { baseUrl: remote ?? CALIBRATION_EMBED_BASE_URL, textures: options.textures ?? true });
+  const solution = options.mutate ? options.mutate(base) : base;
   const prefix = `${CALIBRATION_EMBED_BASE_URL}/`;
   const built = await buildWorldPackage(
     solution,

@@ -37,6 +37,7 @@ import { solveBiomes, type BiomeStageResult } from "./stages/biomes";
 import { solveHydrology, type HydrologyResult } from "./stages/hydrology";
 import { solveLighting, type LightingStageResult } from "./stages/lighting";
 import { solveRoads, type RoadStageResult } from "./stages/roads";
+import { solveCover, type CoverStageResult } from "./stages/cover";
 import { buildInstanceBatches, chunkSizeFor, solveScatter, type PlacedInstance, type ScatterStageResult } from "./stages/scatter";
 import { solveSites, type SitesResult } from "./stages/sites";
 import { assertTerrainResolution, solveTerrain, type SolverWarning, type TerrainStageResult } from "./stages/terrain";
@@ -81,6 +82,7 @@ export interface SolveTrace {
   roads: RoadStageResult;
   urban: UrbanStageResult;
   scatter: ScatterStageResult;
+  cover: CoverStageResult;
   lighting: LightingStageResult;
   validation: ValidationResult;
   /** Instances dans l'ordre de pose (urbanisme puis dispersion), Y recalé sur le terrain final. */
@@ -188,6 +190,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
     let roads!: RoadStageResult;
     let urban!: UrbanStageResult;
     let scatter!: ScatterStageResult;
+    let cover!: CoverStageResult;
     let lighting!: LightingStageResult;
     let validation!: ValidationResult;
     let instances: PlacedInstance[] = [];
@@ -234,6 +237,22 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
         ground.push({ kind: "pivot", x: Math.fround(si.position[0]), y: Math.fround(si.position[1]), z: Math.fround(si.position[2]), sinkM: sink, stage: "scatter" });
       }
 
+      // couvert de sol : ombre des arbres posés, litière de canopée, densités (compté dans « scatter »)
+      cover = await step("scatter", "Couvert de sol…", () =>
+        solveCover({
+          blueprint: bp,
+          catalog,
+          sizeM: terrain.sizeM,
+          heights,
+          biomes,
+          splat: urban.splat,
+          layerCount: urban.layers.length,
+          instances: scatter.instances,
+          network: urban.network,
+          roadHalfWidthsM: urban.segmentInfo.map((i) => i.halfWidthM),
+        }),
+      );
+
       gameplay = buildGameplay(bp, sites, roads, urban, heights.sample.bind(heights), solverWarnings);
       const focus: Vec2 | null = gameplay.spawnPoints[0] ? [gameplay.spawnPoints[0].position[0], gameplay.spawnPoints[0].position[2]] : null;
       const finalTerrainMinMax = heights.minMax();
@@ -245,7 +264,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
           maxHeightM: finalTerrainMinMax[1],
           sizeM: terrain.sizeM,
           layers: urban.layers,
-          splat: urban.splat,
+          splat: cover.splat,
           biomes,
           instances,
           focus,
@@ -291,7 +310,8 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
     const S = terrain.sizeM;
     const chunkSizeM = chunkSizeFor(S);
     const batches = buildInstanceBatches(instances, assets, S, chunkSizeM);
-    const usedIds = [...new Set(instances.map((i) => i.assetId))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const coverIds = cover.cover ? cover.cover.layers.flatMap((l) => l.assetIds) : [];
+    const usedIds = [...new Set([...instances.map((i) => i.assetId), ...coverIds])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const paletteAssets: Record<string, AssetManifest> = {};
     for (const id of usedIds) {
       const a = assets.get(id);
@@ -339,6 +359,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
       ...roads.warnings,
       ...urban.warnings,
       ...scatter.warnings,
+      ...cover.warnings,
       ...lighting.warnings,
       ...solverWarnings,
     ];
@@ -365,7 +386,8 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
         seaLevelM: terrain.seaLevelM,
         layers: urban.layers,
         splatResolution: biomes.splatResolution,
-        splat: urban.splat as Uint8Array<ArrayBuffer>,
+        splat: cover.splat as Uint8Array<ArrayBuffer>,
+        ...(cover.cover ? { cover: cover.cover } : {}),
         biomeIds: biomes.biomeIds,
         biomeMap: biomes.biomeMap as Uint8Array<ArrayBuffer>,
       },
@@ -388,7 +410,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
       },
     };
     progress("validate", "Terminé", 1);
-    return { solution, trace: { terrain, hydro, biomes, sites, roads, urban, scatter, lighting, validation, instances, ground, replays } };
+    return { solution, trace: { terrain, hydro, biomes, sites, roads, urban, scatter, cover, lighting, validation, instances, ground, replays } };
   }
 
   return {

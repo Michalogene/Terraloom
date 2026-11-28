@@ -6,6 +6,7 @@
  *   LISEZMOI.txt                   mode d'emploi court, selon le moteur visé
  *   terrain/height.r16             hauteurs uint16 LE, resolution², ligne 0 = bord Nord
  *   terrain/splat_N.png            poids des couches 4N..4N+3 en RGBA (canaux inutilisés à 0)
+ *   terrain/cover_0.png            densités du couvert de sol, RGBA = COVER_CHANNELS (format 2.1, s'il y en a)
  *   instances/chunk_X_Z.bin        transforms TRS_F32_10 LE de tous les lots du chunk, puis leurs teintes
  *   assets/<id>/lodN.<ext>         maillages, si `embedAssets` (sinon URL absolues du CDN)
  *   materials/<id>/<carte>.<ext>   textures PBR, si `embedAssets` (sinon URL absolues du CDN)
@@ -62,6 +63,7 @@ export const PACKAGE_PATHS = {
   readme: "LISEZMOI.txt",
   heightmap: "terrain/height.r16",
   splatmap: (group: number) => `terrain/splat_${group}.png`,
+  cover: "terrain/cover_0.png",
   chunk: (cx: number, cz: number) => `instances/chunk_${chunkLabel(cx)}_${chunkLabel(cz)}.bin`,
   lod: (assetId: string, level: number, ext: string) => `assets/${assetId}/lod${level}.${ext}`,
   collision: (assetId: string, ext: string) => `assets/${assetId}/collision.${ext}`,
@@ -72,11 +74,12 @@ export const PACKAGE_PATHS = {
 export const BUFFER_IDS = {
   heightmap: "terrain.height",
   splatmap: (group: number) => `terrain.splat_${group}`,
+  cover: "terrain.cover_0",
   chunk: (cx: number, cz: number) => `instances.chunk_${chunkLabel(cx)}_${chunkLabel(cz)}`,
 } as const;
 
 /** Les cartes de `MaterialDef.maps`, dans l'ordre d'écriture. */
-const MATERIAL_MAPS = ["baseColor", "normal", "orm", "height", "emissive"] as const;
+const MATERIAL_MAPS = ["baseColor", "normal", "orm", "height", "emissive", "opacity"] as const;
 
 // ---------- configuration ----------
 
@@ -137,6 +140,10 @@ function checkSolution(solution: WorldSolution): void {
   if (!Number.isInteger(t.splatResolution) || t.splatResolution < 2) throw invalid(`résolution de mélange invalide : ${t.splatResolution}`, "terrain.splatResolution");
   if (t.splat.length !== t.splatResolution * t.splatResolution * t.layers.length)
     throw invalid("splat.length doit valoir splatResolution² × layers.length", "terrain.splat");
+  if (t.cover) {
+    if (!Number.isInteger(t.cover.resolution) || t.cover.resolution < 2) throw invalid(`résolution du couvert invalide : ${t.cover.resolution}`, "terrain.cover.resolution");
+    if (t.cover.density.length !== t.cover.resolution * t.cover.resolution * 4) throw invalid("cover.density.length doit valoir resolution² × 4", "terrain.cover.density");
+  }
 
   solution.instances.forEach((b, i) => {
     const path = `instances[${i}]`;
@@ -309,6 +316,7 @@ function readmeText(target: ExportTarget, manifest: WorldPackageManifest): strin
     `  terrain/height.r16       hauteurs uint16 little-endian, ${manifest.terrain.resolution}², première ligne = bord Nord,`,
     "                           h = minHeightM + q × (maxHeightM − minHeightM) / 65535",
     "  terrain/splat_N.png      poids 0..255 des couches 4N..4N+3 (RGBA, données linéaires : pas de sRGB)",
+    ...(manifest.terrain.cover ? ["  terrain/cover_0.png      densité 0..255 du couvert de sol (RGBA : graminées, fougères, débris, mousse)"] : []),
     "  instances/chunk_X_Z.bin  float32 little-endian, 10 par instance : position(3) quaternion(4) échelle(3),",
     "                           puis teintes RGBA8 ; positions des lots dans instanceBatches",
     "  assets/, materials/      maillages et textures embarqués (sinon URL absolues dans world.json)",
@@ -397,6 +405,7 @@ export async function buildWorldPackage(
     const maps = { ...m.maps };
     for (const key of MATERIAL_MAPS) {
       const uri = m.maps[key];
+      if (uri === undefined) continue; // `opacity` est facultative (contrats 2.2.0)
       maps[key] = uri === null ? null : packageUri(uri, (ext) => PACKAGE_PATHS.texture(m.id, key, ext), "png", null);
     }
     return { ...m, maps, fallback: { ...m.fallback }, source: { ...m.source } };
@@ -444,6 +453,24 @@ export async function buildWorldPackage(
     addBuffer(BUFFER_IDS.splatmap(g), uri, encodePng({ width: t.splatResolution, height: t.splatResolution, channels: 4, data: group.rgba }));
     splatmaps.push({ uri, layerIndices: group.layerIndices });
   });
+  // Couvert de sol (format 2.1) : une image RGBA, canal k = COVER_CHANNELS[k] (données linéaires).
+  let cover: WorldPackageManifest["terrain"]["cover"];
+  if (t.cover && t.cover.layers.length > 0) {
+    addBuffer(BUFFER_IDS.cover, PACKAGE_PATHS.cover, encodePng({ width: t.cover.resolution, height: t.cover.resolution, channels: 4, data: t.cover.density }));
+    cover = {
+      uri: PACKAGE_PATHS.cover,
+      resolution: t.cover.resolution,
+      layers: t.cover.layers.map((l) => ({
+        channel: l.channel,
+        densityPerM2: l.densityPerM2,
+        assets: l.assetIds.map((id) => {
+          const p = solution.palette.assets[id]?.placement;
+          if (!p) throw invalid(`asset de couvert « ${id} » absent de la palette`, "terrain.cover.layers");
+          return { id, scaleRange: [p.scaleRange[0], p.scaleRange[1]] as [number, number], alignToSlope: p.alignToSlope, sinkDepthM: p.sinkDepthM };
+        }),
+      })),
+    };
+  }
 
   // ---- instances : un tampon par chunk, lots dans l'ordre de la solution, teintes après les transforms
   const byChunk = new Map<string, { cx: number; cz: number; batches: Array<{ index: number; batch: InstanceBatch }> }>();
@@ -524,6 +551,7 @@ export async function buildWorldPackage(
       layers: t.layers.map((l) => ({ materialId: l.materialId, tilingM: l.tilingM })),
       splatResolution: t.splatResolution,
       splatmaps,
+      ...(cover ? { cover } : {}),
     },
     assets,
     materials: packageMaterials,

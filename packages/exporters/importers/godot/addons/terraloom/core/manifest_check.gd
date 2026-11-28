@@ -159,8 +159,8 @@ func check(m: Variant, ctx) -> bool:
 		return false
 	if m.get("format") != C.FORMAT:
 		return _bad("format", "« %s » attendu (reçu « %s »)" % [C.FORMAT, m.get("format")])
-	if m.get("formatVersion") != C.FORMAT_VERSION:
-		return _ctx.fail("package.unsupported_version", "formatVersion « %s » non pris en charge (cet importeur lit « %s »)" % [m.get("formatVersion"), C.FORMAT_VERSION], "formatVersion")
+	if not C.READABLE_FORMAT_VERSIONS.has(m.get("formatVersion")):
+		return _ctx.fail("package.unsupported_version", "formatVersion « %s » non pris en charge (cet importeur lit « %s »)" % [m.get("formatVersion"), ", ".join(C.READABLE_FORMAT_VERSIONS)], "formatVersion")
 	if not _str(m, "contractsVersion", "(racine)"):
 		return false
 	var major := String(m.contractsVersion).get_slice(".", 0)
@@ -174,7 +174,7 @@ func check(m: Variant, ctx) -> bool:
 	if space.get("handedness") != "right" or space.get("up") != "+Y" or space.get("north") != "-Z" or space.get("unit") != "meter":
 		return _bad("space", "espace canonique attendu (main droite, +Y, Nord −Z, mètres)")
 	return _check_world(m) and _check_buffers(m) and _check_terrain(m) and _check_materials(m) and _check_assets(m) \
-		and _check_batches(m) and _check_water(m) and _check_roads(m) and _check_places(m) and _check_lighting(m) and _check_gameplay(m)
+		and _check_cover(m) and _check_batches(m) and _check_water(m) and _check_roads(m) and _check_places(m) and _check_lighting(m) and _check_gameplay(m)
 
 
 func _check_world(m: Dictionary) -> bool:
@@ -247,6 +247,40 @@ func _check_terrain(m: Dictionary) -> bool:
 	return true
 
 
+## Couvert de sol (format 2.1, facultatif) : canaux connus et uniques, assets du paquet, placement.
+func _check_cover(m: Dictionary) -> bool:
+	var c: Variant = m.terrain.get("cover")
+	if c == null:
+		return true
+	var p := "terrain.cover"
+	if not (_obj(c, p) and _str(c, "uri", p) and _int(c, "resolution", p, 2, 32768) and _arr(c, "layers", p)):
+		return false
+	if c.layers.size() > C.COVER_CHANNELS.size():
+		return _bad(p + ".layers", "%d couches au plus" % C.COVER_CHANNELS.size())
+	var ids := {}
+	for asset in m.assets:
+		ids[String(asset.id)] = true
+	var seen := {}
+	for i in c.layers.size():
+		var l: Variant = c.layers[i]
+		var lp := "%s.layers[%d]" % [p, i]
+		if not (_obj(l, lp) and _enum(l, "channel", lp, C.COVER_CHANNELS) and _num(l, "densityPerM2", lp, 1e-9, C.COVER_MAX_DENSITY_PER_M2) and _arr(l, "assets", lp)):
+			return false
+		if seen.has(l.channel):
+			return _bad(lp + ".channel", "canal « %s » en double" % l.channel)
+		seen[l.channel] = true
+		if l.assets.is_empty() or l.assets.size() > 4:
+			return _bad(lp + ".assets", "1 à 4 assets attendus")
+		for j in l.assets.size():
+			var a: Variant = l.assets[j]
+			var ap := "%s.assets[%d]" % [lp, j]
+			if not (_obj(a, ap) and _slug(a, "id", ap) and _tuple(a.get("scaleRange"), 2, ap + ".scaleRange", 0) and _num(a, "alignToSlope", ap, 0, 1) and _num(a, "sinkDepthM", ap, 0)):
+				return false
+			if not ids.has(String(a.id)):
+				return _bad(ap + ".id", "asset « %s » absent de assets" % a.id)
+	return true
+
+
 func _check_materials(m: Dictionary) -> bool:
 	if not _arr(m, "materials", "(racine)"):
 		return false
@@ -257,6 +291,8 @@ func _check_materials(m: Dictionary) -> bool:
 			return false
 		for key in C.MATERIAL_MAPS:
 			if not d.maps.has(key):
+				if C.OPTIONAL_MATERIAL_MAPS.has(key):
+					continue
 				return _bad("%s.maps.%s" % [p, key], "champ manquant (URI ou null)")
 			if d.maps[key] != null and not _relative_or_url(d.maps, key, p + ".maps"):
 				return false
