@@ -4,7 +4,7 @@
  * Le modèle choisit un candidat réel (voir texture-sources.ts) et décrit le rendu de secours ;
  * l'adresse, la licence, la taille d'une répétition et la résolution viennent de la source.
  */
-import { MaterialDefSchema, z } from "@terraloom/contracts";
+import { MaterialDefSchema, NATURAL_PBR_FAMILIES, z } from "@terraloom/contracts";
 import type { ContractIssue, MaterialDef } from "@terraloom/contracts";
 import { HexColorSchema, TaskDeclined, askStructured, checkSchema, clientReport, dataBlock, defineExecutor, hexToLinear, issue, jsonSchemaOf, slugOf, systemPrompt, withRetry } from "./core";
 import type { CheckResult, ExecutorServices } from "./core";
@@ -54,6 +54,22 @@ export function materialIssues(m: MaterialDef): ContractIssue[] {
   for (const [name, uri] of Object.entries(m.maps)) {
     if (uri !== null && /^[a-z][a-z0-9+.-]*:/i.test(uri) && !/^https:\/\/(?:dl\.polyhaven\.org|ambientcg\.com)\//.test(uri)) {
       out.push(issue(`item.maps.${name}`, "material.map_url", `item.maps.${name} : adresse hors des sources autorisées.`));
+    }
+  }
+  // Surfaces naturelles : des scans, jamais une texture procédurale (ARCHITECTURE.md §2.4). Un matériau
+  // sans aucune carte (couleur de secours seule) reste admis.
+  const textured = Object.values(m.maps).some((uri) => uri !== null);
+  if ((NATURAL_PBR_FAMILIES as readonly string[]).includes(family) && provider === "procedural" && textured) {
+    out.push(issue("item.source.provider", "material.procedural_natural", `item.source.provider : une surface naturelle (${family}.*) se texture par un scan CC0, jamais par une texture procédurale.`));
+  }
+  // Versions complètes (contrats 2.1.0) : toujours un aperçu à côté, et les mêmes sources autorisées.
+  for (const [name, entry] of Object.entries(m.files ?? {})) {
+    if (!entry) continue;
+    if (m.maps[name as keyof MaterialDef["maps"]] === null) {
+      out.push(issue(`item.files.${name}`, "material.files_without_preview", `item.files.${name} : une carte complète exige son aperçu dans item.maps.${name}.`));
+    }
+    for (const f of entry.full) {
+      if (!/^https:\/\/dl\.polyhaven\.org\//.test(f.uri)) out.push(issue(`item.files.${name}`, "material.map_url", `item.files.${name} : adresse hors des sources autorisées (${f.uri}).`));
     }
   }
   return out;

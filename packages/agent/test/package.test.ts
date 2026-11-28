@@ -2,7 +2,7 @@
  * Le paquet autonome, tel qu'un développeur l'aurait : archive `npm pack`, installée hors du monorepo, sans réseau.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync, writeSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -20,6 +20,8 @@ const cacheDir = tempDir("cache");
 const env: Record<string, string> = {
   ...Object.fromEntries(["PATH", "Path", "SystemRoot", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ComSpec", "PATHEXT"].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))),
   TERRALOOM_CACHE_DIR: cacheDir,
+  // Aucun téléchargement de texture complète pendant les tests (lot 3A) : les aperçus livrés suffisent.
+  TERRALOOM_OFFLINE: "1",
   npm_config_cache: tempDir("npm"),
   npm_config_offline: "true",
   npm_config_audit: "false",
@@ -61,6 +63,10 @@ describe("paquet autonome", () => {
     expect(bundle.startsWith("#!/usr/bin/env node\n")).toBe(true);
     expect(bundle).not.toContain(REPOSITORY.replace(/\\/g, "/").replace(/\/$/, ""));
     expect(bundle).not.toContain("class Ajv");
+  });
+
+  it("budget (ARCHITECTURE.md §2.4) : l'archive tient sous 12 Mo", () => {
+    expect(statSync(tarball).size).toBeLessThanOrEqual(12 * 1024 * 1024);
   });
 
   it("embarque le greffon du dépôt, fichier pour fichier", () => {

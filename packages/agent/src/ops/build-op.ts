@@ -14,6 +14,7 @@
 import { z, type MapBlueprint, type WorldSolution } from "@terraloom/contracts";
 import { WorldPackageError, createExporter, createZip } from "@terraloom/exporters";
 import { createFileFetcher, type FileStats } from "../catalog/files";
+import { TEXTURE_QUALITIES, resolveTextures, type TextureQuality, type TextureReport } from "../catalog/textures";
 import type { LoadedCatalog } from "../catalog/load";
 import { lockWrite } from "../catalog/lock";
 import type { ContentCache } from "../catalog/cache";
@@ -36,6 +37,10 @@ export const BuildInputSchema = z.strictObject({
     .default("none")
     .describe("Accord EXPLICITE de l'utilisateur pour écraser : « all » (tous les conflits signalés) ou la liste des chemins."),
   sizePx: previewSizeField,
+  textureQuality: z
+    .enum(TEXTURE_QUALITIES)
+    .default("2k")
+    .describe("Résolution visée des textures complètes, téléchargées chez l'éditeur CC0 et mises en cache ; hors ligne, les aperçus livrés avec Terraloom sont gardés."),
 });
 export type BuildInput = z.output<typeof BuildInputSchema>;
 
@@ -71,17 +76,19 @@ export interface PackedWorld {
   tlw: Uint8Array;
   files: number;
   stats: FileStats;
+  textures: TextureReport;
 }
 
 export async function packWorld(
   world: WorldSolution,
   loaded: LoadedCatalog,
-  deps: { cache: ContentCache; fetchImpl: typeof fetch; timeoutMs: number; starterFilesDir: string; signal?: AbortSignal | undefined },
+  deps: { cache: ContentCache; fetchImpl: typeof fetch; timeoutMs: number; starterFilesDir: string; textureQuality?: TextureQuality; offline?: boolean; signal?: AbortSignal | undefined },
 ): Promise<PackedWorld> {
-  const { fetchBytes, stats } = createFileFetcher(loaded.catalog, loaded.fileOrigins, deps);
+  const resolved = await resolveTextures(world, { ...deps, quality: deps.textureQuality ?? "2k" });
+  const { fetchBytes, stats } = createFileFetcher(loaded.catalog, loaded.fileOrigins, { ...deps, textures: resolved.known });
   try {
-    const files = await createExporter("godot", { fetchBytes }).export(world, { embedAssets: true, ...(deps.signal ? { signal: deps.signal } : {}) });
-    return { tlw: createZip(files), files: files.length, stats };
+    const files = await createExporter("godot", { fetchBytes }).export(resolved.world, { embedAssets: true, ...(deps.signal ? { signal: deps.signal } : {}) });
+    return { tlw: createZip(files), files: files.length, stats, textures: resolved.report };
   } catch (cause) {
     if (deps.signal?.aborted) throw new TerraloomError("aborted", "opération annulée", { cause });
     const inner = cause instanceof Error && cause.cause instanceof TerraloomError ? cause.cause : cause;

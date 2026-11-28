@@ -44,7 +44,7 @@ const COMMANDS: Record<Command, { usage: string; options: Options; positionals: 
   brief: { usage: 'brief --prompt "la demande" [--size 1024] [--seed 1] [--no-schema]', options: { prompt: { type: "string" }, size: { type: "string" }, seed: { type: "string" }, "no-schema": { type: "boolean" } }, positionals: 0 },
   validate: { usage: "validate --blueprint <fichier|->", options: { blueprint: { type: "string", short: "b" } }, positionals: 0 },
   preview: { usage: "preview --blueprint <fichier|-> [--out apercu.png] [--overwrite] [--image-size 640]", options: { blueprint: { type: "string", short: "b" }, out: { type: "string", short: "o" }, overwrite: { type: "boolean" }, "image-size": { type: "string" } }, positionals: 0 },
-  build: { usage: "build --blueprint <fichier|-> [--godot dossier] [--create] [--enable-plugin] [--overwrite] [--overwrite-path chemin]…", options: { blueprint: { type: "string", short: "b" }, godot: { type: "string" }, create: { type: "boolean" }, "enable-plugin": { type: "boolean" }, overwrite: { type: "boolean" }, "overwrite-path": { type: "string", multiple: true }, "image-size": { type: "string" } }, positionals: 0 },
+  build: { usage: "build --blueprint <fichier|-> [--godot dossier] [--create] [--enable-plugin] [--overwrite] [--overwrite-path chemin]… [--texture-quality 1k|2k|4k]", options: { blueprint: { type: "string", short: "b" }, godot: { type: "string" }, create: { type: "boolean" }, "enable-plugin": { type: "boolean" }, overwrite: { type: "boolean" }, "overwrite-path": { type: "string", multiple: true }, "image-size": { type: "string" }, "texture-quality": { type: "string" } }, positionals: 0 },
   lock: { usage: "lock [--update]", options: { update: { type: "boolean" } }, positionals: 0 },
   schema: { usage: "schema [opération]", options: {}, positionals: 1 },
   mcp: { usage: "mcp [--project dossier]", options: {}, positionals: 0 },
@@ -114,6 +114,7 @@ async function inputOf(command: OperationName, values: Record<string, unknown>, 
         enablePlugin: values["enable-plugin"],
         overwrite: values.overwrite ? "all" : values["overwrite-path"],
         sizePx: numberOf(values["image-size"], "image-size"),
+        textureQuality: values["texture-quality"],
       });
     case "lock":
       return defined({ update: values.update });

@@ -44,6 +44,11 @@ export interface TerraloomConfig {
   godotAddonDir?: string;
   /** Dossier des fichiers du catalogue de départ (GLB, PNG ; le paquet autonome les embarque ailleurs). */
   starterFilesDir?: string;
+  /**
+   * Hors ligne : aucune texture complète n'est téléchargée (les aperçus livrés suffisent ; le cache sert
+   * encore). Par défaut `TERRALOOM_OFFLINE` (« 1 » ou « true »).
+   */
+  offline?: boolean;
 }
 
 export interface CallOptions {
@@ -140,6 +145,7 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
   const catalogConfig = config.catalog ?? catalogConfigFromEnv(env);
   const addonDir = config.godotAddonDir ?? repositoryAddonDir();
   const starterFilesDir = config.starterFilesDir ?? repositoryStarterFilesDir();
+  const offline = config.offline ?? /^(?:1|true)$/i.test(env.TERRALOOM_OFFLINE?.trim() ?? "");
 
   const load = (lock: TerraloomLock | null, signal?: AbortSignal) => loadCatalog({ config: catalogConfig, lock, cache, ...net, signal });
 
@@ -168,7 +174,7 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
       assertUsableId(blueprint);
       const world = await solveWorld(blueprint, loaded.catalog, options);
       const report = worldReport(world, warnings);
-      const packed = await packWorld(world, loaded, { cache, ...net, starterFilesDir, signal: options.signal });
+      const packed = await packWorld(world, loaded, { cache, ...net, starterFilesDir, textureQuality: input.textureQuality, offline, signal: options.signal });
       const preview = renderPreview(world, input.sizePx);
       if (options.signal?.aborted) throw new TerraloomError("aborted", "opération annulée");
       const plan = planBuild({ target, blueprint, world, packed, report, preview, addonDir }, input);
@@ -176,6 +182,9 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
       const of = (status: string) => plan.godot.entries.filter((e) => e.status === status).map((e) => e.write.path);
       const notices = worldNotices(report);
       if (packed.stats.unverified > 0) notices.push(`${packed.stats.unverified} fichier(s) du catalogue sans empreinte : contenu non vérifié.`);
+      if (packed.textures.preview > 0)
+        notices.push(`${packed.textures.preview} texture(s) restée(s) en aperçu (${[...new Set(packed.textures.fallbacks.map((f) => f.reason))].join(", ")}) : le monde est complet mais moins détaillé ; reconstruire une fois en ligne pour les versions complètes.`);
+      if (packed.textures.sources.length > 0) notices.push(`Textures complètes : ${packed.textures.sources.join(", ")}, sous licence CC0.`);
       const kept = of("keep").filter((p) => !p.endsWith(".gdignore"));
       if (kept.length > 0) notices.push(`Conservé(s) tel(s) quel(s) : ${kept.join(", ")}. La caméra peut ne plus correspondre au nouveau monde ; pour le régénérer, avec l'accord de l'utilisateur, nommer ce chemin dans overwrite.`);
       if (!plan.pluginEnabled) notices.push("Le greffon n'est pas activé dans project.godot : avec l'accord de l'utilisateur, relancer avec enablePlugin, ou l'activer dans Projet > Paramètres du projet > Plugins. Sans lui, Godot n'importe pas le .tlw.");
@@ -184,7 +193,7 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
           godotProject: input.godotDir,
           scene: `res://${plan.paths.scene}`,
           world: `res://${plan.paths.tlw}`,
-          package: { bytes: packed.tlw.byteLength, files: packed.files, catalogFiles: packed.stats },
+          package: { bytes: packed.tlw.byteLength, files: packed.files, catalogFiles: packed.stats, textures: packed.textures },
           written: { created: of("create"), replaced: of("replace"), unchanged: of("identical").length, kept: of("keep"), lockCreated },
           pluginEnabled: plan.pluginEnabled,
           ...godotCommands(env, target.root.dir, plan.paths.scene),

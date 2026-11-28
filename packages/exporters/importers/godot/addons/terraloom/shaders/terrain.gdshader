@@ -17,6 +17,17 @@
 // ~17 m choisit l'une ou l'autre avec une transition étroite : presque partout une seule lecture,
 // donc tout le détail de la texture (un mélange 50/50 de deux lectures décorrélées en efface ~30 %).
 // L'albédo varie en plus de ±10 % à grande échelle (~70 m).
+//
+// Au loin (lot 3A) : une même texture répétée tous les 2 à 3 m dessine, en perspective, des bandes
+// régulières (moiré de la répétition). Au-delà de ~20 m, fondu complet à 70 m, la couleur et l'ORM
+// sont mêlés à parts égales à une seconde lecture 4,73 fois plus grande, tournée d'une autre façon :
+// la période apparente disparaît, et le détail de près reste intact.
+//
+// Pentes raides (lot 3A) : projection TRIPLANAIRE. Là où la normale du terrain s'écarte de la
+// verticale (n.y < 0,9, fondu complet à 0,7, soit ~26° à ~46°), les couches texturées sont aussi
+// lues en projection latérale sur les plans YZ et XY (pondérées par |n.x|⁴ et |n.z|⁴), sans quoi
+// une falaise étire la texture en bandes verticales. Normales latérales combinées à la normale du
+// terrain par la méthode UDN, en espace monde, signe de chaque face compris.
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
@@ -31,6 +42,8 @@ uniform float layer_metallic[8];
 // Cartes présentes : x = couleur, y = normale, z = ORM (1.0 ou 0.0).
 uniform vec4 layer_maps[8];
 uniform float anti_tiling = 1.0;
+// 1 : projection triplanaire sur les pentes raides ; 0 : projection plane partout.
+uniform float triplanar = 1.0;
 uniform sampler2D albedo_0 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D albedo_1 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D albedo_2 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -122,9 +135,28 @@ void fragment() {
 	vec2 xz = world_position.xz;
 	vec2 dxz_x = dFdx(xz);
 	vec2 dxz_y = dFdy(xz);
+	// Normale géométrique en espace monde et part des projections latérales.
+	vec3 geo = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	float steep = smoothstep(0.9, 0.7, geo.y) * triplanar;
+	vec3 sgn = vec3(geo.x >= 0.0 ? 1.0 : -1.0, 1.0, geo.z >= 0.0 ? 1.0 : -1.0);
+	vec2 side_w = pow(abs(geo.xz), vec2(4.0));
+	side_w /= max(side_w.x + side_w.y, 1e-5);
+	// Plan YZ (face ±X : droite = ∓Z) et plan XY (face ±Z : droite = ±X) ; V vers le bas du monde.
+	vec2 px = vec2(-world_position.z * sgn.x, -world_position.y);
+	vec2 pz = vec2(world_position.x * sgn.z, -world_position.y);
+	vec2 dpx_x = dFdx(px);
+	vec2 dpx_y = dFdy(px);
+	vec2 dpz_x = dFdx(pz);
+	vec2 dpz_y = dFdy(pz);
+	vec3 side_normal = vec3(0.0);
 	// Choix de la lecture tournée et variation lente de l'albédo (mêmes pour toutes les couches).
 	float blend = smoothstep(0.44, 0.56, value_noise(xz / 17.0)) * anti_tiling;
 	float macro = mix(1.0, mix(0.9, 1.1, value_noise(xz / 71.0 + 17.0)), anti_tiling);
+	float far = smoothstep(20.0, 70.0, length(world_position - CAMERA_POSITION_WORLD)) * anti_tiling;
+	const float FAR_SCALE = 4.73;
+	const float FAR_C = -0.4161;
+	const float FAR_S = 0.9093;
+	mat2 far_rot = mat2(vec2(FAR_C, FAR_S), vec2(-FAR_S, FAR_C));
 	const float ROT_C = 0.7547;
 	const float ROT_S = 0.6561;
 	mat2 rot = mat2(vec2(ROT_C, ROT_S), vec2(-ROT_S, ROT_C));
@@ -161,6 +193,45 @@ void fragment() {
 		if (textured && layer_maps[k].z > 0.5) {
 			orm = mix(read_orm(k, uv, dx, dy).rgb, read_orm(k, uv2, dx2, dy2).rgb, blend);
 		}
+		if (textured && far > 0.001) {
+			vec2 uv3 = far_rot * (uv / FAR_SCALE) + vec2(0.71, 0.29);
+			vec2 dx3 = far_rot * (dx / FAR_SCALE);
+			vec2 dy3 = far_rot * (dy / FAR_SCALE);
+			if (layer_maps[k].x > 0.5) {
+				a = mix(a, 0.5 * (a + read_albedo(k, uv3, dx3, dy3).rgb * macro), far);
+			}
+			if (layer_maps[k].z > 0.5) {
+				orm = mix(orm, 0.5 * (orm + read_orm(k, uv3, dx3, dy3).rgb), far);
+			}
+		}
+		if (textured && steep > 0.001) {
+			vec2 ux = px / tiling;
+			vec2 uz = pz / tiling;
+			vec2 gx_x = dpx_x / tiling;
+			vec2 gx_y = dpx_y / tiling;
+			vec2 gz_x = dpz_x / tiling;
+			vec2 gz_y = dpz_y / tiling;
+			if (layer_maps[k].x > 0.5) {
+				vec3 side_a = read_albedo(k, ux, gx_x, gx_y).rgb * side_w.x + read_albedo(k, uz, gz_x, gz_y).rgb * side_w.y;
+				a = mix(a, side_a * macro, steep);
+			}
+			if (layer_maps[k].z > 0.5) {
+				vec3 side_orm = read_orm(k, ux, gx_x, gx_y).rgb * side_w.x + read_orm(k, uz, gz_x, gz_y).rgb * side_w.y;
+				orm = mix(orm, side_orm, steep);
+			}
+			vec3 nx_world = vec3(geo.x, geo.y, geo.z);
+			vec3 nz_world = vec3(geo.x, geo.y, geo.z);
+			if (layer_maps[k].y > 0.5) {
+				vec3 tx = unpack_normal(read_normal(k, ux, gx_x, gx_y));
+				vec3 tz = unpack_normal(read_normal(k, uz, gz_x, gz_y));
+				// UDN : composantes tangentes ajoutées à la normale du terrain, dans le repère de la face.
+				nx_world = vec3(geo.x, geo.y + tx.y, geo.z - sgn.x * tx.x);
+				nz_world = vec3(geo.x + sgn.z * tz.x, geo.y + tz.y, geo.z);
+			}
+			side_normal += normalize(nx_world * side_w.x + nz_world * side_w.y) * weight;
+		} else {
+			side_normal += geo * weight;
+		}
 		albedo += a * weight;
 		normal_ts += n * weight;
 		ao += orm.r * weight;
@@ -173,10 +244,12 @@ void fragment() {
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.25;
 	// Normale du terrain en espace monde, base (+X, −Z, N), puis retour en espace vue.
-	vec3 geo = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 t = normalize(vec3(1.0, 0.0, 0.0) - geo * geo.x);
 	vec3 b = cross(geo, t);
 	vec3 nt = normalize(normal_ts);
 	vec3 world_n = normalize(t * nt.x + b * nt.y + geo * nt.z);
+	if (steep > 0.001) {
+		world_n = normalize(mix(world_n, normalize(side_normal), steep));
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 }

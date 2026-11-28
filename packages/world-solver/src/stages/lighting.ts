@@ -15,9 +15,17 @@
  *   - Température de couleur : 1 850 K à l'horizon -> 5 800 K au zénith (rougissement par la
  *     masse d'air), couleur par le lieu de Planck (Kim et al., 2002) convertie en sRGB linéaire.
  *   - Exposition : posemètre incident (C = 250, ISO 100) : EV100 = log2(E / 2,5), adaptation
- *     partielle en pénombre (sous EV 7, pente 0,6), moins la compensation du preset.
- *   - Brouillard : coefficient d'extinction (visibilité de Koschmieder V = 3,912/σ), échelle de
- *     hauteur liée au relief, modulé par l'humidité et l'ambiance des biomes.
+ *     partielle en pénombre (sous EV 7, pente 0,6), moins la compensation du preset. En plein jour,
+ *     encore 0,7 EV de moins (lot 3A) : un appareil mesure la scène pondérée, et un paysage boisé
+ *     (réflectance moyenne ~0,1) est près d'un diaphragme plus sombre que le gris 18 % du posemètre
+ *     incident ; sans elle, houppiers et ciel sortent éteints. Rampe de 10° à 35° de hauteur du
+ *     soleil : soleil rasant et crépuscule n'en ont pas besoin.
+ *   - Brouillard : coefficient d'extinction au sol tiré d'une visibilité météorologique réaliste
+ *     (Koschmieder, σ = 3,912 / V : 40 km par temps clair, 500 m dans le brouillard), modulé par
+ *     l'humidité et l'ambiance des biomes ; décroissance d'altitude de la brume d'aérosols (hauteur
+ *     d'échelle ≈ 1,2 km par beau temps) ou d'une nappe de brouillard au ras du sol (40 à 150 m).
+ *   - Post-traitement : tonemapper AgX en toutes circonstances (lot 3A) : rendu filmique, sans la
+ *     saturation excessive d'ACES dans les verts et les hautes lumières.
  *   - Lumières locales : sockets `light.point` / `light.spot` des instances posées (lumens,
  *     kelvins, portée du payload), plafonnées selon `perfTier` au plus près du point d'apparition.
  *
@@ -60,6 +68,8 @@ export const SUN_ANGULAR_DIAMETER_DEG = 0.5332;
 export const MOON_ANGULAR_DIAMETER_DEG = 0.518;
 /** Température de couleur de la lumière lunaire (K). */
 export const MOON_CCT_K = 4100;
+/** Compensation d'exposition de plein jour (EV), atteinte à partir de 35° de hauteur du soleil. */
+export const DAYLIGHT_COMPENSATION_EV = 0.7;
 /** Constante d'étalonnage d'un posemètre incident (lux·s, ISO 100). */
 const INCIDENT_METER_C = 250;
 
@@ -83,16 +93,20 @@ const DEFAULT_TURBIDITY: Readonly<Record<Weather, number>> = {
   storm: 9,
   snow: 5,
 };
-/** Coefficient d'extinction du brouillard par défaut (1/m) ; visibilité ≈ 3,912/σ. */
-const DEFAULT_FOG_DENSITY: Readonly<Record<Weather, number>> = {
-  clear: 0.0002,
-  partly_cloudy: 0.0004,
-  overcast: 0.0012,
-  fog: 0.008,
-  rain: 0.002,
-  storm: 0.003,
-  snow: 0.0025,
+/** Visibilité météorologique au sol par défaut (m), selon la météo. */
+export const DEFAULT_VISIBILITY_M: Readonly<Record<Weather, number>> = {
+  clear: 40000,
+  partly_cloudy: 25000,
+  overcast: 12000,
+  fog: 500,
+  rain: 6000,
+  storm: 3000,
+  snow: 2000,
 };
+/** Coefficient d'extinction au sol (1/m) d'une visibilité (Koschmieder, seuil de contraste 2 %). */
+export const extinctionFromVisibility = (visibilityM: number): number => 3.912 / visibilityM;
+/** Hauteur d'échelle de la brume d'aérosols (m) par beau temps et par temps couvert. */
+const HAZE_SCALE_HEIGHT_M = { clear: 1200, other: 900 } as const;
 const HUMIDITY_FOG: Readonly<Record<MapBlueprint["climate"]["humidity"], number>> = { very_low: 0.6, low: 0.8, medium: 1, high: 1.2, very_high: 1.4 };
 /** Plafond de lumières locales selon le niveau de performance. */
 export const LOCAL_LIGHT_CAP: Readonly<Record<MapBlueprint["world"]["perfTier"], number>> = { low: 64, medium: 256, high: 1024 };
@@ -413,19 +427,19 @@ export function solveLighting(input: LightingStageInput): LightingStageResult {
   }
   biomeFog = cover > 0 ? biomeFog / cover : 1;
   biomeTint = cover > 0 ? scale3(biomeTint, 1 / cover) : [1, 1, 1];
-  const fogDensity = (preset ? preset.fogDensity : DEFAULT_FOG_DENSITY[weather] * HUMIDITY_FOG[humidity]) * biomeFog;
+  const fogDensity = (preset ? preset.fogDensity : extinctionFromVisibility(DEFAULT_VISIBILITY_M[weather]) * HUMIDITY_FOG[humidity]) * biomeFog;
   const relief = Math.max(0, input.maxHeightM - input.minHeightM);
-  const baseH = clamp(0.6 * relief, 30, 600);
-  const scaleH = weather === "fog" ? baseH * 0.4 : weather === "clear" || weather === "partly_cloudy" ? baseH * 2 : baseH;
+  // Brouillard : nappe au ras du sol, plus épaisse dans un relief marqué ; sinon brume d'aérosols.
+  const scaleH = weather === "fog" ? clamp(0.25 * relief, 40, 150) : weather === "clear" || weather === "partly_cloudy" ? HAZE_SCALE_HEIGHT_M.clear : HAZE_SCALE_HEIGHT_M.other;
   const fogColor = clampColor(mul(mix(horizon, mix(zenith, horizon, 0.7), 0.25), biomeTint));
 
   // ---- exposition
   const horizontalLux = keyLux * Math.max(0, Math.sin(keyEl * DEG)) + skyLux;
-  const ev100 = exposureEv100(horizontalLux, preset ? preset.exposureCompensationEv : 0);
+  const daylight = key === "sun" ? DAYLIGHT_COMPENSATION_EV * smoothstep(10, 35, sunEl) : 0;
+  const ev100 = exposureEv100(horizontalLux, (preset ? preset.exposureCompensationEv : 0) + daylight);
 
   // ---- post-traitement
-  const twilight = sunEl < 6;
-  const tonemapper: LightingRig["postprocess"]["tonemapper"] = key === "moon" || twilight ? "agx" : overcastish ? "neutral" : "aces";
+  const tonemapper: LightingRig["postprocess"]["tonemapper"] = "agx";
   const bloom = key === "moon" ? 0.45 : sunEl < 0 ? 0.35 : sunEl < 15 ? 0.25 : weather === "fog" ? 0.3 : 0.12;
 
   // ---- lumières locales

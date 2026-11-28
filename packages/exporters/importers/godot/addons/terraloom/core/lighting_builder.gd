@@ -13,6 +13,18 @@ extends RefCounted
 ##    avec leur intensité I (cd) : énergie = N · I / π.
 ## Les couleurs du contrat sont LINÉAIRES ; `light_color` et les couleurs de ciel de Godot sont
 ## sRGB (linéarisées par le moteur) : conversion explicite.
+##
+## Qualité (option rendu/qualite) : « bas » sans effet d'écran ; « moyen » occlusion ambiante (SSAO) ;
+## « eleve » SSAO et illumination indirecte d'écran (SSIL). Ces effets n'existent qu'en Forward+.
+## Brouillard (option brouillard/mode, « auto » par défaut) : brume exponentielle à perspective
+## aérienne (le lointain prend la couleur du ciel) ; une nappe au ras du sol (hauteur d'échelle de
+## moins de 300 m) est rendue en plus par un FogVolume à décroissance d'altitude, la brume exponentielle
+## étant alors bornée à celle de l'air au-dessus de la nappe (visibilité de 20 km au moins).
+## Rebond du sol (option eclairage/rebond_sol) : le ciel physique de Godot ne fait rayonner sa
+## demi-sphère basse qu'à hauteur de l'horizon × couleur du sol, bien moins qu'un sol ensoleillé
+## (ρ · E / π). Une lumière directionnelle sans ombre, dirigée vers le haut, rend cet éclairement
+## ρ · E aux surfaces tournées vers le bas (dessous des houppiers, des branches) ; E = éclairement
+## horizontal total (soleil + ciel), ρ = albédo du sol du paquet.
 
 const Materials = preload("materials.gd")
 
@@ -21,6 +33,40 @@ var physical := false
 ## Normalisation d'exposition N (valeur de pixel par nit).
 var exposure_norm := 1.0
 var ev100 := 0.0
+
+## Hauteur d'échelle (m) en deçà de laquelle le brouillard est une nappe au ras du sol.
+const GROUND_FOG_MAX_SCALE_M := 300.0
+## Extinction de l'air au-dessus d'une nappe (1/m) : visibilité de 20 km (Koschmieder).
+const HAZE_ABOVE_LAYER := 3.912 / 20000.0
+const AERIAL_PERSPECTIVE := 0.8
+const RAYLEIGH_COLOR := Color(0.22, 0.38, 0.66)
+const FOG_SUN_SCATTER := 0.15
+
+
+## Rendu Forward+ (seul à proposer SSAO, SSIL et le brouillard volumétrique).
+static func forward_plus() -> bool:
+	return String(ProjectSettings.get_setting("rendering/renderer/rendering_method", "forward_plus")) == "forward_plus"
+
+
+func quality() -> String:
+	return String(ctx.opt("rendu/qualite"))
+
+
+## Mode de brouillard effectif : « auto » choisit selon la nappe et le rendu.
+func fog_mode() -> String:
+	var mode := String(ctx.opt("brouillard/mode"))
+	if mode != "auto":
+		return mode
+	return "exponentiel"
+
+
+## Nappe au ras du sol rendue en volume (mode auto, qualité moyenne ou élevée, Forward+).
+func ground_fog_layer(rig: Dictionary) -> bool:
+	var fog: Dictionary = rig.fog
+	if String(ctx.opt("brouillard/mode")) != "auto" or quality() == "bas" or not forward_plus():
+		return false
+	var falloff := float(fog.heightFalloff)
+	return bool(fog.enabled) and float(fog.density) > 0.0 and falloff > 0.0 and 1.0 / falloff < GROUND_FOG_MAX_SCALE_M
 
 
 func _init(p_ctx) -> void:
@@ -51,6 +97,10 @@ func build(manifest: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Lighting"
 	root.add_child(_sun(rig, manifest))
+	if bool(ctx.opt("eclairage/rebond_sol")):
+		var bounce := _ground_bounce(rig)
+		if bounce != null:
+			root.add_child(bounce)
 	var env_node := WorldEnvironment.new()
 	env_node.name = "Environment"
 	env_node.environment = _environment(rig, manifest)
@@ -105,6 +155,35 @@ func _sun(rig: Dictionary, manifest: Dictionary) -> DirectionalLight3D:
 	return sun
 
 
+## Éclairement horizontal total (lux) : soleil projeté sur l'horizontale, plus le ciel.
+static func horizontal_illuminance(rig: Dictionary) -> float:
+	var up := maxf(0.0, vec3(rig.sun.direction).normalized().y)
+	return float(rig.sun.illuminanceLux) * up + float(rig.sky.illuminanceLux)
+
+
+func _ground_bounce(rig: Dictionary) -> DirectionalLight3D:
+	var e := horizontal_illuminance(rig)
+	if e <= 0.0:
+		return null
+	var light := DirectionalLight3D.new()
+	light.name = "GroundBounce"
+	# L'avant (−Z) de la lumière pointe vers le haut : elle éclaire les faces tournées vers le bas.
+	light.transform = Transform3D(basis_facing(Vector3.UP), Vector3.ZERO)
+	var albedo: Array = rig.sky.groundAlbedo
+	light.light_color = Materials.srgb_color(albedo)
+	if physical:
+		light.light_intensity_lux = e
+		light.light_temperature = 6500.0
+		light.light_energy = 1.0
+	else:
+		light.light_energy = exposure_norm * e / PI
+	light.shadow_enabled = false
+	light.light_specular = 0.0
+	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	light.set_meta("terraloom_bounce", {"illuminanceLux": e, "albedo": albedo})
+	return light
+
+
 func _environment(rig: Dictionary, manifest: Dictionary) -> Environment:
 	var env := Environment.new()
 	env.resource_name = "terraloom.environment"
@@ -123,6 +202,9 @@ func _environment(rig: Dictionary, manifest: Dictionary) -> Environment:
 	var flux := 0.0
 	if use_physical:
 		physical_mat = PhysicalSkyMaterial.new()
+		# Couleur de Rayleigh d'un ciel clair, plus saturée que le défaut de Godot (0,3 ; 0,405 ; 0,6),
+		# qui rend un ciel gris-ardoise sous AgX. L'étalonnage ci-dessous intègre cette couleur.
+		physical_mat.rayleigh_color = RAYLEIGH_COLOR
 		physical_mat.turbidity = float(sky_def.turbidity)
 		physical_mat.ground_color = Materials.srgb_color(sky_def.groundAlbedo)
 		flux = physical_sky_flux(physical_mat, to_sun, sun_energy_seen)
@@ -159,11 +241,15 @@ func _environment(rig: Dictionary, manifest: Dictionary) -> Environment:
 	env.glow_intensity = bloom
 	env.glow_bloom = 0.0
 	env.glow_hdr_threshold = 1.0
+	_screen_effects(env)
 	var fog: Dictionary = rig.fog
-	var mode := String(ctx.opt("brouillard/mode"))
+	var mode := fog_mode()
 	var density := float(fog.density)
+	var layer := ground_fog_layer(rig)
 	if bool(fog.enabled) and density > 0.0:
 		if mode == "exponentiel":
+			if layer:
+				density = minf(density, HAZE_ABOVE_LAYER)
 			env.fog_enabled = true
 			env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 			env.fog_light_color = Materials.srgb_color(fog.color)
@@ -172,9 +258,16 @@ func _environment(rig: Dictionary, manifest: Dictionary) -> Environment:
 			env.fog_light_energy = 1.0
 			env.fog_density = density
 			env.fog_sky_affect = clampf(1.0 - exp(-density * float(manifest.world.sizeM)), 0.0, 1.0)
-			env.fog_sun_scatter = 0.0
-			env.fog_aerial_perspective = 0.0
+			# Brume réaliste : le lointain prend la couleur du ciel et s'éclaircit vers le soleil.
+			var realistic := String(ctx.opt("brouillard/mode")) == "auto" and quality() != "bas"
+			env.fog_sun_scatter = FOG_SUN_SCATTER if realistic else 0.0
+			env.fog_aerial_perspective = AERIAL_PERSPECTIVE if realistic else 0.0
 			env.fog_height_density = 0.0
+			if layer:
+				env.volumetric_fog_enabled = true
+				env.volumetric_fog_density = 0.0
+				env.volumetric_fog_albedo = Materials.srgb_color(fog.color)
+				env.volumetric_fog_length = maxf(float(ctx.opt("brouillard/longueur_volumetrique_m")), 1.0)
 		elif mode == "volumetrique":
 			env.volumetric_fog_enabled = true
 			env.volumetric_fog_density = 0.0 if float(fog.heightFalloff) > 0.0 else density
@@ -292,7 +385,8 @@ static func gradient_sky_flux(mat: ProceduralSkyMaterial) -> float:
 ## l'altitude de référence (niveau de la mer, sinon le point le plus bas du terrain).
 func _fog_volume(rig: Dictionary, manifest: Dictionary) -> FogVolume:
 	var fog: Dictionary = rig.fog
-	if String(ctx.opt("brouillard/mode")) != "volumetrique" or not bool(fog.enabled) or float(fog.density) <= 0.0 or float(fog.heightFalloff) <= 0.0:
+	var wanted := fog_mode() == "volumetrique" or ground_fog_layer(rig)
+	if not wanted or not bool(fog.enabled) or float(fog.density) <= 0.0 or float(fog.heightFalloff) <= 0.0:
 		return null
 	var base_y := float(manifest.terrain.minHeightM)
 	if manifest.terrain.seaLevelM != null:
@@ -309,6 +403,22 @@ func _fog_volume(rig: Dictionary, manifest: Dictionary) -> FogVolume:
 	mat.height_falloff = float(fog.heightFalloff)
 	vol.material = mat
 	return vol
+
+
+## Effets d'écran selon la qualité : occlusion ambiante (SSAO) et illumination indirecte (SSIL),
+## réglés pour l'extérieur (rayon de l'ordre du mètre, contact des troncs et des touffes avec le sol).
+func _screen_effects(env: Environment) -> void:
+	var q := quality()
+	env.ssao_enabled = q != "bas"
+	env.ssao_radius = 1.5
+	env.ssao_intensity = 1.6
+	env.ssao_power = 1.5
+	env.ssao_detail = 0.5
+	env.ssao_light_affect = 0.1
+	env.ssil_enabled = q == "eleve"
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 0.8
+	env.sdfgi_enabled = false
 
 
 func _camera_attributes() -> CameraAttributesPhysical:

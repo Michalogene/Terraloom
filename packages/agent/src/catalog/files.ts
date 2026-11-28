@@ -31,7 +31,7 @@ export interface FileStats {
 export function createFileFetcher(
   catalog: CatalogSnapshot,
   origins: ReadonlySet<string>,
-  options: { cache: ContentCache; fetchImpl: typeof fetch; timeoutMs: number; starterFilesDir: string },
+  options: { cache: ContentCache; fetchImpl: typeof fetch; timeoutMs: number; starterFilesDir: string; textures?: ReadonlyMap<string, string> },
 ): { fetchBytes: FetchBytes; stats: FileStats } {
   const stats: FileStats = { verified: 0, builtin: 0, unverified: 0, fromCache: 0, bytes: 0 };
   const count = (data: Uint8Array) => {
@@ -47,6 +47,10 @@ export function createFileFetcher(
     for (const l of a.lods) remember(l.uri, l.sha256);
     for (const map of [a.imposter?.baseColor, a.imposter?.normal]) if (map) remember(map.uri, map.sha256);
   }
+  // Versions complètes des textures retenues (`resolveTextures`) : ces URL exactes, et elles seules,
+  // sont admises hors de l'origine du catalogue, pour l'empreinte annoncée.
+  const textures = options.textures ?? new Map<string, string>();
+  for (const [uri, hash] of textures) known.set(uri, hash);
   const fetchBytes: FetchBytes = async (raw, signal) => {
     if (isStarterFileUri(raw)) {
       const data = readStarterFile(options.starterFilesDir, raw);
@@ -56,7 +60,7 @@ export function createFileFetcher(
       return data;
     }
     const url = safeUrl(raw);
-    if (!url || !origins.has(url.origin)) throw new TerraloomError("catalog.url_invalid", "fichier du catalogue hébergé hors de l'origine autorisée");
+    if (!url || !(origins.has(url.origin) || textures.has(raw))) throw new TerraloomError("catalog.url_invalid", "fichier du catalogue hébergé hors de l'origine autorisée");
     const expected = known.get(raw) ?? null;
     const cached = expected ? options.cache.get(expected) : null;
     const data = cached ?? (await download(url, { fetchImpl: options.fetchImpl, maxBytes: MAX_FILE_BYTES, timeoutMs: options.timeoutMs, signal }));

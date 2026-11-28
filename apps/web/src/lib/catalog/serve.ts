@@ -10,7 +10,7 @@ import { STARTER_FILES } from "@terraloom/starter-catalog";
 /** Dossier des fichiers du socle, depuis `apps/web` (dossier de travail de Next en développement et à la construction). */
 export const STARTER_FILES_DIR = path.join(process.cwd(), "..", "..", "packages", "starter-catalog", "files");
 
-const CONTENT_TYPES: Record<string, string> = { png: "image/png", glb: "model/gltf-binary" };
+const CONTENT_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", glb: "model/gltf-binary" };
 
 /** Chemins de l'index, en segments (paramètres statiques de la route). */
 export function starterFileParams(): Array<{ path: string[] }> {

@@ -16,6 +16,11 @@ export interface DownloadOptions {
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+/**
+ * Identifiant du logiciel, le même pour tous (aucune donnée sur l'utilisateur ni sur son projet) : Poly Haven
+ * demande que chaque logiciel s'identifie par son User-Agent.
+ */
+export const USER_AGENT = "terraloom-agent";
 
 /** URL acceptable pour un téléchargement, ou null. */
 export function safeUrl(raw: string): URL | null {
@@ -37,7 +42,7 @@ export async function download(url: URL, options: DownloadOptions): Promise<Uint
   const name = `${url.host}${url.pathname}`;
   const tooLarge = () => new TerraloomError("catalog.too_large", `${name} dépasse ${options.maxBytes} octets`);
   try {
-    const response = await options.fetchImpl(url, { signal, redirect: "error", credentials: "omit", referrerPolicy: "no-referrer" });
+    const response = await options.fetchImpl(url, { signal, redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", headers: { "User-Agent": USER_AGENT } });
     if (!response.ok) throw new TerraloomError("catalog.unreachable", `${name} : réponse HTTP ${response.status}`);
     if (Number(response.headers.get("content-length") ?? "0") > options.maxBytes) {
       await response.body?.cancel();

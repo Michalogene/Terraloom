@@ -365,7 +365,9 @@ export const TASK_RESULT_SCHEMAS = {
     recipe: AssetRecipeSchema,
     report: AssetValidationReportSchema,
   }),
-  "material.define": z.object({ item: MaterialDefSchema }),
+  // Les versions complètes (`files`, contrats 2.1.0) ne sont jamais écrites par une IA : elles viennent de
+  // la chaîne de confiance. Le résultat de la tâche garde la forme 2.0.
+  "material.define": z.object({ item: MaterialDefSchema.omit({ files: true }) }),
   "biome.author": z.object({ item: BiomeRuleSchema }),
   "stylekit.author": z.object({ item: StyleKitSchema }),
   "lighting.author": z.object({ item: LightingPresetSchema }),

@@ -105,6 +105,49 @@ export const AlphaModeSchema = z.enum(["opaque", "mask"]);
 export type AlphaMode = z.infer<typeof AlphaModeSchema>;
 
 /**
+ * Fichier hors du dépôt, désigné par son adresse et vérifié par son contenu (ARCHITECTURE.md §2.4) :
+ * octets publiés tels quels par l'éditeur d'une source CC0 (niveau N1) ou par Terraloom (niveau N2).
+ * Un fichier dont la taille ou l'empreinte diffère est refusé. [contrats 2.1.0]
+ */
+export const FileRefSchema = z.object({
+  /** URL absolue en https. */
+  uri: z.string().regex(/^https:\/\/[^\s/?#]+\/\S*$/, "URL https absolue attendue"),
+  sha256: Sha256Schema,
+  /** Taille exacte en octets. */
+  bytes: z.number().int().positive(),
+});
+export type FileRef = z.infer<typeof FileRefSchema>;
+
+/** Une version d'une carte de texture, à une résolution donnée (côté le plus long, en pixels). */
+export const TextureFileSchema = FileRefSchema.extend({
+  resolutionPx: z.number().int().positive().max(16384),
+});
+export type TextureFile = z.infer<typeof TextureFileSchema>;
+
+/** Versions complètes d'une carte, par résolution strictement croissante. [contrats 2.1.0] */
+export const MaterialMapFilesSchema = z.object({
+  full: z
+    .array(TextureFileSchema)
+    .min(1)
+    .max(6)
+    .refine((list) => list.every((f, i) => i === 0 || f.resolutionPx > (list[i - 1] as TextureFile).resolutionPx), "résolutions strictement croissantes attendues"),
+});
+export type MaterialMapFiles = z.infer<typeof MaterialMapFilesSchema>;
+
+/** Cartes d'un matériau qui ont des versions complètes (les autres n'existent qu'en aperçu, dans `maps`). */
+export const MaterialFilesSchema = z.strictObject({
+  baseColor: MaterialMapFilesSchema.optional(),
+  normal: MaterialMapFilesSchema.optional(),
+  orm: MaterialMapFilesSchema.optional(),
+  height: MaterialMapFilesSchema.optional(),
+  emissive: MaterialMapFilesSchema.optional(),
+});
+export type MaterialFiles = z.infer<typeof MaterialFilesSchema>;
+
+/** Préfixes des classes PBR des surfaces naturelles : jamais de texture procédurale (§2.4). */
+export const NATURAL_PBR_FAMILIES = ["bark", "foliage", "ground", "rock"] as const;
+
+/**
  * Matériau PBR externe (textures CC0 type ambientCG / Poly Haven), lié aux assets par `pbrClass`.
  * Convention de textures : baseColor sRGB (alpha = couverture si `alphaMode` = mask) ; normal OpenGL (+Y) ;
  * ORM = R:occlusion G:rugosité B:métal.
@@ -114,6 +157,10 @@ export const MaterialDefSchema = z.object({
   title: z.string().min(1),
   /** Classe sémantique "famille.variante" (ex. "wood.planks", "stone.masonry", "ground.grass"). */
   pbrClass: SlugSchema,
+  /**
+   * Cartes utilisées par défaut : des APERÇUS légers (niveau N0, 512 px au plus pour le socle) qui
+   * suffisent à tout rendu, sans réseau. Les versions complètes sont dans `files`.
+   */
   maps: z.object({
     baseColor: z.string().nullable(),
     normal: z.string().nullable(),
@@ -142,6 +189,12 @@ export const MaterialDefSchema = z.object({
     url: z.string().nullable(),
     license: LicenseSchema,
   }),
+  /**
+   * Versions complètes des cartes (niveau N1 ou N2), téléchargées à la demande par l'agent et
+   * vérifiées par leur contenu ; une carte sans aperçu dans `maps` n'en a pas besoin. Absent : les
+   * aperçus de `maps` sont les seules cartes. [contrats 2.1.0, facultatif]
+   */
+  files: MaterialFilesSchema.optional(),
 });
 export type MaterialDef = z.infer<typeof MaterialDefSchema>;
 
