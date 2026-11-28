@@ -127,7 +127,7 @@ function restrictFiles(snapshot: CatalogSnapshot, url: URL): { catalog: CatalogS
   }));
   const materials: MaterialDef[] = snapshot.materials.map((m) => ({
     ...m,
-    maps: { baseColor: keep(m.maps.baseColor), normal: keep(m.maps.normal), orm: keep(m.maps.orm), height: keep(m.maps.height), emissive: keep(m.maps.emissive) },
+    maps: { baseColor: keep(m.maps.baseColor), normal: keep(m.maps.normal), orm: keep(m.maps.orm), height: keep(m.maps.height), emissive: keep(m.maps.emissive), ...(m.maps.opacity !== undefined ? { opacity: keep(m.maps.opacity) } : {}) },
   }));
   return { catalog: { ...snapshot, baseUrl: baseOk ? snapshot.baseUrl : "", assets, materials }, origins };
 }

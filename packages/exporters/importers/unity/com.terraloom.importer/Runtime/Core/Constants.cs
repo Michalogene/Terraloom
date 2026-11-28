@@ -4,14 +4,16 @@
 
 namespace Terraloom.Importer.Core
 {
-    /// <summary>Constantes du format <c>terraloom.world</c> 2.0 lues par l'importeur.</summary>
+    /// <summary>Constantes du format <c>terraloom.world</c> 2.x lues par l'importeur.</summary>
     public static class TerraloomConstants
     {
         public const string ImporterName = "terraloom-unity-importer";
         public const string ImporterVersion = "0.2.0";
 
         public const string Format = "terraloom.world";
-        public const string FormatVersion = "2.0";
+        public const string FormatVersion = "2.1";
+        /// <summary>Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol, ignoré ici).</summary>
+        public static readonly string[] ReadableFormatVersions = { "2.0", "2.1" };
         public const string ManifestName = "world.json";
         /// <summary>Version majeure des contrats acceptée (CONTRACTS_VERSION « 2.x.y »).</summary>
         public const int ContractsMajor = 2;
@@ -24,7 +26,9 @@ namespace Terraloom.Importer.Core
         public const string HeightmapEncoding = "r16-le";
         public const int R16Max = 65535;
         public const int MaxTerrainLayers = 8;
-        public static readonly string[] MaterialMaps = { "baseColor", "normal", "orm", "height", "emissive" };
+        public static readonly string[] MaterialMaps = { "baseColor", "normal", "orm", "height", "emissive", "opacity" };
+        /// <summary>Cartes facultatives (contrats 2.2.0) : absentes d'un manifeste plus ancien ; la couverture n'est pas lue ici.</summary>
+        public static readonly string[] OptionalMaterialMaps = { "opacity" };
         public static readonly string[] AlphaModes = { "opaque", "mask" };
         public static readonly string[] UvModes = { "metric", "atlas" };
         public static readonly string[] ProxyPrimitives = { "box", "cylinder", "cone", "sphere", "prism" };

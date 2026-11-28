@@ -4,12 +4,15 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ASSET_STANDARD, CatalogSnapshotSchema, WorldSolutionSchema, lodChainIssues, validateBlueprintReferences } from "@terraloom/contracts";
-import type { AssetManifest, CatalogSnapshot, MapBlueprint } from "@terraloom/contracts";
+import type { AssetManifest, BiomeRule, CatalogSnapshot, MapBlueprint, MaterialDef } from "@terraloom/contracts";
 import { MOCK_BLUEPRINT, MOCK_CATALOG } from "@terraloom/contracts/mocks";
 import { createWorldSolver, hashCanonical } from "@terraloom/world-solver";
 import { biomeIssues, lightingIssues, styleKitIssues } from "../../contributor-cli/src/executors/rules";
 import { materialIssues } from "../../contributor-cli/src/executors/material";
-import { STARTER_CATALOG, STARTER_FILES, STARTER_VERSION, isStarterFileUri, isStarterOnly, mergeWithStarter, parseCatalogVersion, starterFile, starterFilePath } from "../src/index";
+import { STARTER_CATALOG, STARTER_FILES, STARTER_VERSION, isStarterFileUri, isStarterOnly, mergeWithStarter, parseCatalogVersion, starterFile, starterFilePath, starterFileUri } from "../src/index";
+
+/** Matériaux du couvert de sol (lot 3B). */
+const COVER_MATERIALS = ["bark.branch.dry", "foliage.fern.green", "foliage.grass.meadow", "foliage.moss.green"];
 
 const EMPTY: CatalogSnapshot = { ...STARTER_CATALOG, version: "0123abcd", baseUrl: "https://cdn.example/", assets: [], materials: [], biomes: [], styleKits: [], lightingPresets: [], generators: [] };
 
@@ -74,8 +77,8 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "728e738b6188448c897c462ec0663746d448b985b2553d7a28490ec48685006c",
-        "version": "starter-4",
+        "hash": "3692791e5c1314a26e33ac5cf7d6f56674c00450d614b0743e87e716b7f683ca",
+        "version": "starter-5",
       }
     `);
   });
@@ -158,13 +161,25 @@ describe("fichiers livrés avec le socle", () => {
 
   it("surfaces naturelles texturées : des scans CC0, versions complètes N1 en 1K et 2K à côté de chaque aperçu", () => {
     const textured = STARTER_CATALOG.materials.filter((m) => Object.values(m.maps).some((u) => u !== null));
-    expect(textured.map((m) => m.id).sort()).toEqual(["bark.oak.rough", "foliage.broadleaf.green", "ground.dirt.packed", "ground.forest.litter", "ground.grass.meadow", "ground.rock.granite"]);
+    expect(textured.map((m) => m.id).sort()).toEqual([
+      "bark.branch.dry",
+      "bark.oak.rough",
+      "foliage.broadleaf.green",
+      "foliage.fern.green",
+      "foliage.grass.meadow",
+      "foliage.moss.green",
+      "ground.dirt.packed",
+      "ground.forest.litter",
+      "ground.grass.meadow",
+      "ground.rock.granite",
+    ]);
     for (const m of textured) {
       expect(m.source.provider, m.id).not.toBe("procedural");
       if (m.id === "foliage.broadleaf.green") {
         expect(m.files, m.id).toBeUndefined();
         continue;
       }
+      if (COVER_MATERIALS.includes(m.id)) continue; // contrôlés plus bas (couvert de sol)
       for (const map of ["baseColor", "normal", "orm"] as const) {
         expect(m.maps[map], `${m.id}/${map}`).not.toBeNull();
         const full = m.files?.[map]?.full ?? [];
@@ -172,6 +187,41 @@ describe("fichiers livrés avec le socle", () => {
         for (const f of full) expect(f.uri, `${m.id}/${map}`).toMatch(/^https:\/\/dl\.polyhaven\.org\/file\/ph-assets\/Textures\/jpg\/[12]k\//);
       }
     }
+  });
+
+  // ---- lot 3B : couvert de sol 3D
+  it("couvert de sol : textures de modèles Poly Haven (couleur, couverture, ORM) en 1K et 2K, aperçu de couverture en PNG", () => {
+    for (const id of COVER_MATERIALS) {
+      const m = STARTER_CATALOG.materials.find((x) => x.id === id) as MaterialDef;
+      expect(m.source.provider, id).toBe("polyhaven");
+      const maps = id === "bark.branch.dry" ? (["baseColor", "orm"] as const) : (["baseColor", "opacity", "orm"] as const);
+      for (const map of maps) {
+        expect(m.maps[map], `${id}/${map}`).toBe(starterFileUri(`materials/${id}/${map}.${map === "opacity" ? "png" : "jpg"}`));
+        const full = m.files?.[map]?.full ?? [];
+        expect(full.map((f) => f.resolutionPx), `${id}/${map}`).toEqual([1024, 2048]);
+        for (const f of full) expect(f.uri, `${id}/${map}`).toMatch(/^https:\/\/dl\.polyhaven\.org\/file\/ph-assets\/Models\/jpg\/[12]k\/[a-z0-9_]+\/[a-z0-9_]+\.jpg$/);
+      }
+      if (id !== "bark.branch.dry") expect([m.alphaMode, m.doubleSided, m.translucency > 0], id).toEqual(["mask", true, true]);
+    }
+  });
+
+  it("couvert de sol : maillages générés dans le budget vegetation_ground, un seul LOD, sans ombre, jamais dispersés", () => {
+    const cover = STARTER_CATALOG.assets.filter((a) => a.tags.includes("groundcover"));
+    expect(cover.map((a) => a.id).sort()).toEqual(["starter.cover.fern", "starter.cover.grass_clump", "starter.cover.grass_tuft", "starter.cover.moss", "starter.cover.twigs"]);
+    for (const a of cover) {
+      expect(a.category, a.id).toBe("vegetation_ground");
+      expect(a.lods.length, a.id).toBe(1);
+      expect(a.lods[0]!.triangles, a.id).toBeLessThanOrEqual(ASSET_STANDARD.maxTriangles.vegetation_ground);
+      expect(starterFile(a.lods[0]!.uri), a.id).not.toBeNull();
+      expect(a.castShadows, a.id).toBe(false);
+      for (const s of a.materialSlots) expect([s.uvMode, STARTER_CATALOG.materials.some((m) => m.id === s.defaultMaterialId)], a.id).toEqual(["atlas", true]);
+    }
+    for (const b of STARTER_CATALOG.biomes)
+      for (const l of b.scatterLayers) expect(l.assetTags.includes("groundcover") || l.assetIds.some((id) => id.startsWith("starter.cover.")), `${b.id}/${l.id}`).toBe(false);
+    const forest = STARTER_CATALOG.biomes.find((b) => b.id === "temperate_forest") as BiomeRule;
+    expect((forest.coverLayers ?? []).map((l) => l.channel)).toEqual(["grass", "fern", "debris", "moss"]);
+    for (const l of forest.coverLayers ?? []) for (const id of l.assetIds) expect(cover.some((a) => a.id === id), id).toBe(true);
+    expect(forest.terrainLayers.find((r) => r.materialId === "ground.forest.litter")?.role).toBe("canopy");
   });
 });
 

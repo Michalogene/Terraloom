@@ -163,6 +163,51 @@ export function calibrationLayerAt(x: number, z: number): number {
   return 0;
 }
 
+// =====================================================================================
+// couvert de sol (format 2.1) : variante du monde de calibration
+// =====================================================================================
+
+/**
+ * Couvert de calibration : « graminées » = la flèche, à densité pleine sur le quadrant nord-est
+ * (la colline : les individus suivent le relief), « mousse » = la boîte repère (sans maillage :
+ * l'importeur la signale et ne la pose pas), sur le quadrant sud-ouest. Rien ailleurs.
+ */
+export const CALIBRATION_COVER = {
+  grass: { assetId: CALIBRATION_ARROW_ID, densityPerM2: 0.8 },
+  moss: { assetId: CALIBRATION_MARKER_ID, densityPerM2: 0.5 },
+} as const;
+
+/** Densité 0..255 du couvert de calibration (canal graminées, canal mousse) en un point. */
+export function calibrationCoverAt(x: number, z: number): { grass: number; moss: number } {
+  return { grass: x >= 0 && z < 0 ? 255 : 0, moss: x < 0 && z >= 0 ? 255 : 0 };
+}
+
+/** Le monde de calibration avec son couvert de sol (sur la grille du splat). */
+export function withCalibrationCover(solution: WorldSolution): WorldSolution {
+  const { sizeM, splatResolution: n } = CALIBRATION_WORLD;
+  const density = new Uint8Array(n * n * 4);
+  for (let row = 0; row < n; row++)
+    for (let col = 0; col < n; col++) {
+      const c = calibrationCoverAt(-sizeM / 2 + ((col + 0.5) / n) * sizeM, -sizeM / 2 + ((row + 0.5) / n) * sizeM);
+      density[(row * n + col) * 4] = c.grass;
+      density[(row * n + col) * 4 + 3] = c.moss;
+    }
+  return {
+    ...solution,
+    terrain: {
+      ...solution.terrain,
+      cover: {
+        resolution: n,
+        layers: [
+          { channel: "grass", assetIds: [CALIBRATION_COVER.grass.assetId], densityPerM2: CALIBRATION_COVER.grass.densityPerM2 },
+          { channel: "moss", assetIds: [CALIBRATION_COVER.moss.assetId], densityPerM2: CALIBRATION_COVER.moss.densityPerM2 },
+        ],
+        density,
+      },
+    },
+  };
+}
+
 function buildTerrain(): WorldSolution["terrain"] {
   const { sizeM, resolution, splatResolution } = CALIBRATION_WORLD;
   const half = sizeM / 2;

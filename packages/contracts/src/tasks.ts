@@ -367,8 +367,10 @@ export const TASK_RESULT_SCHEMAS = {
   }),
   // Les versions complètes (`files`, contrats 2.1.0) ne sont jamais écrites par une IA : elles viennent de
   // la chaîne de confiance. Le résultat de la tâche garde la forme 2.0.
-  "material.define": z.object({ item: MaterialDefSchema.omit({ files: true }) }),
-  "biome.author": z.object({ item: BiomeRuleSchema }),
+  // File de tâches gelée : forme 2.1 du matériau (ni `files`, ni carte `opacity` des contrats 2.2.0).
+  "material.define": z.object({ item: MaterialDefSchema.omit({ files: true }).extend({ maps: MaterialDefSchema.shape.maps.omit({ opacity: true }) }) }),
+  // File de tâches gelée : la tâche garde la forme 2.1 du biome, sans couvert de sol (contrats 2.2.0).
+  "biome.author": z.object({ item: BiomeRuleSchema.omit({ coverLayers: true }) }),
   "stylekit.author": z.object({ item: StyleKitSchema }),
   "lighting.author": z.object({ item: LightingPresetSchema }),
   "generator.author": z.object({

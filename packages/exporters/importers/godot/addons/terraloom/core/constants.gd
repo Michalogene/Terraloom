@@ -4,10 +4,12 @@ extends RefCounted
 ## Vérifiées contre les contrats par packages/exporters/test/godot.test.ts.
 
 const IMPORTER_NAME := "terraloom-godot-importer"
-const IMPORTER_VERSION := "0.3.0"
+const IMPORTER_VERSION := "0.4.0"
 
 const FORMAT := "terraloom.world"
-const FORMAT_VERSION := "2.0"
+const FORMAT_VERSION := "2.1"
+## Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol).
+const READABLE_FORMAT_VERSIONS: Array[String] = ["2.0", "2.1"]
 const MANIFEST_NAME := "world.json"
 ## Version majeure des contrats acceptée (CONTRACTS_VERSION "2.x.y").
 const CONTRACTS_MAJOR := 2
@@ -20,7 +22,12 @@ const COLLISION_TYPES: Array[String] = ["none", "box", "capsule", "convex", "tri
 const HEIGHTMAP_ENCODING := "r16-le"
 const R16_MAX := 65535
 const MAX_TERRAIN_LAYERS := 8
-const MATERIAL_MAPS: Array[String] = ["baseColor", "normal", "orm", "height", "emissive"]
+const MATERIAL_MAPS: Array[String] = ["baseColor", "normal", "orm", "height", "emissive", "opacity"]
+## Cartes facultatives (contrats 2.2.0) : absentes d'un manifeste plus ancien.
+const OPTIONAL_MATERIAL_MAPS: Array[String] = ["opacity"]
+## Canaux du couvert de sol, dans l'ordre RGBA de terrain/cover_0.png (COVER_CHANNELS).
+const COVER_CHANNELS: Array[String] = ["grass", "fern", "debris", "moss"]
+const COVER_MAX_DENSITY_PER_M2 := 64
 const ALPHA_MODES: Array[String] = ["opaque", "mask"]
 const UV_MODES: Array[String] = ["metric", "atlas"]
 const PROXY_PRIMITIVES: Array[String] = ["box", "cylinder", "cone", "sphere", "prism"]

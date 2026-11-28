@@ -8,6 +8,7 @@ extends RefCounted
 ##    en sRGB pour `albedo_color`, que Godot linéarise) ;
 ##  - normal OpenGL (+Y) -> normal_texture (convention native de Godot) ;
 ##  - ORM (R occlusion, G rugosité, B métal) -> orm_texture, rugosité et métal à 1 (multiplicateurs) ;
+##  - opacity (contrats 2.2.0, facultative) -> alpha de albedo_texture (canal R de la carte) ;
 ##  - emissive -> emission_texture ; height ignorée (pas de parallaxe : coûteux et sans réglage
 ##    d'échelle dans le contrat) ;
 ##  - UV selon l'emplacement (`materialBindings[].uvMode`) : « metric » (UV en mètres, C9)
@@ -72,13 +73,38 @@ func image_for(material_id: String, map: String) -> Image:
 
 func _texture(material_id: String, map: String, kind: int) -> Texture2D:
 	var d: Variant = defs.get(material_id)
-	var key := "%s|%d" % [d.maps.get(map), kind]
+	# Couverture publiée à part (contrats 2.2.0, `maps.opacity`) : elle remplace l'alpha de baseColor.
+	var opacity_uri: Variant = d.maps.get("opacity") if map == "baseColor" else null
+	var key := "%s|%s|%d" % [d.maps.get(map), opacity_uri, kind]
 	if _textures.has(key):
 		return _textures[key]
 	var img := image_for(material_id, map)
+	if img != null and opacity_uri != null:
+		var cover := image_for(material_id, "opacity")
+		if cover != null:
+			img = with_opacity(img, cover)
 	var tex: Texture2D = textures.make_texture(img, kind) if img != null else null
 	_textures[key] = tex
 	return tex
+
+
+## Copie RGBA8 de `color` dont l'alpha est le canal rouge de `opacity` (mis à la taille de `color`).
+static func with_opacity(color: Image, opacity: Image) -> Image:
+	var out := color.duplicate() as Image
+	if out.is_compressed():
+		out.decompress()
+	out.convert(Image.FORMAT_RGBA8)
+	var a := opacity.duplicate() as Image
+	if a.is_compressed():
+		a.decompress()
+	a.convert(Image.FORMAT_RGBA8)
+	if a.get_width() != out.get_width() or a.get_height() != out.get_height():
+		a.resize(out.get_width(), out.get_height(), Image.INTERPOLATE_BILINEAR)
+	var dst := out.get_data()
+	var src := a.get_data()
+	for i in range(0, dst.size(), 4):
+		dst[i + 3] = src[i]
+	return Image.create_from_data(out.get_width(), out.get_height(), false, Image.FORMAT_RGBA8, dst)
 
 
 ## Matériau Godot d'un id de la palette pour un mode UV (mis en cache), ou null si l'id est inconnu.

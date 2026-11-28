@@ -2,7 +2,7 @@
  * Matériaux, biomes, kit architectural et ambiances de départ. Les identifiants de biomes et de styles
  * sont ceux de la taxonomie (supabase/schema.sql §12) ; une entrée publiée du même identifiant l'emporte.
  */
-import type { BiomeRule, Color, LightingPreset, MaterialDef, Range, ScatterLayer, StyleKit, TerrainLayerRule } from "@terraloom/contracts";
+import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterLayer, StyleKit, TerrainLayerRule } from "@terraloom/contracts";
 import { starterFileUri } from "./files";
 import { STARTER_SCAN_FILES, STARTER_SCAN_MEANS } from "./sources.generated";
 
@@ -29,7 +29,7 @@ function material(id: string, title: string, pbrClass: string, baseColor: Color,
   };
 }
 
-type MapName = "baseColor" | "normal" | "orm";
+type MapName = "baseColor" | "normal" | "orm" | "opacity";
 
 /**
  * Matériau texturé par un scan CC0 (ARCHITECTURE.md §2.4) : aperçus N0 livrés avec le socle
@@ -54,6 +54,8 @@ function scanned(m: MaterialDef, maps: Partial<Record<MapName, "jpg" | "png">>, 
 }
 
 const JPG3 = { baseColor: "jpg", normal: "jpg", orm: "jpg" } as const;
+/** Couvert de sol : couleur et ORM en JPG, couverture en PNG gris (aperçu sans perte). */
+const COVER_MAPS = { baseColor: "jpg", opacity: "png", orm: "jpg" } as const;
 const polyhaven = (slug: string): MaterialDef["source"] => ({ provider: "polyhaven", url: `https://polyhaven.com/a/${slug}`, license: "CC0-1.0" });
 
 export const STARTER_MATERIALS: MaterialDef[] = [
@@ -69,6 +71,16 @@ export const STARTER_MATERIALS: MaterialDef[] = [
   scanned(material("ground.dirt.packed", "Terre battue", "ground.dirt", [0.474, 0.264, 0.129], 0.92, 0, 2.07), JPG3, 2048, polyhaven("dirt_floor")),
   material("ground.sand.dune", "Sable", "ground.sand", [0.62, 0.49, 0.3], 0.97, 0, 4),
   material("ground.mud.marsh", "Vase", "ground.dirt", [0.14, 0.12, 0.08], 0.7, 0, 3),
+  // couvert de sol 3D (lot 3B) : textures de modèles Poly Haven (couleur, couverture « Alpha », ARM), atlas
+  // visés tels quels par les cartes générées (UV `atlas`) ; aperçus 512 px dans le socle, JPG 1K et 2K chez l'éditeur.
+  // « Grass Medium 01 » (Rob Tuytel, Rico Cilliers) : couleur VERTE (« dry_diff », sèche, gardée en réserve).
+  { ...scanned(material("foliage.grass.meadow", "Herbe des prés", "foliage.grass", [0.1, 0.16, 0.04], 0.75, 0, 1), COVER_MAPS, 2048, polyhaven("grass_medium_01")), translucency: 0.45 },
+  // « Fern 02 ».
+  { ...scanned(material("foliage.fern.green", "Fougère", "foliage.fern", [0.08, 0.15, 0.03], 0.7, 0, 1), COVER_MAPS, 2048, polyhaven("fern_02")), translucency: 0.4 },
+  // « Moss 01 ».
+  { ...scanned(material("foliage.moss.green", "Mousse", "foliage.moss", [0.09, 0.13, 0.03], 0.85, 0, 1), COVER_MAPS, 2048, polyhaven("moss_01")), translucency: 0.25 },
+  // « Dry Branches Medium 01 » : écorce de branches mortes (brindilles du couvert).
+  scanned(material("bark.branch.dry", "Branches mortes", "bark.branch", [0.1, 0.08, 0.06], 0.9, 0, 1), { baseColor: "jpg", orm: "jpg" }, 2048, polyhaven("dry_branches_medium_01")),
   // bâti et végétation
   material("wood.planks.aged", "Planches vieillies", "wood.planks", [0.33, 0.21, 0.12], 0.8, 0, 2),
   material("stone.masonry.rough", "Maçonnerie brute", "stone.masonry", [0.45, 0.43, 0.4], 0.88, 0, 2.5),
@@ -95,6 +107,11 @@ function layer(id: string, assetTags: string[], densityPerHa: number, minSpacing
   return { id, assetTags, assetIds: [], densityPerHa, minSpacingM, priority, clustering: 0.5, slopeDeg: [0, 35], altitudeM: null, moisture: null, avoid: { roadsM: 2, buildingsM: 3, waterM: 1 }, ...o };
 }
 const TREES = { avoid: { roadsM: 4, buildingsM: 6, waterM: 3 } };
+
+/** Couche de couvert de sol (lot 3B) : densité en individus par m², sols, bandes de pente, d'humidité et d'ombre. */
+function cover(channel: CoverLayer["channel"], assetIds: string[], densityPerM2: number, groundRoles: CoverLayer["groundRoles"], o: Partial<CoverLayer> = {}): CoverLayer {
+  return { channel, assetIds, densityPerM2, groundRoles, slopeDeg: [0, 35], moisture: null, canopy: [0, 1], avoid: { roadsM: 0.5, waterM: 0.6 }, ...o };
+}
 const ROCKS: Partial<ScatterLayer> = { slopeDeg: [6, 50], avoid: { roadsM: 2, buildingsM: 4, waterM: 0 } };
 
 export const STARTER_BIOMES: BiomeRule[] = [
@@ -103,12 +120,20 @@ export const STARTER_BIOMES: BiomeRule[] = [
     title: "Forêt tempérée",
     description: "Chênaie claire mêlée de bouleaux, sous-bois de noisetiers, de plaine et de colline.",
     climate: { temperatureC: [4, 20], moisture: [0.35, 0.85], altitudeM: [0, 900] },
-    terrainLayers: [ground("ground.grass.meadow", "base"), ground("ground.forest.litter", "wet", 0.8), ground("ground.rock.granite", "slope", 1, [26, 90]), ground("ground.dirt.packed", "path")],
+    // Litière sous les houppiers (rôle `canopy`, d'après les arbres posés), prairie ailleurs.
+    terrainLayers: [ground("ground.grass.meadow", "base"), ground("ground.forest.litter", "canopy"), ground("ground.rock.granite", "slope", 1, [26, 90]), ground("ground.dirt.packed", "path")],
     scatterLayers: [
       layer("canopy", ["tree", "broadleaf"], 170, 5, 100, { ...TREES, clustering: 0.55, slopeDeg: [0, 32], moisture: [0.3, 1] }),
       layer("understory", ["bush", "understory"], 80, 2.2, 50, { clustering: 0.7 }),
-      layer("grass", ["grass", "tuft"], 60, 1.4, 20, { clustering: 0.6 }),
       layer("stones", ["rock"], 20, 3, 80, { ...ROCKS, clustering: 0.4 }),
+    ],
+    // Couvert de sol 3D : herbe au soleil, fougères en lisière et sous-bois, brindilles et mousse à l'ombre.
+    // Sous les houppiers, fougères + mousse + brindilles ≈ 7 individus/m², comme l'herbe de la prairie.
+    coverLayers: [
+      cover("grass", ["starter.cover.grass_clump", "starter.cover.grass_tuft"], 10, ["base"], { slopeDeg: [0, 32], canopy: [0, 0.45], avoid: { roadsM: 0.3, waterM: 0.6 } }),
+      cover("fern", ["starter.cover.fern"], 2.8, ["base", "canopy"], { slopeDeg: [0, 38], moisture: [0.3, 1], canopy: [0.25, 1], avoid: { roadsM: 0.8, waterM: 0.8 } }),
+      cover("debris", ["starter.cover.twigs"], 1.1, ["canopy"], { canopy: [0.35, 1], avoid: { roadsM: 0.3, waterM: 1 } }),
+      cover("moss", ["starter.cover.moss"], 4, ["canopy", "slope"], { slopeDeg: [0, 55], moisture: [0.35, 1], canopy: [0.35, 1], avoid: { roadsM: 0.3, waterM: 0.3 } }),
     ],
     ambience: { fogDensityScale: 1.1, tint: null },
   },

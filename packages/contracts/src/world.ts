@@ -15,7 +15,7 @@ import {
   Vec3Schema,
   WeatherSchema,
 } from "./core";
-import { AssetManifestSchema, MaterialDefSchema } from "./catalog";
+import { AssetManifestSchema, COVER_CHANNELS, CoverChannelSchema, MaterialDefSchema } from "./catalog";
 import { RoadClassSchema, SettlementKindSchema } from "./blueprint";
 
 // =====================================================================================
@@ -28,7 +28,30 @@ import { RoadClassSchema, SettlementKindSchema } from "./blueprint";
  *  - x = -sizeM/2 + col * sizeM/(resolution-1) ; z = -sizeM/2 + row * sizeM/(resolution-1)
  *  - `splat[(row * splatResolution + col) * layers.length + k]` = poids 0..255 de la couche k
  *  - `biomeMap[row * splatResolution + col]` = index dans `biomeIds`
+ *  - `cover.density[(row * cover.resolution + col) * 4 + k]` = densité 0..255 du canal COVER_CHANNELS[k],
+ *    rapportée à `cover.layers[…].densityPerM2` du canal (même grille que le splat)
  */
+
+/**
+ * Couvert de sol 3D [contrats 2.2.0] : densités, jamais de positions. Par canal, les assets
+ * (union sur les biomes, 4 au plus) et la densité maximale, qui correspond à la valeur 255.
+ */
+export const TerrainCoverSchema = z
+  .object({
+    resolution: z.number().int().min(2),
+    layers: z
+      .array(z.object({ channel: CoverChannelSchema, assetIds: z.array(SlugSchema).min(1).max(4), densityPerM2: z.number().positive().max(64) }))
+      .max(COVER_CHANNELS.length),
+    density: z.instanceof(Uint8Array),
+  })
+  .superRefine((c, ctx) => {
+    if (c.density.length !== c.resolution * c.resolution * 4)
+      ctx.addIssue({ code: "custom", message: "density.length doit valoir resolution² × 4", path: ["density"] });
+    if (new Set(c.layers.map((l) => l.channel)).size !== c.layers.length)
+      ctx.addIssue({ code: "custom", message: "un canal de couvert au plus par couche", path: ["layers"] });
+  });
+export type TerrainCover = z.infer<typeof TerrainCoverSchema>;
+
 export const TerrainSchema = z
   .object({
     sizeM: z.number().positive(),
@@ -43,6 +66,8 @@ export const TerrainSchema = z
     splat: z.instanceof(Uint8Array),
     biomeIds: z.array(SlugSchema).min(1).max(255),
     biomeMap: z.instanceof(Uint8Array),
+    /** Absent ou null : aucun couvert. [contrats 2.2.0, facultatif] */
+    cover: TerrainCoverSchema.nullable().optional(),
   })
   .superRefine((t, ctx) => {
     if (t.heights.length !== t.resolution * t.resolution)

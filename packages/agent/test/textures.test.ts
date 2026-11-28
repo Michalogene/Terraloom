@@ -69,6 +69,19 @@ describe("textures complètes (N1)", () => {
     expect(again.report).toMatchObject({ full: 2, fromCache: 2, downloadedBytes: 0, preview: 0 });
   });
 
+  it("couverture publiée à part (`opacity`, contrats 2.2.0) : résolue comme les autres cartes", async () => {
+    const ALPHA = bytes("couverture 2k");
+    const UM = (name: string) => `https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/x/${name}`;
+    const grass = STARTER_CATALOG.materials.find((m) => m.id === "foliage.grass.meadow") as MaterialDef;
+    expect(grass.maps.opacity).toMatch(/^terraloom-starter:materials\/foliage\.grass\.meadow\/opacity\.png$/);
+    const world = worldWith({ "foliage.grass.meadow": { ...grass, files: { opacity: { full: [ref(UM("a_2k.jpg"), ALPHA, 2048)] } } } });
+    const r = await resolveTextures(world, { cache: new ContentCache(tempDir("cache")), fetchImpl: fakeNetwork({ [UM("a_2k.jpg")]: ALPHA }).fetchImpl, timeoutMs: 5000, quality: "2k" });
+    const out = r.world.palette.materials["foliage.grass.meadow"] as MaterialDef;
+    expect(out.maps.opacity).toBe(UM("a_2k.jpg"));
+    expect(out.maps.baseColor).toBe(grass.maps.baseColor); // pas de version complète décrite ici : l'aperçu reste
+    expect(r.report.full).toBe(1);
+  });
+
   it("qualité 1k : la version 1K ; une carte qui n'existe qu'en 2K prend celle-ci", async () => {
     const r = await resolveTextures(sample(), { cache: new ContentCache(tempDir("cache")), fetchImpl: network().fetchImpl, timeoutMs: 5000, quality: "1k" });
     const grass = r.world.palette.materials["ground.grass.meadow"] as MaterialDef;

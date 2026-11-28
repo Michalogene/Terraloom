@@ -94,7 +94,8 @@ export function biomeExecutor(services: ExecutorServices): TaskExecutor {
     const tags = [...new Set(payload.availableAssetTags)].sort();
     const refs: BiomeReferences = { materialIds: new Set(materials), assetTags: new Set(tags), assetIds: new Set() };
     const shape = BiomeRuleSchema.shape;
-    const draft = BiomeRuleSchema.omit({ id: true }).extend({
+    // Le couvert de sol (contrats 2.2.0) n'est pas rédigé par cette tâche : il reste hors du schéma.
+    const draft = BiomeRuleSchema.omit({ id: true, coverLayers: true }).extend({
       terrainLayers: z.array(shape.terrainLayers.element.extend({ materialId: oneOf(materials) })).min(1).max(4),
       scatterLayers: z.array(shape.scatterLayers.element.omit({ assetIds: true }).extend({ assetTags: z.array(oneOf(tags)).min(1) })).max(12),
     });

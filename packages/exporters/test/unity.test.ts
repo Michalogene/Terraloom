@@ -46,6 +46,7 @@ import {
   SlugSchema,
   WORLD_PACKAGE_FORMAT,
   WORLD_PACKAGE_FORMAT_VERSION,
+  WORLD_PACKAGE_READABLE_FORMAT_VERSIONS,
   WORLD_PACKAGE_MANIFEST_NAME,
   WorldPackageManifestSchema,
   quatFromYawDeg,
@@ -186,6 +187,7 @@ describe("paquet Unity : contrôles statiques", () => {
     const c = csConstants(read(join(CORE, "Constants.cs")));
     expect(c.Format).toBe(WORLD_PACKAGE_FORMAT);
     expect(c.FormatVersion).toBe(WORLD_PACKAGE_FORMAT_VERSION);
+    expect(c.ReadableFormatVersions).toEqual([...WORLD_PACKAGE_READABLE_FORMAT_VERSIONS]);
     expect(c.ManifestName).toBe(WORLD_PACKAGE_MANIFEST_NAME);
     expect(c.ContractsMajor).toBe(Number(CONTRACTS_VERSION.split(".")[0]));
     expect(c.InstanceLayout).toBe(INSTANCE_LAYOUT);

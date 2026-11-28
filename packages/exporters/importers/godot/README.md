@@ -1,6 +1,6 @@
 # Importeur Godot Terraloom
 
-Addon GDScript qui importe un **World Package** Terraloom (format `terraloom.world` 1.0, contrats 1.x,
+Addon GDScript qui importe un **World Package** Terraloom (format `terraloom.world` 2.0 ou 2.1, contrats 2.x,
 voir `packages/contracts/src/package.ts` et ARCHITECTURE.md §5) dans **Godot 4.4 ou plus récent**
 (éprouvé avec Godot 4.7.2). Aucune dépendance, aucun GDExtension.
 
@@ -8,7 +8,8 @@ Ce qui est importé : terrain (un maillage par chunk + collision `HeightMapShape
 couches de sol), lots d'instances (`MultiMeshInstance3D`, LOD par plages de visibilité, teintes,
 collisions), matériaux PBR, soleil, ciel, brouillard, exposition, lumières locales, eau (mer, lacs,
 rivières), tabliers des ponts, tracés des routes (`Path3D`), points d'apparition, objectifs, lieux et
-agglomérations.
+agglomérations, et le couvert de sol 3D du format 2.1 (herbes, fougères, débris, mousse), posé à
+l'exécution autour de la caméra.
 
 ## Installation
 
@@ -49,6 +50,7 @@ else:
 | `Terrain/Collision/HeightMap` | `HeightMapShape3D` unique (données ÷ pas, nœud mis à l'échelle uniforme du pas) |
 | `Instances/<couche>/<asset>_X_Z[_cN][_lodK \| _imposter]` | `MultiMeshInstance3D` par lot (et par cellule de LOD), un par niveau de LOD, plus l'imposteur s'il existe |
 | `Collisions/<asset>_X_Z_collision` | `StaticBody3D` par lot avec `collision: true` : une `CollisionShape3D` par instance |
+| `GroundCover` | couvert de sol 3D (format 2.1, si le paquet en a un) : nœud du script `core/ground_cover.gd` (TerraloomGroundCover), voir ci-dessous |
 | `Water/` | `Sea` (plan de 3 × la carte), un maillage par lac et par rivière |
 | `Roads/<tronçon>/` | `Deck` (tablier des ponts) + collision, `Path` (`Path3D`), `Roads/Nodes/` (carrefours) |
 | `Lighting/` | `Sun` (`DirectionalLight3D`), `Environment` (`WorldEnvironment`), `LocalLights/`, `HeightFog` (option) |
@@ -56,6 +58,31 @@ else:
 
 Les noms de nœuds sont les identifiants du paquet, « . » remplacé par « _ » (interdit par Godot) ;
 l'identifiant exact est dans les métadonnées `terraloom_*` de chaque nœud.
+
+## Couvert de sol 3D (format 2.1)
+
+Le paquet ne donne que des **densités** (`terrain/cover_0.png`, RGBA = graminées, fougères, débris,
+mousse ; 255 = `densityPerM2` du canal) et, par canal, ses assets avec leur placement (échelle,
+alignement sur la pente, enfoncement). `GroundCover` pose les individus **à l'exécution**, dans un
+anneau de tuiles de 16 m autour de la caméra active, jusqu'à `couvert/rayon_m` :
+
+- positions, lacets, échelles, rangs et teintes tirés par un hachage entier de (graine du monde,
+  tuile, canal, rang) : une tuile donne toujours les mêmes individus, d'où qu'on y arrive ;
+- un `MultiMeshInstance3D` par (tuile, asset), sans ombre portée ; les tuiles quittées retournent à
+  un pool et sont réutilisées (mémoire bornée par l'anneau) ; en jeu, les tuiles neuves (les plus
+  proches d'abord) sont construites sous un budget de `build_budget_ms` (2 ms) par image, une tuile
+  commencée reprenant à l'image suivante et n'apparaissant qu'entière : pas d'à-coup au
+  franchissement d'une tuile. Au premier affichage, ou si la caméra arrive sur une tuile non
+  construite (téléportation), tout l'anneau est construit sur-le-champ ; `fill_now(position)` fait
+  de même sur appel, `stats()` en donne le relevé ;
+- shader `shaders/ground_cover.gdshader` : normales du maillage gardées sur les deux faces (cartes
+  croisées éclairées comme un volume), découpe alpha à bord net, rétroéclairage (`translucency` du
+  matériau), vent sur les herbes et les fougères, variation de teinte par zone et par individu,
+  éclaircissement au-delà de 25 m puis disparition au rayon ;
+- rien n'est posé dans l'éditeur ni enregistré : les tuiles sont recréées à chaque exécution.
+
+Un matériau peut publier sa couverture à part (`maps.opacity`, contrats 2.2.0) : elle remplace l'alpha
+de la couleur de base à l'import.
 
 ## Conversions
 
@@ -140,13 +167,15 @@ l'identifiant exact est dans les métadonnées `terraloom_*` de chaque nœud.
 | `lod/cellule_m` | 0 | si > 0, découpe chaque lot en cellules de cette taille pour des LOD plus fins (plus de nœuds) |
 | `lod/masquer_au_dela_du_dernier` | vrai | masque un lot au-delà de la distance du dernier LOD |
 | `lod/marge_m` | 0 | marge des plages de visibilité ; si > 0, fondu enchaîné entre LOD |
-| `materiaux/compression_vram` | vrai | compression S3TC/BPTC (ou ETC2) des textures, jamais des poids |
+| `materiaux/compression_vram` | vrai | compression VRAM des textures (S3TC sur un GPU de bureau, ETC2 sinon), jamais des poids ; choisie d'après ce que le GPU lit, sans dépendre des réglages `rendering/textures/vram_compression/import_*` du projet (à faux dans un projet neuf), qui ne font que départager |
 | `eclairage/unites_physiques` | auto | `auto` suit le réglage du projet ; `oui` / `non` forcent le mode |
 | `eclairage/ombres_douces` | vrai | taille angulaire du soleil (ombres douces, disque solaire du ciel) |
 | `eclairage/rebond_sol` | vrai | lumière sans ombre dirigée vers le haut : l'éclairement que le sol ensoleillé renvoie (ρ · E) aux surfaces tournées vers le bas (dessous des houppiers) ; le ciel physique de Godot le sous-estime |
 | `rendu/qualite` | eleve | `bas` (aucun effet d'écran), `moyen` (SSAO, brume réaliste), `eleve` (SSAO et SSIL) |
 | `brouillard/mode` | auto | `auto` (brume à perspective aérienne, nappe au sol en volume), `exponentiel`, `volumetrique` (Forward+) ou `aucun` |
 | `brouillard/longueur_volumetrique_m` | 256 | portée du brouillard volumétrique |
+| `couvert/rayon_m` | 72 | rayon de l'anneau du couvert de sol autour de la caméra ; 0 : aucun couvert |
+| `couvert/densite` | 1 | multiplicateur des densités du couvert (0,5 : deux fois moins d'individus) |
 | `routes/maillages` | ponts | tabliers des `ponts` seulement, `toutes` les chaussées, ou `aucune` (elles sont peintes dans le terrain) |
 | `routes/chemins_path3d` | vrai | un `Path3D` par tronçon |
 | `eau/maillages` | vrai | mer, lacs et rivières |
@@ -166,9 +195,9 @@ bloquantes (`importer.error_code`, l'import renvoie `null`) :
 | `package.missing_file` | paquet ou fichier référencé introuvable |
 | `package.bad_path` | chemin absolu, `..`, caractère interdit, entrée d'archive dangereuse ou en double |
 | `package.bad_manifest` | `world.json` illisible ou non conforme (le chemin du champ est donné) |
-| `package.unsupported_version` | `formatVersion` ≠ 1.0 ou contrats d'une autre version majeure |
+| `package.unsupported_version` | `formatVersion` autre que 2.0 ou 2.1, ou contrats d'une autre version majeure |
 | `package.bad_buffer` | tampon de taille ou de SHA-256 incorrect, lot hors de son tampon, carte de taille fausse |
-| `png.invalid` | carte de mélange illisible |
+| `png.invalid` | carte de mélange ou du couvert de sol illisible |
 | `zip.invalid` | ni dossier, ni `world.json`, ni archive zip lisible |
 | `scene.pack_failed`, `scene.save_failed` | enregistrement de la scène impossible |
 
@@ -177,7 +206,8 @@ injoignable ou d'empreinte fausse : il n'est pas utilisé), `asset.glb_invalid`,
 de repli affichées), `asset.imposter_missing` (atlas illisible : la chaîne s'arrête au dernier LOD
 maillé), `asset.collision_missing`, `asset.material_missing`, `asset.unbound_slot`,
 `material.texture_missing`, `material.texture_invalid`, `texture.uncompressed`,
-`terrain.layer_material_missing`, `terrain.splat_remapped`, `terrain.layer_texture_limit` (couche
+`terrain.layer_material_missing`, `terrain.splat_remapped`, `cover.asset_proxy` (asset de couvert sans
+maillage : il n'est pas posé), `terrain.layer_texture_limit` (couche
 texturée au-delà de la quatrième), `lighting.sky_fallback`, `water.lake_invalid`, `cache.unwritable`,
 `option.unknown`.
 
@@ -237,6 +267,9 @@ comparé : c'est l'objet de la validation manuelle.
 ## Limites connues
 
 - Sol : quatre couches texturées au plus (limite de 16 échantillonneurs des petits GPU).
+- Couvert de sol : un seul LOD par asset (cartes légères) ; au-delà de 25 m, une part décroissante
+  des individus reste, rien au-delà du rayon (le sol texturé prend le relais) ; pas d'ombre portée.
+  Les assets d'un canal sont l'union de ceux des biomes, sans distinction de biome à l'exécution.
 - Imposteur : tourné autour de +Y seulement ; vu de très haut, il s'amincit. Pas d'ombre.
 - LOD choisi par lot (un lot = un chunk, centre de sa boîte) : conservateur, donc plus de triangles
   que nécessaire près d'un grand lot ; `lod/cellule_m` affine au prix de plus de nœuds.

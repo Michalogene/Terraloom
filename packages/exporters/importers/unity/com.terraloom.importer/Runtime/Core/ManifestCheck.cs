@@ -152,7 +152,7 @@ namespace Terraloom.Importer.Core
             if (format == null || !format.IsString || format.AsString != TerraloomConstants.Format)
                 throw Bad("format", "« " + TerraloomConstants.Format + " » attendu (reçu « " + Describe(format) + " »)");
             var version = m.Get("formatVersion");
-            if (version == null || !version.IsString || version.AsString != TerraloomConstants.FormatVersion)
+            if (version == null || !version.IsString || System.Array.IndexOf(TerraloomConstants.ReadableFormatVersions, version.AsString) < 0)
                 throw new TerraloomImportException("package.unsupported_version", "formatVersion « " + Describe(version) + " » non pris en charge (cet importeur lit « " + TerraloomConstants.FormatVersion + " »)", "formatVersion");
             string contracts = Str(m, "contractsVersion", "(racine)");
             string major = contracts.Split('.')[0];
@@ -279,7 +279,11 @@ namespace Terraloom.Importer.Core
                 Obj(maps, p + ".maps");
                 foreach (string key in TerraloomConstants.MaterialMaps)
                 {
-                    if (!maps.Has(key)) throw Bad(p + ".maps." + key, "champ manquant (URI ou null)");
+                    if (!maps.Has(key))
+                    {
+                        if (System.Array.IndexOf(TerraloomConstants.OptionalMaterialMaps, key) >= 0) continue;
+                        throw Bad(p + ".maps." + key, "champ manquant (URI ou null)");
+                    }
                     if (!maps.Get(key).IsNull) RelativeOrUrl(maps, key, p + ".maps");
                 }
                 var f = d.Get("fallback");

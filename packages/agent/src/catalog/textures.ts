@@ -27,7 +27,7 @@ export type TextureQuality = (typeof TEXTURE_QUALITIES)[number];
 const QUALITY_PX: Readonly<Record<TextureQuality, number>> = { "1k": 1024, "2k": 2048, "4k": 4096 };
 
 type MapName = keyof MaterialDef["maps"];
-const MAP_NAMES: readonly MapName[] = ["baseColor", "normal", "orm", "height", "emissive"];
+const MAP_NAMES: readonly MapName[] = ["baseColor", "normal", "orm", "height", "emissive", "opacity"];
 
 export interface TextureFallback {
   materialId: string;
@@ -91,7 +91,7 @@ export async function resolveTextures(
       const url = safeUrl(file.uri);
       const fail = (reason: string) => {
         report.fallbacks.push({ materialId: id, map, reason });
-        if (maps[map] !== null) report.preview++;
+        if (maps[map] != null) report.preview++;
       };
       if (!url || !N1_ORIGINS.has(url.origin)) {
         fail("catalog.url_invalid");

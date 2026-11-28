@@ -13,6 +13,7 @@ import {
   WorldPackageManifestSchema,
   type ExportedFile,
   type InstanceBatch,
+  type TerrainCover,
   type WorldPackageManifest,
 } from "@terraloom/contracts";
 import { sha256Hex } from "@terraloom/world-solver";
@@ -36,6 +37,8 @@ export interface WorldPackageContents {
   splat: Uint8Array;
   /** Lots d'instances dans l'ordre du manifeste, transforms et teintes recopiés au bit près. */
   instances: InstanceBatch[];
+  /** Couvert de sol (format 2.1), dans la convention de `TerrainCover` ; null s'il n'y en a pas. */
+  cover: TerrainCover | null;
   /** Tous les fichiers du paquet, par chemin relatif. */
   files: ReadonlyMap<string, Uint8Array>;
 }
@@ -124,6 +127,19 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
     if (n !== 1) throw bad("package.bad_manifest", `la couche ${k} apparaît dans ${n} carte(s) de mélange (exactement 1 attendue)`, "terrain.splatmaps");
   });
 
+  // ---- couvert de sol (format 2.1, facultatif)
+  let cover: TerrainCover | null = null;
+  if (t.cover) {
+    const image = decodePng(need(t.cover.uri, "carte du couvert de sol"));
+    if (image.width !== t.cover.resolution || image.height !== t.cover.resolution || image.channels !== 4)
+      throw bad("package.bad_buffer", `carte du couvert ${image.width} × ${image.height} à ${image.channels} canaux, ${t.cover.resolution}² RGBA attendue`, t.cover.uri);
+    const ids = new Set(manifest.assets.map((a) => a.id));
+    t.cover.layers.forEach((l, i) => {
+      for (const a of l.assets) if (!ids.has(a.id)) throw bad("package.bad_manifest", `asset de couvert « ${a.id} » absent de assets`, `terrain.cover.layers[${i}]`);
+    });
+    cover = { resolution: t.cover.resolution, layers: t.cover.layers.map((l) => ({ channel: l.channel, assetIds: l.assets.map((a) => a.id), densityPerM2: l.densityPerM2 })), density: image.data.slice() };
+  }
+
   // ---- assets embarqués : fichiers présents et empreintes
   manifest.assets.forEach((a, i) => {
     a.lods.forEach((lod, l) => {
@@ -135,7 +151,7 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
     if (a.collision.uri !== null && !isAbsoluteUrl(a.collision.uri)) need(a.collision.uri, `collision de « ${a.id} »`);
   });
   for (const m of manifest.materials)
-    for (const uri of Object.values(m.maps)) if (uri !== null && !isAbsoluteUrl(uri)) need(uri, `texture de « ${m.id} »`);
+    for (const uri of Object.values(m.maps)) if (typeof uri === "string" && !isAbsoluteUrl(uri)) need(uri, `texture de « ${m.id} »`);
 
   // ---- instances
   let total = 0;
@@ -169,5 +185,5 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
   if (total !== manifest.world.totalInstances)
     throw bad("package.bad_manifest", `${total} instances dans les lots, ${manifest.world.totalInstances} annoncées`, "world.totalInstances");
 
-  return { manifest, heights, splat, instances, files };
+  return { manifest, heights, splat, instances, cover, files };
 }

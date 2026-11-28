@@ -18,6 +18,7 @@ from .constants import (
     CONTRACTS_MAJOR,
     FORMAT,
     FORMAT_VERSION,
+    READABLE_FORMAT_VERSIONS,
     HEIGHTMAP_ENCODING,
     IMPOSTER_KINDS,
     IMPOSTER_MAX_FRAME_PX,
@@ -28,6 +29,7 @@ from .constants import (
     INSTANCE_STRIDE,
     LOCAL_LIGHT_TYPES,
     MATERIAL_MAPS,
+    OPTIONAL_MATERIAL_MAPS,
     MAX_PROXIES,
     MAX_TERRAIN_LAYERS,
     PROXY_PRIMITIVES,
@@ -192,7 +194,7 @@ def check(m) -> None:
     if fmt != FORMAT or not isinstance(fmt, str):
         raise _bad("format", "« " + FORMAT + " » attendu (reçu « " + _describe(fmt) + " »)")
     version = m.get("formatVersion")
-    if version != FORMAT_VERSION or not isinstance(version, str):
+    if not isinstance(version, str) or version not in READABLE_FORMAT_VERSIONS:
         raise TerraloomImportError(
             "package.unsupported_version",
             "formatVersion « " + _describe(version) + " » non pris en charge (cet importeur lit « " + FORMAT_VERSION + " »)",
@@ -313,6 +315,8 @@ def _check_materials(m: dict) -> None:
         _obj(maps, p + ".maps")
         for key in MATERIAL_MAPS:
             if key not in maps:
+                if key in OPTIONAL_MATERIAL_MAPS:
+                    continue
                 raise _bad(p + ".maps." + key, "champ manquant (URI ou null)")
             if maps[key] is not None:
                 _relative_or_url(maps, key, p + ".maps")

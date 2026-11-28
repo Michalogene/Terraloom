@@ -9,8 +9,11 @@
  *                       écrit `src/sources.generated.ts` (URL, taille, SHA-256 de chaque version complète),
  *                       les APERÇUS N0 (512 px, réduits en espace linéaire depuis le 2K, JPG) et l'atlas de
  *                       rameau composé à partir des feuilles scannées (`leaf-atlas.ts`) ;
+ *                       avec `--sources`, aussi les quatre scans du COUVERT DE SOL (lot 3B : modèles Poly Haven
+ *                       dont seules les textures servent, en JPG publiés tels quels) ;
  *   --tree              l'arbre par le pipeline du blender-sdk en Python pur (LOD stricts, imposteur
  *                       échantillonnant l'atlas de feuilles et l'écorce) ;
+ *   --cover             les maillages du couvert de sol (`cover-meshes.ts`, géométrie générée) ;
  *   toujours            réécrit `src/files.generated.ts` : taille et SHA-256 de chaque fichier, et les
  *                       parties des manifestes produites par le pipeline (`files/assets/<id>/asset.json`).
  *
@@ -24,8 +27,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AssetManifestSchema, type AssetManifest, type TextureFile } from "@terraloom/contracts";
-import { encodePng } from "@terraloom/exporters";
+import { ASSET_STANDARD, AssetManifestSchema, type AssetManifest, type TextureFile } from "@terraloom/contracts";
+import { decodePng, encodePng } from "@terraloom/exporters";
+import { COVER_ASSETS, encodeGlb } from "./cover-meshes";
 import { decodeJpeg, downsample, encodeJpeg, meanLinear, readZip, type MapKind, type Raster } from "./images";
 import { composeLeafAtlas } from "./leaf-atlas";
 
@@ -90,15 +94,15 @@ const asPng = (img: Raster) => ({ width: img.width, height: img.height, channels
 
 // ---------- scans CC0 (N1) et aperçus (N0) ----------
 
-type MapName = "baseColor" | "normal" | "orm";
-const MAP_KIND: Record<MapName, MapKind> = { baseColor: "color", normal: "normal", orm: "data" };
+type MapName = "baseColor" | "normal" | "orm" | "opacity";
+const MAP_KIND: Record<MapName, MapKind> = { baseColor: "color", normal: "normal", orm: "data", opacity: "data" };
 /** Résolutions proposées : au-delà de 2K, la densité de texels dépasse déjà largement le standard (512 px/m). */
 const RESOLUTIONS = [1024, 2048] as const;
 const PREVIEW_PX = 512;
 const PREVIEW_QUALITY = 90;
 
 /** Scans Poly Haven : identifiant du matériau -> asset et suffixe de chaque carte (JPG publiés). */
-const SCANS: Array<{ materialId: string; asset: string; maps: Record<MapName, string> }> = [
+const SCANS: Array<{ materialId: string; asset: string; maps: Partial<Record<MapName, string>> }> = [
   { materialId: "ground.grass.meadow", asset: "forrest_ground_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
   { materialId: "ground.forest.litter", asset: "forest_leaves_02", maps: { baseColor: "diffuse", normal: "nor_gl", orm: "arm" } },
   { materialId: "ground.rock.granite", asset: "mossy_rock", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
@@ -109,6 +113,33 @@ const polyhavenUrl = (asset: string, map: string, px: number): string => {
   const k = `${px / 1024}k`;
   return `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/${k}/${asset}/${asset}_${map}_${k}.jpg`;
 };
+
+/**
+ * Couvert de sol (lot 3B) : textures de MODÈLES Poly Haven (dossier « Models »), publiées en JPG
+ * (couleur, ARM = ORM, couverture « Alpha » : le PNG publié est en 16 bits, le JPG en 8 bits) ; l'aperçu
+ * N0 de la couverture est un PNG gris 8 bits, sans perte.
+ * `grass_medium_01` a aussi une couleur sèche (`dry_diff`), gardée en réserve pour d'autres saisons.
+ */
+const COVER_SCANS: Array<{ materialId: string; asset: string; maps: Partial<Record<MapName, { name: string; ext: "jpg" | "png" }>> }> = [
+  { materialId: "foliage.grass.meadow", asset: "grass_medium_01", maps: { baseColor: { name: "diff", ext: "jpg" }, opacity: { name: "alpha", ext: "jpg" }, orm: { name: "arm", ext: "jpg" } } },
+  { materialId: "foliage.fern.green", asset: "fern_02", maps: { baseColor: { name: "diff", ext: "jpg" }, opacity: { name: "alpha", ext: "jpg" }, orm: { name: "arm", ext: "jpg" } } },
+  { materialId: "foliage.moss.green", asset: "moss_01", maps: { baseColor: { name: "diff", ext: "jpg" }, opacity: { name: "alpha", ext: "jpg" }, orm: { name: "arm", ext: "jpg" } } },
+  { materialId: "bark.branch.dry", asset: "dry_branches_medium_01", maps: { baseColor: { name: "diff", ext: "jpg" }, orm: { name: "arm", ext: "jpg" } } },
+];
+const polyhavenModelUrl = (asset: string, map: string, ext: "jpg" | "png", px: number): string => {
+  const k = `${px / 1024}k`;
+  return `https://dl.polyhaven.org/file/ph-assets/Models/${ext}/${k}/${asset}/${asset}_${map}_${k}.${ext}`;
+};
+
+/** Décode un scan publié (JPG ou PNG 8 bits) en `channels` canaux. */
+function decodeScan(data: Uint8Array, ext: "jpg" | "png", channels: 1 | 3): Raster {
+  if (ext === "jpg") return decodeJpeg(data, channels);
+  const png = decodePng(data);
+  const n = png.width * png.height;
+  const out = new Uint8Array(n * channels);
+  for (let i = 0; i < n; i++) for (let c = 0; c < channels; c++) out[i * channels + c] = png.data[i * png.channels + Math.min(c, png.channels - 1)] as number;
+  return { width: png.width, height: png.height, channels, data: out };
+}
 
 /** Planche de feuilles scannées (ambientCG, CC0) dont est composé l'atlas de rameau. */
 const LEAF_SHEET = { materialId: "foliage.broadleaf.green", zip: "LeafSet009_2K-JPG.zip", url: "https://ambientcg.com/get?file=LeafSet009_2K-JPG.zip", prefix: "LeafSet009_2K-JPG", atlasPx: 1024, seed: 1 };
@@ -126,7 +157,7 @@ async function buildSources(dir: string): Promise<void> {
       const versions: TextureFile[] = [];
       let full: Uint8Array | null = null;
       for (const px of RESOLUTIONS) {
-        const url = polyhavenUrl(scan.asset, scan.maps[map], px);
+        const url = polyhavenUrl(scan.asset, scan.maps[map] as string, px);
         const data = await fetchOnce(dir, url.slice(url.lastIndexOf("/") + 1), url);
         versions.push({ uri: url, sha256: sha256(data), bytes: data.byteLength, resolutionPx: px });
         if (px === 2048) full = data;
@@ -141,6 +172,47 @@ async function buildSources(dir: string): Promise<void> {
     }
     console.log(`scan : ${scan.materialId} (${scan.asset}), aperçus ${PREVIEW_PX} px`);
   }
+  // Couvert de sol : aperçus N0 (couleur et ORM en JPG, couverture en PNG gris), versions N1 indexées.
+  for (const scan of COVER_SCANS) {
+    const out = join(FILES, "materials", scan.materialId);
+    rmSync(out, { recursive: true, force: true });
+    const entry: Partial<Record<MapName, TextureFile[]>> = {};
+    index[scan.materialId] = entry;
+    const previews: Partial<Record<MapName, Raster>> = {};
+    for (const map of Object.keys(scan.maps) as MapName[]) {
+      const spec = scan.maps[map]!;
+      const versions: TextureFile[] = [];
+      let full: Uint8Array | null = null;
+      for (const px of RESOLUTIONS) {
+        const url = polyhavenModelUrl(scan.asset, spec.name, spec.ext, px);
+        const data = await fetchOnce(dir, url.slice(url.lastIndexOf("/") + 1), url);
+        versions.push({ uri: url, sha256: sha256(data), bytes: data.byteLength, resolutionPx: px });
+        if (px === 2048) full = data;
+      }
+      entry[map] = versions;
+      if (full === null) throw new Error(`${scan.asset} ${map} : version 2K absente`);
+      const decoded = decodeScan(full, spec.ext, map === "opacity" ? 1 : 3);
+      if (decoded.width !== 2048 || decoded.height !== 2048) throw new Error(`${scan.asset} ${map} : 2048 × 2048 attendu`);
+      const preview = downsample(decoded, decoded.width / PREVIEW_PX, MAP_KIND[map]);
+      previews[map] = preview;
+      // aperçu de la couverture en PNG gris, sans perte (bords nets des cartes) ; le reste en JPG
+      if (map === "opacity") write(join(out, "opacity.png"), encodePng(asPng(preview), { level: 9 }));
+      else write(join(out, `${map}.jpg`), encodeJpeg(preview, PREVIEW_QUALITY));
+    }
+    // Couleur de secours : moyenne de la couleur pondérée par la couverture.
+    const color = previews.baseColor!;
+    const opacity = previews.opacity;
+    const rgba = new Uint8Array(color.width * color.height * 4);
+    for (let i = 0; i < color.width * color.height; i++) {
+      rgba[i * 4] = color.data[i * 3] as number;
+      rgba[i * 4 + 1] = color.data[i * 3 + 1] as number;
+      rgba[i * 4 + 2] = color.data[i * 3 + 2] as number;
+      rgba[i * 4 + 3] = opacity ? (opacity.data[i] as number) : 255;
+    }
+    means[scan.materialId] = meanLinear({ width: color.width, height: color.height, channels: 4, data: rgba });
+    console.log(`couvert : ${scan.materialId} (${scan.asset}), aperçus ${PREVIEW_PX} px`);
+  }
+
   // Atlas de rameau : fichier DÉRIVÉ (composé par Terraloom), donc embarqué tant que N2 n'existe pas.
   const zip = readZip(await fetchOnce(dir, LEAF_SHEET.zip, LEAF_SHEET.url));
   const part = (name: string): Uint8Array => {
@@ -173,7 +245,7 @@ async function buildSources(dir: string): Promise<void> {
 import type { TextureFile } from "@terraloom/contracts";
 
 /** Versions complètes (niveau N1) des cartes des scans : identifiant du matériau -> carte -> versions. */
-export const STARTER_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm", readonly TextureFile[]>>>>> = ${json(index)};
+export const STARTER_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm" | "opacity", readonly TextureFile[]>>>>> = ${json(index)};
 
 /** Couleur moyenne linéaire de chaque aperçu de couleur (couleur de secours du matériau). */
 export const STARTER_SCAN_MEANS: Readonly<Record<string, readonly [number, number, number]>> = ${json(meansOut)};
@@ -208,6 +280,22 @@ function buildTrees(): void {
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
+  }
+}
+
+// ---------- couvert de sol ----------
+
+/** Maillages générés du couvert : `lod0.glb` et un `asset.json` réduit (bornes, triangles). */
+function buildCover(): void {
+  for (const spec of COVER_ASSETS) {
+    const mesh = spec.build();
+    if (mesh.triangles > ASSET_STANDARD.maxTriangles.vegetation_ground)
+      throw new Error(`${spec.id} : ${mesh.triangles} triangles pour un budget de ${ASSET_STANDARD.maxTriangles.vegetation_ground}`);
+    const target = join(FILES, "assets", spec.id);
+    rmSync(target, { recursive: true, force: true });
+    write(join(target, "lod0.glb"), encodeGlb(mesh, spec.doubleSided, spec.alphaMask));
+    write(join(target, "asset.json"), JSON.stringify({ bounds: mesh.bounds, triangles: mesh.triangles }));
+    console.log(`${spec.id} : ${mesh.triangles} triangles`);
   }
 }
 
@@ -261,6 +349,18 @@ function writeIndex(): void {
       recipe: m.recipe,
     };
   }
+  for (const spec of COVER_ASSETS) {
+    const source = join(FILES, "assets", spec.id, "asset.json");
+    if (!existsSync(source)) continue;
+    const m = JSON.parse(readFileSync(source, "utf8")) as { bounds: AssetManifest["bounds"]; triangles: number };
+    const path = `assets/${spec.id}/lod0.glb`;
+    built[spec.id] = {
+      bounds: m.bounds,
+      lods: [{ level: 0, uri: uri(path), bytes: index[path]!.bytes, sha256: index[path]!.sha256, triangles: m.triangles, minScreenHeight: ASSET_STANDARD.lodScreenHeights[0] }],
+      imposter: null,
+      recipe: null,
+    };
+  }
   const json = (v: unknown): string => JSON.stringify(v, null, 2);
   const text = `/**
  * GÉNÉRÉ par \`npm --prefix packages run starter:files\` (starter-catalog/scripts/build-files.ts).
@@ -289,4 +389,5 @@ if (sourcesAt >= 0) {
   await buildSources(resolve(dir));
 }
 if (args.includes("--tree")) buildTrees();
+if (args.includes("--cover")) buildCover();
 writeIndex();
