@@ -1,18 +1,49 @@
 # Sources des fichiers du catalogue de départ
 
 Tout le contenu de `packages/starter-catalog/` est sous **CC0-1.0** (voir `LICENSE`). Les fichiers de `files/`
-sont désignés dans le catalogue par des URI `terraloom-starter:<chemin>`. Leur taille et leur SHA-256 sont dans
-`src/files.generated.ts`. Le script `npm --prefix packages run starter:files` les reconstruit ou les réindexe.
+(niveau N0 de `ARCHITECTURE.md` §2.4) sont désignés dans le catalogue par des URI `terraloom-starter:<chemin>`. Leur
+taille et leur SHA-256 sont dans `src/files.generated.ts`. Les versions complètes des scans (niveau N1) ne sont pas
+dans le dépôt : leur adresse chez l'éditeur, leur taille et leur SHA-256 sont dans `src/sources.generated.ts`.
 
-| Fichiers | Origine | Licence |
-|---|---|---|
-| `materials/ground.grass.meadow/baseColor.png`, `normal.png`, `orm.png` | Poly Haven, « Leafy Grass » (Charlotte Baglioni), https://polyhaven.com/a/leafy_grass. Cartes 1K téléchargées le 2026-11-26 : `leafy_grass_diff_1k.png`, `leafy_grass_nor_gl_1k.png` (normale OpenGL) et `leafy_grass_arm_1k.png` (R occlusion, G rugosité, B métal, soit l'ORM du contrat). Seule modification : passage de 16 à 8 bits par canal. Échantillon de 2 m × 2 m. | CC0-1.0 (Poly Haven publie tous ses assets en CC0) |
-| `materials/ground.forest.litter/baseColor.png`, `normal.png`, `orm.png` | Poly Haven, « Forest Leaves 02 » (Rob Tuytel), https://polyhaven.com/a/forest_leaves_02. Cartes 1K téléchargées le 2026-11-27 : `forest_leaves_02_diffuse_1k.png`, `forest_leaves_02_nor_gl_1k.png`, `forest_leaves_02_arm_1k.png` (déjà en 8 bits, simplement réencodées). Échantillon de 3 m × 3 m. | CC0-1.0 |
-| `materials/ground.rock.granite/baseColor.png`, `normal.png`, `orm.png` | Poly Haven, « Rock Face » (Greg Zaal, Dario Barresi), https://polyhaven.com/a/rock_face. Cartes 1K téléchargées le 2026-11-27 : `rock_face_diff_1k.png`, `rock_face_nor_gl_1k.png`, `rock_face_arm_1k.png`. Seule modification : passage de 16 à 8 bits par canal. Échantillon de 2,38 m × 2,38 m. | CC0-1.0 |
-| `materials/ground.dirt.packed/baseColor.png`, `normal.png`, `orm.png` | Poly Haven, « Dirt Floor » (eye-candy.xyz), https://polyhaven.com/a/dirt_floor. Cartes 1K téléchargées le 2026-11-27 : `dirt_floor_diff_1k.png`, `dirt_floor_nor_gl_1k.png`, `dirt_floor_arm_1k.png`. Seule modification : passage de 16 à 8 bits par canal. Échantillon de 2,07 m × 2,07 m. | CC0-1.0 |
-| `materials/foliage.broadleaf.green/baseColor.png` | Procédural : `terraloom_blender/textures.py`, fonction `leaf_atlas` (512 px, graine 1). | CC0-1.0 |
-| `materials/bark.oak.rough/baseColor.png`, `normal.png` | Procédural : `terraloom_blender/textures.py`, fonction `bark` (512 px, graine 1). | CC0-1.0 |
-| `assets/starter.tree.oak/lod0.glb` à `lod2.glb`, `imposter_baseColor.png`, `imposter_normal.png` | Pipeline du blender-sdk en Python pur (`--dry-run`), recette `veg.tree_broadleaf` v1, graine 7. L'imposteur échantillonne les deux textures procédurales ci-dessus. Le manifeste produit est `asset.json`. | CC0-1.0 |
+`npm --prefix packages run starter:files -- --sources <dossier> --tree` télécharge les scans dans `<dossier>` (hors du
+dépôt), reconstruit les aperçus, l'atlas de rameau et l'arbre, puis réindexe.
 
-Les fichiers commités font foi. Les reconstruire avec un autre Python (ou un autre zlib) peut changer leurs
-octets, donc l'empreinte du catalogue et `STARTER_VERSION`.
+## Scans Poly Haven (CC0-1.0 ; Poly Haven publie tous ses assets en CC0)
+
+Versions complètes : les JPG 1K et 2K publiés par Poly Haven, octets non modifiés
+(`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/<1k|2k>/<asset>/<asset>_<carte>_<1k|2k>.jpg`) :
+couleur (`diff`, ou `diffuse` pour Forest Leaves 02), normale OpenGL (`nor_gl`), ORM (`arm` : R occlusion,
+G rugosité, B métal). Aperçus livrés (`baseColor.jpg`, `normal.jpg`, `orm.jpg`) : le 2K réduit à 512 px par
+moyenne de blocs 4 × 4 (couleur en espace linéaire, normales renormalisées), JPEG qualité 90 (jpeg-js).
+
+| Matériau | Asset Poly Haven | Auteur | Échantillon (= une répétition) |
+|---|---|---|---|
+| `ground.grass.meadow` | « Forest Ground 01 », https://polyhaven.com/a/forrest_ground_01 | Rob Tuytel | 2 m × 2 m |
+| `ground.forest.litter` | « Forest Leaves 02 », https://polyhaven.com/a/forest_leaves_02 | Rob Tuytel | 3 m × 3 m |
+| `ground.rock.granite` | « Mossy Rock », https://polyhaven.com/a/mossy_rock | Rob Tuytel | 3 m × 3 m |
+| `ground.dirt.packed` | « Dirt Floor », https://polyhaven.com/a/dirt_floor | eye-candy.xyz | 2,07 m × 2,07 m |
+| `bark.oak.rough` | « Bark Brown 02 », https://polyhaven.com/a/bark_brown_02 | Poly Haven | 1 m × 1 m |
+
+JPG 1K et 2K téléchargés le 2026-11-27 (lot 3A). Au lot 3A, la prairie « Leafy Grass » (herbe parsemée de feuilles
+brunes, trop sèche de loin) et la roche « Rock Face » (brune, confondue avec la terre battue) du lot 2B ont été
+remplacées par « Forest Ground 01 » et « Mossy Rock » ; l'écorce remplace l'écorce procédurale du lot 2B.
+
+## Atlas de rameau (CC0-1.0)
+
+`materials/foliage.broadleaf.green/baseColor.png` (RGBA, 1024 px), `normal.jpg`, `orm.jpg` : composés par
+`scripts/leaf-atlas.ts` à partir de la planche de feuilles scannées d'ambientCG « Leaf Set 009 »
+(https://ambientcg.com/a/LeafSet009, CC0-1.0), archive `LeafSet009_2K-JPG.zip` téléchargée le 2026-11-27 : couleur,
+opacité, normale OpenGL et rugosité. Les six feuilles de la planche sont découpées par leur opacité, puis posées en
+alternance le long d'une tige (15 feuilles, graine 1, PRNG des contrats), tournées, mises à l'échelle et parfois
+retournées ; leurs normales tournent avec elles. Albédo étalonné vers celui d'une feuille verte réelle (moyenne
+linéaire 0,07 ; 0,14 ; 0,022 : le scan, éclairé pour la prise de vue, était 2 à 3 fois plus clair). Fichier dérivé :
+embarqué en 1K tant que le niveau N2 n'existe pas (lot 3C). Il remplace, au lot 3A, l'atlas procédural du lot 2B.
+
+## Arbre
+
+`assets/starter.tree.oak/lod0.glb` à `lod2.glb`, `imposter_baseColor.png`, `imposter_normal.png` : pipeline du
+blender-sdk en Python pur (`--dry-run`), recette `veg.tree_broadleaf` v1, graine 7. L'imposteur échantillonne l'atlas
+de rameau et l'aperçu de l'écorce ci-dessus. Le manifeste produit est `asset.json`.
+
+Les fichiers commités font foi. Les reconstruire avec un autre Python, un autre zlib ou un autre encodeur JPEG peut
+changer leurs octets, donc l'empreinte du catalogue et `STARTER_VERSION`.

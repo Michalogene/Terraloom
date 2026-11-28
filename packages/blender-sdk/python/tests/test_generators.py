@@ -521,3 +521,50 @@ class TestRegistry(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFoliageShading(unittest.TestCase):
+    """Cartes de feuillage tournées vers l'extérieur du houppier, normales courbées (lot 3A)."""
+
+    @staticmethod
+    def _card(positions, tris, x: float, y: float, outward: bool) -> None:
+        base = len(positions)
+        positions.extend([(x, y - 0.5, -0.5), (x, y + 0.5, -0.5), (x, y + 0.5, 0.5), (x, y - 0.5, 0.5)])
+        # sens direct vu depuis +X : normale +X ; « outward » selon le côté de la carte
+        a, b, c, d = base, base + 1, base + 2, base + 3
+        front_plus_x = [(a, b, c), (a, c, d)]
+        front_minus_x = [(a, c, b), (a, d, c)]
+        wants_plus = (x > 0) == outward
+        tris.extend(front_plus_x if wants_plus else front_minus_x)
+
+    def test_cards_face_out_and_normals_follow_the_crown(self) -> None:
+        from terraloom_blender.normalize import TriMesh, decorate, FOLIAGE_BEND
+        positions: list = []
+        tris: list = []
+        self._card(positions, tris, 2.0, 5.0, outward=True)
+        self._card(positions, tris, -2.0, 5.0, outward=False)  # face avant tournée vers l'intérieur
+        self._card(positions, tris, 0.5, 7.0, outward=True)
+        mesh = TriMesh(positions, tris, [0] * len(tris), [True] * len(tris))
+        normals, _ = decorate(mesh, ["foliage.broadleaf"])
+        center = (0.0, 6.0, 0.0)
+        for t in range(len(mesh.tris)):
+            cross = mesh.tri_cross(t)
+            p = mesh.positions[mesh.tris[t][0]]
+            self.assertGreater(cross[0] * (p[0] - center[0]), 0.0, f"triangle {t} tourné vers l'intérieur")
+            for n in normals[t]:
+                self.assertAlmostEqual(math.sqrt(sum(c * c for c in n)), 1.0, places=9)
+                if t < 4:  # cartes latérales : normale du côté de la carte
+                    self.assertGreater(n[0] * p[0], 0.0)
+        # la carte haute penche vers le haut : sa normale n'est plus horizontale
+        self.assertGreater(normals[4][0][1], 0.05)
+        self.assertGreater(FOLIAGE_BEND, 0.5)
+
+    def test_foliage_welded_to_another_material_is_left_alone(self) -> None:
+        from terraloom_blender.normalize import TriMesh, corner_normals, decorate
+        positions = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.5, -1.0)]
+        tris = [(0, 1, 2), (0, 2, 3), (0, 4, 1)]  # la mousse (0, 1) partage ses sommets avec la roche (2)
+        mesh = TriMesh(positions, list(tris), [1, 1, 0], [True, True, True])
+        before = corner_normals(mesh.copy())
+        normals, _ = decorate(mesh, ["ground.rock", "foliage.moss"])
+        self.assertEqual(mesh.tris, tris)
+        self.assertEqual(normals, before)

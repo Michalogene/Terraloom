@@ -102,6 +102,14 @@ l'index du socle, sans réseau. Un fichier absent ou modifié arrête `build` (`
 `build` les compte dans `package.catalogFiles.builtin`. Un projet verrouillé sur une version antérieure du socle doit
 régénérer son verrou (`terraloom lock --update`).
 
+Ces textures livrées sont des **aperçus** (512 px au plus, ARCHITECTURE.md §2.4). Quand un matériau décrit des versions
+complètes (`MaterialDef.files`), `build` prend la résolution demandée (`--texture-quality 1k|2k|4k`, outil MCP :
+`textureQuality`, 2K par défaut ; la plus grande version qui ne la dépasse pas), la télécharge chez l'éditeur CC0
+(Poly Haven, `dl.polyhaven.org` seulement), vérifie taille et SHA-256 et la met en cache. Le socle pèse environ 47 Mo
+de textures en 2K, 12 Mo en 1K, téléchargés une fois. Hors ligne (`TERRALOOM_OFFLINE=1`) ou en cas d'échec, l'aperçu
+reste : le monde est complet, moins détaillé, et `package.textures` (ainsi qu'un avis) le dit. Chaque requête porte le
+seul en-tête `User-Agent: terraloom-agent`, le même pour tous.
+
 ## Garde-fous
 
 - **Confinement** : lecture et écriture limitées au dossier de projet fixé par l'hôte ; liens et jonctions vers l'extérieur refusés.

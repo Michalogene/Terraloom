@@ -1044,10 +1044,92 @@ class NormalizedAsset:
     stats: Dict[str, int] = field(default_factory=dict)
 
 
+#: Part de la normale de l'enveloppe du houppier dans la normale d'une carte de feuillage (le reste :
+#: la normale propre de la carte, tournée vers l'extérieur).
+FOLIAGE_BEND = 0.7
+
+
+def _foliage_hull(mesh: TriMesh, tris: Sequence[int]) -> Tuple[Vec3, Vec3]:
+    """Centre et demi-axes (bornés) de l'enveloppe ellipsoïdale des triangles de feuillage."""
+    vs = sorted({v for t in tris for v in mesh.tris[t]})
+    pts = [mesh.positions[v] for v in vs]
+    lo = [min(p[k] for p in pts) for k in range(3)]
+    hi = [max(p[k] for p in pts) for k in range(3)]
+    center = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0)
+    axes = tuple(max((hi[k] - lo[k]) / 2.0, 1e-3) for k in range(3))
+    return center, axes  # type: ignore[return-value]
+
+
+def _hull_normal(p: Vec3, center: Vec3, axes: Vec3) -> Vec3:
+    d = ((p[0] - center[0]) / (axes[0] * axes[0]), (p[1] - center[1]) / (axes[1] * axes[1]), (p[2] - center[2]) / (axes[2] * axes[2]))
+    ln = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+    return (d[0] / ln, d[1] / ln, d[2] / ln) if ln > 1e-12 else (0.0, 1.0, 0.0)
+
+
+def free_foliage_cards(mesh: TriMesh, materials: Sequence[str]) -> List[List[int]]:
+    """Cartes de feuillage LIBRES : composantes en atlas dont aucun sommet n'est partagé avec un autre
+    matériau (une plaque de mousse soudée à un rocher n'en est pas une)."""
+    atlas = atlas_slots(materials)
+    tris = [t for t in range(len(mesh.tris)) if mesh.mats[t] in atlas]
+    if not tris:
+        return []
+    others = {v for t in range(len(mesh.tris)) if mesh.mats[t] not in atlas for v in mesh.tris[t]}
+    return [card for card in atlas_cards(mesh, tris) if not any(v in others for t in card for v in mesh.tris[t])]
+
+
+def orient_foliage_cards(mesh: TriMesh, materials: Sequence[str]) -> int:
+    """Retourne (sens des sommets) chaque carte de feuillage dont la face avant regarde l'intérieur du
+    houppier : un moteur éclaire la face avant d'une carte double face avec sa normale et la face
+    arrière avec la normale opposée ; tournée vers l'extérieur, la face vue de loin reçoit le soleil.
+    Modifie ``mesh`` sur place ; renvoie le nombre de cartes retournées."""
+    cards = free_foliage_cards(mesh, materials)
+    if not cards:
+        return 0
+    center, axes = _foliage_hull(mesh, [t for card in cards for t in card])
+    flipped = 0
+    for card in cards:
+        facing = 0.0
+        for t in card:
+            a, b, c = mesh.tris[t]
+            centroid = tuple((mesh.positions[a][k] + mesh.positions[b][k] + mesh.positions[c][k]) / 3.0 for k in range(3))
+            facing += mu.dot(mesh.tri_cross(t), _hull_normal(centroid, center, axes))  # type: ignore[arg-type]
+        if facing < 0.0:
+            for t in card:
+                a, b, c = mesh.tris[t]
+                mesh.tris[t] = (a, c, b)
+            flipped += 1
+    return flipped
+
+
+def bend_foliage_normals(mesh: TriMesh, materials: Sequence[str], normals: List[Tuple[Vec3, Vec3, Vec3]]) -> None:
+    """Normales des cartes de feuillage courbées vers l'enveloppe du houppier (FOLIAGE_BEND) : le
+    houppier s'éclaire comme un volume, côté soleil clair et côté ombre sombre, au lieu d'un semis de
+    cartes éclairées au hasard. Modifie ``normals`` sur place."""
+    tris = [t for card in free_foliage_cards(mesh, materials) for t in card]
+    if not tris:
+        return
+    center, axes = _foliage_hull(mesh, tris)
+    for t in tris:
+        corners = []
+        for k, v in enumerate(mesh.tris[t]):
+            n = normals[t][k]
+            h = _hull_normal(mesh.positions[v], center, axes)
+            if mu.dot(n, h) < 0.0:
+                n = (-n[0], -n[1], -n[2])
+            m = tuple((1.0 - FOLIAGE_BEND) * n[i] + FOLIAGE_BEND * h[i] for i in range(3))
+            ln = math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
+            corners.append((m[0] / ln, m[1] / ln, m[2] / ln) if ln > 1e-12 else h)
+        normals[t] = (corners[0], corners[1], corners[2])
+
+
 def decorate(mesh: TriMesh, materials: Sequence[str] = ()) -> Tuple[List[Tuple[Vec3, Vec3, Vec3]], UvLayout]:
     """Normales et UV d'un maillage déjà normalisé (sert aussi aux LOD) ; ``materials`` donne le
-    mode d'UV de chaque emplacement."""
-    return corner_normals(mesh), unwrap(mesh, atlas_slots(materials))
+    mode d'UV de chaque emplacement. Les cartes de feuillage sont d'abord tournées vers l'extérieur du
+    houppier (``mesh`` est modifié sur place), puis leurs normales courbées."""
+    orient_foliage_cards(mesh, materials)
+    normals = corner_normals(mesh)
+    bend_foliage_normals(mesh, materials, normals)
+    return normals, unwrap(mesh, atlas_slots(materials))
 
 
 def normalize(mesh: Mesh, materials: Sequence[str], sockets: Sequence[Dict[str, Any]]) -> NormalizedAsset:
@@ -1133,6 +1215,10 @@ def normalize(mesh: Mesh, materials: Sequence[str], sockets: Sequence[Dict[str, 
 __all__ = [
     "ATLAS_FAMILIES",
     "AUTO_SMOOTH_DEG",
+    "FOLIAGE_BEND",
+    "bend_foliage_normals",
+    "free_foliage_cards",
+    "orient_foliage_cards",
     "DEGENERATE_HEIGHT_M",
     "EdgeReport",
     "NormalizedAsset",

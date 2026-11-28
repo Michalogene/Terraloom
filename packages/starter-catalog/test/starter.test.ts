@@ -9,7 +9,7 @@ import { MOCK_BLUEPRINT, MOCK_CATALOG } from "@terraloom/contracts/mocks";
 import { createWorldSolver, hashCanonical } from "@terraloom/world-solver";
 import { biomeIssues, lightingIssues, styleKitIssues } from "../../contributor-cli/src/executors/rules";
 import { materialIssues } from "../../contributor-cli/src/executors/material";
-import { STARTER_CATALOG, STARTER_FILES, STARTER_VERSION, isStarterFileUri, isStarterOnly, mergeWithStarter, parseCatalogVersion, starterFile } from "../src/index";
+import { STARTER_CATALOG, STARTER_FILES, STARTER_VERSION, isStarterFileUri, isStarterOnly, mergeWithStarter, parseCatalogVersion, starterFile, starterFilePath } from "../src/index";
 
 const EMPTY: CatalogSnapshot = { ...STARTER_CATALOG, version: "0123abcd", baseUrl: "https://cdn.example/", assets: [], materials: [], biomes: [], styleKits: [], lightingPresets: [], generators: [] };
 
@@ -74,8 +74,8 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "2d84b514806d554416024c7c692c377a3dc3fbaaaaaf1fb4e789416b47c613d9",
-        "version": "starter-3",
+        "hash": "728e738b6188448c897c462ec0663746d448b985b2553d7a28490ec48685006c",
+        "version": "starter-4",
       }
     `);
   });
@@ -125,6 +125,53 @@ describe("fichiers livrés avec le socle", () => {
     const leaves = STARTER_CATALOG.materials.find((m) => m.id === "foliage.broadleaf.green")!;
     expect(leaves).toMatchObject({ alphaMode: "mask", doubleSided: true });
     expect(leaves.maps.baseColor).not.toBeNull();
+  });
+
+  // ---- lot 3A : poids et scans (ARCHITECTURE.md §2.4)
+
+  it("budget N0 : files/ tient sous 8 Mo", () => {
+    const total = Object.values(STARTER_FILES).reduce((s, f) => s + f.bytes, 0);
+    expect(total).toBeLessThanOrEqual(8 * 1024 * 1024);
+  });
+
+  it("aperçus : 512 px au plus, sauf l'atlas de rameau (fichier dérivé, 1024 px jusqu'au niveau N2)", () => {
+    const side = (data: Buffer): number => {
+      if (data.readUInt32BE(0) === 0x89504e47) return Math.max(data.readUInt32BE(16), data.readUInt32BE(20));
+      // JPEG : premier segment SOF0..SOF2
+      let o = 2;
+      while (o < data.length) {
+        const marker = data.readUInt16BE(o);
+        const length = data.readUInt16BE(o + 2);
+        if (marker >= 0xffc0 && marker <= 0xffc2) return Math.max(data.readUInt16BE(o + 5), data.readUInt16BE(o + 7));
+        o += 2 + length;
+      }
+      throw new Error("JPEG sans segment SOF");
+    };
+    for (const m of STARTER_CATALOG.materials) {
+      for (const uri of Object.values(m.maps)) {
+        if (uri === null) continue;
+        const px = side(readFileSync(join(FILES, starterFilePath(uri) as string)));
+        expect(px, uri).toBeLessThanOrEqual(m.id === "foliage.broadleaf.green" ? 1024 : 512);
+      }
+    }
+  });
+
+  it("surfaces naturelles texturées : des scans CC0, versions complètes N1 en 1K et 2K à côté de chaque aperçu", () => {
+    const textured = STARTER_CATALOG.materials.filter((m) => Object.values(m.maps).some((u) => u !== null));
+    expect(textured.map((m) => m.id).sort()).toEqual(["bark.oak.rough", "foliage.broadleaf.green", "ground.dirt.packed", "ground.forest.litter", "ground.grass.meadow", "ground.rock.granite"]);
+    for (const m of textured) {
+      expect(m.source.provider, m.id).not.toBe("procedural");
+      if (m.id === "foliage.broadleaf.green") {
+        expect(m.files, m.id).toBeUndefined();
+        continue;
+      }
+      for (const map of ["baseColor", "normal", "orm"] as const) {
+        expect(m.maps[map], `${m.id}/${map}`).not.toBeNull();
+        const full = m.files?.[map]?.full ?? [];
+        expect(full.map((f) => f.resolutionPx), `${m.id}/${map}`).toEqual([1024, 2048]);
+        for (const f of full) expect(f.uri, `${m.id}/${map}`).toMatch(/^https:\/\/dl\.polyhaven\.org\/file\/ph-assets\/Textures\/jpg\/[12]k\//);
+      }
+    }
   });
 });
 

@@ -23,7 +23,7 @@ const fakeLoader = (seen: string[]) => async (url: string) => {
 describe("textures PBR du socle dans le Studio", () => {
   it("résout les URI du socle vers la route du site, quel que soit baseUrl", () => {
     const meadow = byId("ground.grass.meadow");
-    expect(resolveCatalogUri("https://cdn.example/catalog", meadow.maps.baseColor!)).toBe("/catalog-files/materials/ground.grass.meadow/baseColor.png");
+    expect(resolveCatalogUri("https://cdn.example/catalog", meadow.maps.baseColor!)).toBe("/catalog-files/materials/ground.grass.meadow/baseColor.jpg");
     expect(resolveCatalogUri("", "assets/x.glb")).toBe("/assets/x.glb");
   });
 
@@ -58,7 +58,8 @@ describe("textures PBR du socle dans le Studio", () => {
     const seen: string[] = [];
     const bound = await loadTerrainLayerTextures(material, materials, { baseUrl: "", resolveUri: resolveCatalogUri, textureLoader: fakeLoader(seen) });
     expect(bound).toBe(3);
-    expect(seen.sort()).toEqual(["baseColor", "normal", "orm"].map((m) => `/catalog-files/materials/ground.grass.meadow/${m}.png`));
+    // Le Studio n'affiche que les aperçus livrés avec le socle (N0), jamais les versions complètes.
+    expect(seen.sort()).toEqual(["baseColor", "normal", "orm"].map((m) => `/catalog-files/materials/ground.grass.meadow/${m}.jpg`));
     expect(uniforms.terrainLayerMaps.value[0]!.toArray()).toEqual([1, 1, 1, 0]);
     expect(uniforms.terrainLayerMaps.value.slice(1).every((v) => v.toArray().every((x) => x === 0))).toBe(true);
     expect(uniforms.terrainAlbedo.value[0]!.colorSpace).toBe(THREE.SRGBColorSpace);

@@ -33,7 +33,11 @@ describe("fichiers du catalogue de départ servis par le site", () => {
     expect(ok.status).toBe(200);
     const body = new Uint8Array(await ok.arrayBuffer());
     expect(createHash("sha256").update(body).digest("hex")).toBe(STARTER_FILES[ANY_PATH]!.sha256);
-    expect(ok.headers.get("Content-Type")).toBe(ANY_PATH.endsWith(".png") ? "image/png" : "model/gltf-binary");
+    const types: Record<string, string> = { png: "image/png", jpg: "image/jpeg", glb: "model/gltf-binary" };
+    expect(ok.headers.get("Content-Type")).toBe(types[ANY_PATH.slice(ANY_PATH.lastIndexOf(".") + 1)]);
+    // Aperçus des scans (lot 3A) : JPEG.
+    const jpg = Object.keys(STARTER_FILES).find((p) => p.endsWith(".jpg"))!;
+    expect((await starterFileResponse(jpg.split("/"))).headers.get("Content-Type")).toBe("image/jpeg");
 
     expect((await starterFileResponse(["assets", "..", "..", "package.json"])).status).toBe(404);
     const empty = mkdtempSync(path.join(tmpdir(), "terraloom-socle-"));

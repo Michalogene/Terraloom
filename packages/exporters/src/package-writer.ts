@@ -391,7 +391,9 @@ export async function buildWorldPackage(
     };
   });
 
-  const packageMaterials: MaterialDef[] = materials.map((m) => {
+  // Le paquet ne transporte que les cartes retenues (`maps`) : les versions complètes d'un catalogue
+  // (`files`, contrats 2.1.0) sont choisies AVANT l'export, par l'hôte qui sait les télécharger.
+  const packageMaterials: MaterialDef[] = materials.map(({ files: _files, ...m }) => {
     const maps = { ...m.maps };
     for (const key of MATERIAL_MAPS) {
       const uri = m.maps[key];

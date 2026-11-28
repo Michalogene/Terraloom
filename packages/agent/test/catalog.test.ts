@@ -33,7 +33,8 @@ describe("instantané publié", () => {
     const r = success(await terraloom(tempDir(), { catalog: config, fetchImpl: net.fetchImpl }).call("describe", { id: "biome.publie" }));
     expect(r.catalog).toMatchObject({ version: `${p.snapshot.version}+${STARTER_VERSION}`, origin: "cdn", verification: "content_version" });
     expect(net.inits[0]).toMatchObject({ redirect: "error", credentials: "omit" });
-    expect((net.inits[0] as { headers?: unknown }).headers).toBeUndefined();
+    // Un seul en-tête, le même pour tous : le nom du logiciel (Poly Haven le demande), rien sur l'utilisateur.
+    expect((net.inits[0] as { headers?: unknown }).headers).toEqual({ "User-Agent": "terraloom-agent" });
   });
 
   it("refuse un contenu altéré", async () => {
@@ -190,7 +191,7 @@ describe("terraloom.lock", () => {
 });
 
 describe("environnement", () => {
-  it("lit TERRALOOM_CATALOG_URL et TERRALOOM_CATALOG_SHA256, et rien d'autre", async () => {
+  it("lit TERRALOOM_CATALOG_URL, TERRALOOM_CATALOG_SHA256 et TERRALOOM_OFFLINE, et rien d'autre", async () => {
     const p = published();
     const read: string[] = [];
     const env = new Proxy({ TERRALOOM_CATALOG_URL: LATEST, TERRALOOM_CATALOG_SHA256: sha(p.text) } as Record<string, string>, {
@@ -201,6 +202,6 @@ describe("environnement", () => {
     });
     const r = success(await createTerraloom({ projectDir: tempDir(), env, cacheDir: tempDir("c"), fetchImpl: fakeNetwork({ [LATEST]: p.text }).fetchImpl }).call("search", {}));
     expect(r.catalog.verification).toBe("pinned");
-    expect([...new Set(read)].sort()).toEqual(["TERRALOOM_CATALOG_SHA256", "TERRALOOM_CATALOG_URL"]);
+    expect([...new Set(read)].sort()).toEqual(["TERRALOOM_CATALOG_SHA256", "TERRALOOM_CATALOG_URL", "TERRALOOM_OFFLINE"]);
   });
 });

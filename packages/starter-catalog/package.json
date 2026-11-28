@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@terraloom/contributor-cli": "*",
-    "@terraloom/world-solver": "*"
+    "@terraloom/world-solver": "*",
+    "jpeg-js": "^0.4.4"
   }
 }

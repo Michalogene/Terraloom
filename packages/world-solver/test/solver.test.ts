@@ -41,7 +41,7 @@ import { OccupancyIndex, type InsertOptions } from "../src/core/occupancy";
 import { BlueprintValidationError, DEFAULT_TERRAIN_RESOLUTION, WORLD_SOLVER_NAME, WORLD_SOLVER_VERSION, createWorldSolver, type SolveTrace } from "../src/solver";
 import { solveBiomes } from "../src/stages/biomes";
 import { solveHydrology } from "../src/stages/hydrology";
-import { LOCAL_LIGHT_CAP, airMass, cctToLinearRgb, refractionDeg, solarPosition, solveLighting, type LightingStageInput } from "../src/stages/lighting";
+import { DAYLIGHT_COMPENSATION_EV, LOCAL_LIGHT_CAP, airMass, cctToLinearRgb, exposureEv100, refractionDeg, solarPosition, solveLighting, type LightingStageInput } from "../src/stages/lighting";
 import { solveRoads } from "../src/stages/roads";
 import {
   MAX_COVERAGE,
@@ -733,6 +733,13 @@ describe("éclairage", () => {
     expect(golden.rig.sun.color[0]).toBe(1);
     expect(golden.rig.sun.color[2]).toBeLessThan(0.5);
     expect(golden.rig.fog.density).toBeCloseTo(0.0009, 9);
+    // Plein jour (lot 3A) : 0,7 EV sous le posemètre incident ; soleil rasant (< 10°) : aucune compensation.
+    const noonLux = noon.rig.sun.illuminanceLux * Math.max(0, noon.rig.sun.direction[1]) + noon.rig.sky.illuminanceLux;
+    expect(noon.rig.exposure.ev100).toBeCloseTo(exposureEv100(noonLux, 0) - DAYLIGHT_COMPENSATION_EV, 9);
+    if (golden.rig.sun.elevationDeg <= 10) {
+      const goldenLux = golden.rig.sun.illuminanceLux * Math.max(0, golden.rig.sun.direction[1]) + golden.rig.sky.illuminanceLux;
+      expect(golden.rig.exposure.ev100).toBeCloseTo(exposureEv100(goldenLux, golden.preset?.exposureCompensationEv ?? 0), 9);
+    }
 
     const overcast = solveLighting(lightingInput((bp) => Object.assign(bp.lighting, { presetId: null, timeOfDay: 13, dayOfYear: 172, weather: "overcast" })));
     expect(overcast.rig.sun.illuminanceLux).toBeLessThan(10000);

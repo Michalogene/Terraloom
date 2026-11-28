@@ -1,35 +1,42 @@
 /**
- * Construit et indexe les fichiers livrés avec le catalogue de départ (`files/`).
+ * Construit et indexe les fichiers livrés avec le catalogue de départ (`files/`, niveau N0 de
+ * ARCHITECTURE.md §2.4) et l'index des versions complètes des scans (niveau N1).
  *
- *   npm --prefix packages run starter:files -- [--ground <dossier>] [--tree]
+ *   npm --prefix packages run starter:files -- [--sources <dossier>] [--tree]
  *
- *   --ground <dossier>  convertit les cartes 1K des sols Poly Haven de `GROUND` (PNG 8 ou 16 bits, téléchargées
- *                       à la main dans <dossier>, hors du dépôt) en PNG 8 bits : baseColor, normal (OpenGL),
- *                       ORM (le fichier « arm » de Poly Haven : R occlusion, G rugosité, B métal). Seuls les
- *                       matériaux dont les trois cartes sont dans <dossier> sont reconstruits ;
- *   --tree              textures procédurales (atlas de feuilles, écorce) puis l'arbre par le pipeline du
- *                       blender-sdk en Python pur (LOD stricts, imposteur échantillonnant les textures) ;
+ *   --sources <dossier>  télécharge (si absents de <dossier>, hors du dépôt) les scans CC0 de `SCANS` en
+ *                       1K et 2K (Poly Haven, JPG publiés tels quels) et la planche de feuilles d'ambientCG ;
+ *                       écrit `src/sources.generated.ts` (URL, taille, SHA-256 de chaque version complète),
+ *                       les APERÇUS N0 (512 px, réduits en espace linéaire depuis le 2K, JPG) et l'atlas de
+ *                       rameau composé à partir des feuilles scannées (`leaf-atlas.ts`) ;
+ *   --tree              l'arbre par le pipeline du blender-sdk en Python pur (LOD stricts, imposteur
+ *                       échantillonnant l'atlas de feuilles et l'écorce) ;
  *   toujours            réécrit `src/files.generated.ts` : taille et SHA-256 de chaque fichier, et les
  *                       parties des manifestes produites par le pipeline (`files/assets/<id>/asset.json`).
  *
- * Les fichiers commités font foi : les reconstruire ailleurs (autre Python, autre zlib) peut changer leurs
- * octets, donc l'empreinte du catalogue et `STARTER_VERSION`. `verify` ne lance jamais ce script.
+ * Les fichiers commités font foi : les reconstruire ailleurs (autre Python, autre zlib, autre encodeur
+ * JPEG) peut changer leurs octets, donc l'empreinte du catalogue et `STARTER_VERSION`. `verify` ne lance
+ * jamais ce script.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inflateSync } from "node:zlib";
-import { AssetManifestSchema, type AssetManifest } from "@terraloom/contracts";
-import { encodePng, type PngImage } from "@terraloom/exporters";
+import { AssetManifestSchema, type AssetManifest, type TextureFile } from "@terraloom/contracts";
+import { encodePng } from "@terraloom/exporters";
+import { decodeJpeg, downsample, encodeJpeg, meanLinear, readZip, type MapKind, type Raster } from "./images";
+import { composeLeafAtlas } from "./leaf-atlas";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const FILES = join(ROOT, "files");
 const GENERATED = join(ROOT, "src/files.generated.ts");
+const SOURCES_GENERATED = join(ROOT, "src/sources.generated.ts");
 const SDK_PYTHON = resolve(ROOT, "../blender-sdk/python");
 const SCHEME = "terraloom-starter:";
+/** Identifiant envoyé aux éditeurs (Poly Haven demande un User-Agent propre au logiciel). */
+const USER_AGENT = "terraloom-starter-build";
 
 // ---------- assets construits par le pipeline ----------
 
@@ -48,7 +55,7 @@ const BUILT: BuiltSpec[] = [
     title: "Chêne",
     category: "vegetation_tree",
     recipe: { recipeVersion: 1, generatorId: "veg.tree_broadleaf", generatorVersion: 1, seed: 7, params: { heightM: 12, crownRadiusM: 4.5, trunkRadiusM: 0.35, branchLevels: 3, leafDensity: 1 } },
-    textures: { "foliage.broadleaf": "materials/foliage.broadleaf.green/baseColor.png", "bark.rough": "materials/bark.oak.rough/baseColor.png" },
+    textures: { "foliage.broadleaf": "materials/foliage.broadleaf.green/baseColor.png", "bark.rough": "materials/bark.oak.rough/baseColor.jpg" },
   },
 ];
 
@@ -67,118 +74,126 @@ function python(args: string[]): void {
   if (r.status !== 0) throw new Error(`python ${args.join(" ")} : code ${r.status}\n${r.stdout}${r.stderr}`);
 }
 
-/** PNG non entrelacé, 8 ou 16 bits, gris/RGB avec ou sans alpha -> image 8 bits (16 bits arrondis). */
-function decodePngAnyDepth(bytes: Uint8Array): PngImage {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let o = 8;
-  let width = 0;
-  let height = 0;
-  let depth = 0;
-  let channels = 0;
-  const idat: Uint8Array[] = [];
-  while (o < bytes.length) {
-    const length = view.getUint32(o);
-    const type = String.fromCharCode(...bytes.subarray(o + 4, o + 8));
-    const body = bytes.subarray(o + 8, o + 8 + length);
-    if (type === "IHDR") {
-      width = view.getUint32(o + 8);
-      height = view.getUint32(o + 12);
-      depth = body[8] as number;
-      channels = ({ 0: 1, 2: 3, 4: 2, 6: 4 } as Record<number, number>)[body[9] as number] ?? 0;
-      if ((depth !== 8 && depth !== 16) || channels === 0 || body[12] !== 0) throw new Error("PNG non pris en charge (palette ou entrelacé)");
-    } else if (type === "IDAT") idat.push(body);
-    else if (type === "IEND") break;
-    o += 12 + length;
-  }
-  const raw = inflateSync(Buffer.concat(idat));
-  const bpp = (channels * depth) / 8;
-  const stride = width * bpp;
-  const out = new Uint8Array(stride * height);
-  const prev = new Uint8Array(stride);
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)] as number;
-    const line = out.subarray(y * stride, (y + 1) * stride);
-    line.set(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
-    for (let i = 0; i < stride; i++) {
-      const a = i >= bpp ? (line[i - bpp] as number) : 0;
-      const b = prev[i] as number;
-      const c = i >= bpp ? (prev[i - bpp] as number) : 0;
-      let add = 0;
-      if (filter === 1) add = a;
-      else if (filter === 2) add = b;
-      else if (filter === 3) add = (a + b) >> 1;
-      else if (filter === 4) {
-        const p = a + b - c;
-        const pa = Math.abs(p - a);
-        const pb = Math.abs(p - b);
-        const pc = Math.abs(p - c);
-        add = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      } else if (filter !== 0) throw new Error(`filtre PNG inconnu ${filter}`);
-      line[i] = ((line[i] as number) + add) & 0xff;
-    }
-    prev.set(line);
-  }
-  if (depth === 8) return { width, height, channels: channels as PngImage["channels"], data: out };
-  const data = new Uint8Array(width * height * channels);
-  for (let i = 0; i < data.length; i++) data[i] = Math.floor((((out[2 * i] as number) << 8) | (out[2 * i + 1] as number)) * 255 / 65535 + 0.5);
-  return { width, height, channels: channels as PngImage["channels"], data };
+/** Fichier téléchargé une fois dans le dossier des sources (hors du dépôt), puis relu. */
+async function fetchOnce(dir: string, name: string, url: string): Promise<Uint8Array> {
+  const path = join(dir, name);
+  if (existsSync(path)) return new Uint8Array(readFileSync(path));
+  const response = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  if (!response.ok) throw new Error(`${url} : HTTP ${response.status}`);
+  const data = new Uint8Array(await response.arrayBuffer());
+  write(path, data);
+  console.log(`  téléchargé : ${name} (${(data.byteLength / 1e6).toFixed(2)} Mo)`);
+  return data;
 }
 
-/** Image RGB (canaux en trop retirés). */
-function rgbOf(img: PngImage): PngImage {
-  if (img.channels === 3) return img;
-  const data = new Uint8Array(img.width * img.height * 3);
-  for (let i = 0; i < img.width * img.height; i++) {
-    for (let c = 0; c < 3; c++) data[i * 3 + c] = img.data[i * img.channels + (img.channels >= 3 ? c : 0)] as number;
-  }
-  return { width: img.width, height: img.height, channels: 3, data };
-}
+const asPng = (img: Raster) => ({ width: img.width, height: img.height, channels: img.channels, data: img.data });
 
-// ---------- sol ----------
+// ---------- scans CC0 (N1) et aperçus (N0) ----------
 
-/** Sols Poly Haven (1K) : identifiant du matériau -> préfixe des fichiers et nom de la carte de couleur. */
-const GROUND: Array<{ materialId: string; prefix: string; diffuse: string }> = [
-  { materialId: "ground.grass.meadow", prefix: "leafy_grass", diffuse: "diff" },
-  { materialId: "ground.forest.litter", prefix: "forest_leaves_02", diffuse: "diffuse" },
-  { materialId: "ground.rock.granite", prefix: "rock_face", diffuse: "diff" },
-  { materialId: "ground.dirt.packed", prefix: "dirt_floor", diffuse: "diff" },
+type MapName = "baseColor" | "normal" | "orm";
+const MAP_KIND: Record<MapName, MapKind> = { baseColor: "color", normal: "normal", orm: "data" };
+/** Résolutions proposées : au-delà de 2K, la densité de texels dépasse déjà largement le standard (512 px/m). */
+const RESOLUTIONS = [1024, 2048] as const;
+const PREVIEW_PX = 512;
+const PREVIEW_QUALITY = 90;
+
+/** Scans Poly Haven : identifiant du matériau -> asset et suffixe de chaque carte (JPG publiés). */
+const SCANS: Array<{ materialId: string; asset: string; maps: Record<MapName, string> }> = [
+  { materialId: "ground.grass.meadow", asset: "forrest_ground_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
+  { materialId: "ground.forest.litter", asset: "forest_leaves_02", maps: { baseColor: "diffuse", normal: "nor_gl", orm: "arm" } },
+  { materialId: "ground.rock.granite", asset: "mossy_rock", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
+  { materialId: "ground.dirt.packed", asset: "dirt_floor", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
+  { materialId: "bark.oak.rough", asset: "bark_brown_02", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
 ];
+const polyhavenUrl = (asset: string, map: string, px: number): string => {
+  const k = `${px / 1024}k`;
+  return `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/${k}/${asset}/${asset}_${map}_${k}.jpg`;
+};
 
-function buildGround(dir: string): void {
-  let built = 0;
-  for (const g of GROUND) {
-    const maps: Array<[string, string]> = [
-      [`${g.prefix}_${g.diffuse}_1k.png`, "baseColor.png"],
-      [`${g.prefix}_nor_gl_1k.png`, "normal.png"],
-      [`${g.prefix}_arm_1k.png`, "orm.png"],
-    ];
-    if (!maps.every(([source]) => existsSync(join(dir, source)))) continue;
-    const out = join(FILES, "materials", g.materialId);
-    for (const [source, target] of maps) {
-      const img = rgbOf(decodePngAnyDepth(new Uint8Array(readFileSync(join(dir, source)))));
-      if (img.width !== 1024 || img.height !== 1024) throw new Error(`${source} : 1024 × 1024 attendu`);
-      write(join(out, target), encodePng(img, { level: 9 }));
+/** Planche de feuilles scannées (ambientCG, CC0) dont est composé l'atlas de rameau. */
+const LEAF_SHEET = { materialId: "foliage.broadleaf.green", zip: "LeafSet009_2K-JPG.zip", url: "https://ambientcg.com/get?file=LeafSet009_2K-JPG.zip", prefix: "LeafSet009_2K-JPG", atlasPx: 1024, seed: 1 };
+
+async function buildSources(dir: string): Promise<void> {
+  mkdirSync(dir, { recursive: true });
+  const index: Record<string, Partial<Record<MapName, TextureFile[]>>> = {};
+  const means: Record<string, [number, number, number]> = {};
+  for (const scan of SCANS) {
+    const out = join(FILES, "materials", scan.materialId);
+    rmSync(out, { recursive: true, force: true });
+    const entry: Partial<Record<MapName, TextureFile[]>> = {};
+    index[scan.materialId] = entry;
+    for (const map of Object.keys(scan.maps) as MapName[]) {
+      const versions: TextureFile[] = [];
+      let full: Uint8Array | null = null;
+      for (const px of RESOLUTIONS) {
+        const url = polyhavenUrl(scan.asset, scan.maps[map], px);
+        const data = await fetchOnce(dir, url.slice(url.lastIndexOf("/") + 1), url);
+        versions.push({ uri: url, sha256: sha256(data), bytes: data.byteLength, resolutionPx: px });
+        if (px === 2048) full = data;
+      }
+      entry[map] = versions;
+      if (full === null) throw new Error(`${scan.asset} ${map} : version 2K absente`);
+      const decoded = decodeJpeg(full, 3);
+      if (decoded.width !== 2048 || decoded.height !== 2048) throw new Error(`${scan.asset} ${map} : 2048 × 2048 attendu`);
+      const preview = downsample(decoded, decoded.width / PREVIEW_PX, MAP_KIND[map]);
+      if (map === "baseColor") means[scan.materialId] = meanLinear(preview);
+      write(join(out, `${map}.jpg`), encodeJpeg(preview, PREVIEW_QUALITY));
     }
-    console.log(`sol : ${g.materialId} (${g.prefix})`);
-    built++;
+    console.log(`scan : ${scan.materialId} (${scan.asset}), aperçus ${PREVIEW_PX} px`);
   }
-  if (built === 0) throw new Error(`--ground : aucune des cartes attendues dans ${dir}`);
+  // Atlas de rameau : fichier DÉRIVÉ (composé par Terraloom), donc embarqué tant que N2 n'existe pas.
+  const zip = readZip(await fetchOnce(dir, LEAF_SHEET.zip, LEAF_SHEET.url));
+  const part = (name: string): Uint8Array => {
+    const data = zip.get(`${LEAF_SHEET.prefix}_${name}.jpg`);
+    if (!data) throw new Error(`${LEAF_SHEET.zip} : ${name} absent`);
+    return data;
+  };
+  const atlas = composeLeafAtlas(
+    { color: decodeJpeg(part("Color"), 3), opacity: decodeJpeg(part("Opacity"), 1), normal: decodeJpeg(part("NormalGL"), 3), roughness: decodeJpeg(part("Roughness"), 1) },
+    LEAF_SHEET.atlasPx,
+    LEAF_SHEET.seed,
+  );
+  const leafDir = join(FILES, "materials", LEAF_SHEET.materialId);
+  rmSync(leafDir, { recursive: true, force: true });
+  write(join(leafDir, "baseColor.png"), encodePng(asPng(atlas.baseColor), { level: 9 }));
+  write(join(leafDir, "normal.jpg"), encodeJpeg(atlas.normal, PREVIEW_QUALITY));
+  write(join(leafDir, "orm.jpg"), encodeJpeg(atlas.orm, PREVIEW_QUALITY));
+  means[LEAF_SHEET.materialId] = meanLinear(atlas.baseColor);
+  console.log(`atlas de rameau : ${LEAF_SHEET.atlasPx} px, composé de ${LEAF_SHEET.zip}`);
+
+  const json = (v: unknown): string => JSON.stringify(v, null, 2);
+  const round = (c: [number, number, number]) => c.map((v) => Math.round(v * 1000) / 1000);
+  const meansOut = Object.fromEntries(Object.entries(means).map(([k, v]) => [k, round(v)]));
+  write(
+    SOURCES_GENERATED,
+    `/**
+ * GÉNÉRÉ par \`npm --prefix packages run starter:files -- --sources <dossier>\` (starter-catalog/scripts/build-files.ts).
+ * Ne pas modifier à la main : relancer le script.
+ */
+import type { TextureFile } from "@terraloom/contracts";
+
+/** Versions complètes (niveau N1) des cartes des scans : identifiant du matériau -> carte -> versions. */
+export const STARTER_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm", readonly TextureFile[]>>>>> = ${json(index)};
+
+/** Couleur moyenne linéaire de chaque aperçu de couleur (couleur de secours du matériau). */
+export const STARTER_SCAN_MEANS: Readonly<Record<string, readonly [number, number, number]>> = ${json(meansOut)};
+`,
+  );
 }
 
 // ---------- arbre ----------
 
 function buildTrees(): void {
-  mkdirSync(join(FILES, "materials/foliage.broadleaf.green"), { recursive: true });
-  python(["-m", "terraloom_blender.textures", "leaf-atlas", join(FILES, "materials/foliage.broadleaf.green/baseColor.png"), "--size", "512", "--seed", "1"]);
-  mkdirSync(join(FILES, "materials/bark.oak.rough"), { recursive: true });
-  python(["-m", "terraloom_blender.textures", "bark", join(FILES, "materials/bark.oak.rough/baseColor.png"), join(FILES, "materials/bark.oak.rough/normal.png"), "--size", "512", "--seed", "1"]);
-  console.log("textures procédurales : feuillage, écorce");
   for (const spec of BUILT) {
     const work = mkdtempSync(join(tmpdir(), "terraloom-starter-"));
     try {
       const textures = join(work, "textures");
       mkdirSync(textures);
-      for (const [pbrClass, path] of Object.entries(spec.textures)) copyFileSync(join(FILES, path), join(textures, `${pbrClass}.png`));
+      // L'imposteur (Python pur) ne lit que le PNG : un aperçu JPG y est recopié en PNG.
+      for (const [pbrClass, path] of Object.entries(spec.textures)) {
+        const data = new Uint8Array(readFileSync(join(FILES, path)));
+        writeFileSync(join(textures, `${pbrClass}.png`), path.endsWith(".jpg") ? encodePng(asPng(decodeJpeg(data, 3)), { level: 1 }) : data);
+      }
       writeFileSync(join(work, "recipe.json"), JSON.stringify(spec.recipe));
       writeFileSync(join(work, "asset.json"), JSON.stringify({ id: spec.id, title: spec.title, category: spec.category }));
       python(["-m", "terraloom_blender.runtime", "--dry-run", join(work, "recipe.json"), join(work, "out"), "--asset", join(work, "asset.json"), "--no-thumbnails", "--textures", textures]);
@@ -208,7 +223,7 @@ function walk(dir: string): string[] {
   return out;
 }
 
-const SAFE_PATH = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\.(?:glb|png)$/;
+const SAFE_PATH = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\.(?:glb|png|jpg)$/;
 
 function writeIndex(): void {
   const index: Record<string, { bytes: number; sha256: string }> = {};
@@ -267,11 +282,11 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
 // ---------- programme ----------
 
 const args = process.argv.slice(2);
-const groundAt = args.indexOf("--ground");
-if (groundAt >= 0) {
-  const dir = args[groundAt + 1];
-  if (!dir) throw new Error("--ground attend un dossier");
-  buildGround(resolve(dir));
+const sourcesAt = args.indexOf("--sources");
+if (sourcesAt >= 0) {
+  const dir = args[sourcesAt + 1];
+  if (!dir) throw new Error("--sources attend un dossier");
+  await buildSources(resolve(dir));
 }
 if (args.includes("--tree")) buildTrees();
 writeIndex();

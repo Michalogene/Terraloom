@@ -442,8 +442,24 @@ describe("material.define", () => {
     expect(codes({ ...ok, fallback: { ...ok.fallback, baseColor: [0, 0, 0] } })).toEqual(["material.albedo"]);
     expect(codes({ ...ok, tilingM: 500 })).toEqual(["material.tiling"]);
     expect(codes({ ...ok, source: { provider: "polyhaven", url: "https://polyhaven.com.evil.example/a", license: "CC-BY-4.0" as unknown as "CC0-1.0" } })).toEqual(["material.license", "material.url"]);
-    expect(codes({ ...ok, maps: { ...ok.maps, baseColor: "https://evil.example/x.png" } })).toEqual(["material.map_url"]);
-    expect(codes({ ...ok, maps: { ...ok.maps, baseColor: "materials/x/baseColor.png" } })).toEqual([]);
+    const scanned = { ...ok, source: { provider: "polyhaven" as const, url: "https://polyhaven.com/a/leafy_grass", license: "CC0-1.0" as const } };
+    expect(codes({ ...scanned, maps: { ...ok.maps, baseColor: "https://evil.example/x.png" } })).toEqual(["material.map_url"]);
+    expect(codes({ ...scanned, maps: { ...ok.maps, baseColor: "materials/x/baseColor.png" } })).toEqual([]);
+  });
+
+  it("règles 2.1.0 : jamais de texture procédurale sur une surface naturelle ; versions complètes avec aperçu", () => {
+    const ok = MOCK_MATERIALS[0] as MaterialDef;
+    const codes = (m: MaterialDef) => materialIssues(m).map((i) => i.code);
+    const textured = { ...ok, maps: { ...ok.maps, baseColor: "materials/x/baseColor.png" } };
+    expect(codes(textured)).toEqual(["material.procedural_natural"]);
+    expect(codes({ ...textured, pbrClass: "wood.planks" })).toEqual([]);
+    expect(codes(ok)).toEqual([]);
+    const sha256 = "b".repeat(64);
+    const scan = { ...textured, source: { provider: "polyhaven" as const, url: "https://polyhaven.com/a/leafy_grass", license: "CC0-1.0" as const } };
+    const full = (uri: string) => ({ full: [{ uri, sha256, bytes: 10, resolutionPx: 2048 }] });
+    expect(codes({ ...scan, files: { baseColor: full("https://dl.polyhaven.org/file/a_2k.jpg") } })).toEqual([]);
+    expect(codes({ ...scan, files: { normal: full("https://dl.polyhaven.org/file/a_2k.jpg") } })).toEqual(["material.files_without_preview"]);
+    expect(codes({ ...scan, files: { baseColor: full("https://evil.example/a_2k.jpg") } })).toEqual(["material.map_url"]);
   });
 });
 

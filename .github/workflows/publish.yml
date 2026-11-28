@@ -4,9 +4,11 @@
 name: publish
 
 on:
-  schedule:
-    # Toutes les 6 heures, à une minute peu demandée. C'est aussi ce qui garde le projet Supabase actif.
-    - cron: "17 */6 * * *"
+  # Planification désactivée pendant le gel de Supabase (ARCHITECTURE.md §4.0 bis) : sans elle, le
+  # dépôt ne consomme aucune minute d'Actions. À rétablir avec le dégel :
+  # schedule:
+  #   # Toutes les 6 heures, à une minute peu demandée. C'est aussi ce qui garde le projet Supabase actif.
+  #   - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       dry_run:

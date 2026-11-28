@@ -488,9 +488,16 @@ interface SceneDesc {
       fog_light_color: number[];
       fog_sky_affect: number;
       volumetric_fog_enabled: boolean;
+      fog_aerial_perspective: number;
+      fog_sun_scatter: number;
+      ssao_enabled: boolean;
+      ssil_enabled: boolean;
+      sdfgi_enabled: boolean;
       background_intensity: number;
     };
     camera_attributes?: { aperture: number; shutter_speed: number; sensitivity: number };
+    fog_volume?: { size: number[]; position: number[]; density: number; height_falloff: number };
+    bounce?: { forward: number[]; color: number[]; energy: number; shadow: boolean; specular: number };
     local_lights: Array<{ class: string; position: number[]; forward: number[]; color: number[]; energy: number; lumens: number; shadow: boolean; range: number; angle?: number }>;
   };
   gameplay: Record<"SpawnPoints" | "Objectives" | "Pois" | "Settlements", Array<{ name: string; class: string; transform: Xform; groups: string[]; meta: Record<string, unknown> }>>;
@@ -596,6 +603,7 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
       ["Terrain/chunk_1_1", "MeshInstance3D"],
       ["Terrain/Collision/HeightMap", "CollisionShape3D"],
       ["Lighting/Sun", "DirectionalLight3D"],
+      ["Lighting/GroundBounce", "DirectionalLight3D"],
       ["Lighting/Environment", "WorldEnvironment"],
       ["Gameplay/SpawnPoints/calibration-spawn", "Marker3D"],
       ["Water/calibration-lake", "MeshInstance3D"],
@@ -836,6 +844,12 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
     expect(l.sun.max_distance).toBeCloseTo(rig.shadows.maxDistanceM, 6);
     expect(l.sun.shadow_mode).toBe(1);
     expect(l.sun.angular_distance).toBeCloseTo(rig.sun.angularDiameterDeg, 6);
+    // Rebond du sol (lot 3A) : vers le haut, sans ombre ni reflet, énergie N · E / π teintée par l'albédo du sol.
+    const eTotal = rig.sun.illuminanceLux * Math.max(0, rig.sun.direction[1]) + rig.sky.illuminanceLux;
+    closeVec(l.bounce?.forward as number[], [0, 1, 0], 6);
+    expect(l.bounce?.energy).toBeCloseTo((n * eTotal) / Math.PI, 6);
+    closeVec(l.bounce?.color as number[], [...rig.sky.groundAlbedo.map(srgb), 1], 5);
+    expect([l.bounce?.shadow, l.bounce?.specular]).toEqual([false, 0]);
     const env = l.environment;
     expect(env.background_mode).toBe(2);
     expect(env.sky.class).toBe("PhysicalSkyMaterial");
@@ -843,11 +857,19 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
     expect(env.ambient_light_source).toBe(3);
     expect(env.tonemap_mode).toBe(4);
     expect([env.glow_enabled, env.glow_intensity]).toEqual([true, expect.closeTo(rig.postprocess.bloomIntensity, 6)]);
+    // Qualité élevée par défaut (lot 3A) : SSAO et SSIL, jamais SDFGI.
+    expect([env.ssao_enabled, env.ssil_enabled, env.sdfgi_enabled]).toEqual([true, true, false]);
+    // Brouillard « auto » : la calibration porte une nappe au ras du sol (hauteur d'échelle 50 m) ; elle
+    // est rendue en volume, et la brume exponentielle est bornée à celle de l'air au-dessus (20 km).
+    const haze = Math.min(rig.fog.density, 3.912 / 20000);
     expect([env.fog_enabled, env.fog_mode]).toEqual([true, 0]);
-    expect(env.fog_density).toBeCloseTo(rig.fog.density, 9);
+    expect(env.fog_density).toBeCloseTo(haze, 9);
     closeVec(env.fog_light_color, [...rig.fog.color.map(srgb), 1], 5);
-    expect(env.fog_sky_affect).toBeCloseTo(1 - Math.exp(-rig.fog.density * CALIBRATION_WORLD.sizeM), 6);
-    expect(env.volumetric_fog_enabled).toBe(false);
+    expect(env.fog_sky_affect).toBeCloseTo(1 - Math.exp(-haze * CALIBRATION_WORLD.sizeM), 6);
+    expect([env.fog_aerial_perspective, env.fog_sun_scatter]).toEqual([expect.closeTo(0.8, 6), expect.closeTo(0.15, 6)]);
+    expect(env.volumetric_fog_enabled).toBe(true);
+    expect(scene.lighting.fog_volume?.density).toBeCloseTo(rig.fog.density, 9);
+    expect(scene.lighting.fog_volume?.height_falloff).toBeCloseTo(rig.fog.heightFalloff, 9);
   });
 
   it("lumières locales : position, orientation, portée, énergie N · I / π", () => {

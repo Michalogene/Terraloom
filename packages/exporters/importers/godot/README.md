@@ -88,10 +88,15 @@ l'identifiant exact est dans les métadonnées `terraloom_*` de chaque nœud.
   Il ne projette pas d'ombre.
 - **Formes de repli** : un asset sans maillage utilisable est rendu par ses formes `proxy` (boîte,
   cylindre, cône, ellipsoïde, prisme), à leur couleur ; sans forme, par sa boîte englobante.
-- **Eau** : `shaders/water.gdshader`, eau douce vert-brun foncé, plus opaque vers l'horizon, rides fines et
-  lentes, reflets bornés (SPECULAR 0,12, rugosité 0,15 : pas de ciel ni de soleil « blanc brûlé » en vue rasante) ; les
-  rivières sont relevées de 8 cm et leurs berges, peu profondes, plus claires et plus transparentes.
-- **Sol** : les quatre premières couches sont texturées (couleur, normale, ORM), en filtrage anisotrope.
+- **Eau** : `shaders/water.gdshader`, eau douce vert-brun foncé, plus opaque vers l'horizon ; rides sans motif
+  (quatre octaves tournées à fréquences non commensurables, risées et zones calmes par plaques de ~25 m, atténuées
+  quand un pixel couvre plus qu'une ride) ; reflet de ciel naturel en vue rasante, borné à ~50 % (SPECULAR 0,25,
+  F0 = 0,01 ; rugosité 0,12) : ni ciel éteint ni miroir « blanc brûlé » ; les rivières sont relevées de 8 cm et
+  leurs berges, peu profondes, plus claires et plus transparentes.
+- **Sol** : les quatre premières couches sont texturées (couleur, normale, ORM), en filtrage anisotrope ; sur les
+  pentes raides (normale verticale sous 0,9, fondu complet à 0,7), projection triplanaire (plans YZ et XY,
+  normales combinées par la méthode UDN) au lieu d'une texture étirée ; au loin (fondu de 20 à 70 m), couleur et
+  ORM mêlés à une seconde lecture 4,73 fois plus grande et tournée, contre le moiré de la répétition.
   Godot l'applique au niveau du projet (`rendering/textures/default_filters/anisotropic_filtering_level`,
   2× par défaut) : régler 16× garde le sol net en vue rasante.
 - **LOD** : le LOD k cède la place au suivant sous la hauteur d'écran `minScreenHeight_k`, soit à la
@@ -106,10 +111,20 @@ l'identifiant exact est dans les métadonnées `terraloom_*` de chaque nœud.
     projecteur : flux concentré dans le cône, I = Φ / (2π (1 − cos θ/2))) ;
   - mode physique (`rendering/lights_and_shadows/use_physical_light_units`) : lux, lumens et kelvins
     recopiés, `CameraAttributesPhysical` f/4, ISO 100, vitesse donnant l'EV100 du paquet ;
-  - ciel : `PhysicalSkyMaterial` (modèle `physical`) ou `ProceduralSkyMaterial` (`gradient`), étalonné
+  - ciel : `PhysicalSkyMaterial` (modèle `physical`, couleur de Rayleigh 0,22 ; 0,38 ; 0,66, plus saturée que
+    celle de Godot, qui rend un ciel gris-ardoise sous AgX) ou `ProceduralSkyMaterial` (`gradient`), étalonné
     par intégration numérique de son propre shader pour qu'il apporte au sol `sky.illuminanceLux` ;
-  - brouillard exponentiel de densité `fog.density` (1/m) ; la décroissance d'altitude n'est rendue
-    qu'en mode volumétrique (`FogVolume`, rendu Forward+) ;
+  - brouillard (mode `auto`, par défaut) : brume exponentielle de densité `fog.density` (1/m), à
+    perspective aérienne (le lointain prend la couleur du ciel) et diffusion vers le soleil ; une
+    nappe au ras du sol (hauteur d'échelle `1 / fog.heightFalloff` de moins de 300 m) est rendue en
+    plus par un `FogVolume` à décroissance d'altitude (Forward+), la brume exponentielle étant alors
+    bornée à celle de l'air au-dessus (visibilité de 20 km) ; les modes `exponentiel` et
+    `volumetrique` gardent leur comportement d'avant le lot 3A ;
+  - rebond du sol (`Lighting/GroundBounce`) : `DirectionalLight3D` sans ombre ni reflet, vers le haut,
+    teinte `sky.groundAlbedo`, éclairement E = soleil projeté sur l'horizontale + ciel (`N · E / π` en
+    mode classique) ;
+  - effets d'écran selon `rendu/qualite` : `moyen` occlusion ambiante (SSAO), `eleve` SSAO et
+    illumination indirecte (SSIL) ; jamais SDFGI ; rien en Mobile ni en Compatibility ;
   - tonemapper : `aces` → ACES, `agx` → AgX, `neutral` → Filmic (Godot n'a pas de PBR Neutral).
 
 ## Options d'import
@@ -119,7 +134,7 @@ l'identifiant exact est dans les métadonnées `terraloom_*` de chaque nœud.
 | `integrite/verifier_sha256` | vrai | contrôle le SHA-256 de chaque tampon déclaré |
 | `terrain/pas_maillage` | 1 | un sommet de terrain sur N (allège l'affichage ; la collision garde tout) |
 | `terrain/collision` | vrai | crée la `HeightMapShape3D` |
-| `terrain/taille_max_texture_px` | 1024 | côté maximal des textures de sol (réduites au-delà) |
+| `terrain/taille_max_texture_px` | 2048 | côté maximal des textures de sol (réduites au-delà) ; les versions complètes du socle sont en 2K |
 | `instances/collisions` | vrai | collisions des lots qui en demandent |
 | `lod/champ_vision_deg` | 75 | champ vertical de référence pour les distances de LOD (caméra Godot par défaut) |
 | `lod/cellule_m` | 0 | si > 0, découpe chaque lot en cellules de cette taille pour des LOD plus fins (plus de nœuds) |
@@ -128,7 +143,9 @@ l'identifiant exact est dans les métadonnées `terraloom_*` de chaque nœud.
 | `materiaux/compression_vram` | vrai | compression S3TC/BPTC (ou ETC2) des textures, jamais des poids |
 | `eclairage/unites_physiques` | auto | `auto` suit le réglage du projet ; `oui` / `non` forcent le mode |
 | `eclairage/ombres_douces` | vrai | taille angulaire du soleil (ombres douces, disque solaire du ciel) |
-| `brouillard/mode` | exponentiel | `exponentiel`, `volumetrique` (Forward+) ou `aucun` |
+| `eclairage/rebond_sol` | vrai | lumière sans ombre dirigée vers le haut : l'éclairement que le sol ensoleillé renvoie (ρ · E) aux surfaces tournées vers le bas (dessous des houppiers) ; le ciel physique de Godot le sous-estime |
+| `rendu/qualite` | eleve | `bas` (aucun effet d'écran), `moyen` (SSAO, brume réaliste), `eleve` (SSAO et SSIL) |
+| `brouillard/mode` | auto | `auto` (brume à perspective aérienne, nappe au sol en volume), `exponentiel`, `volumetrique` (Forward+) ou `aucun` |
 | `brouillard/longueur_volumetrique_m` | 256 | portée du brouillard volumétrique |
 | `routes/maillages` | ponts | tabliers des `ponts` seulement, `toutes` les chaussées, ou `aucune` (elles sont peintes dans le terrain) |
 | `routes/chemins_path3d` | vrai | un `Path3D` par tronçon |

@@ -12,6 +12,9 @@ import {
   type AssetImposter,
   type AssetManifest,
   type MaterialDef,
+  FileRefSchema,
+  MaterialDefSchema,
+  NATURAL_PBR_FAMILIES,
   CatalogCoverageRowSchema,
   CatalogItemRowSchema,
   CatalogSnapshotSchema,
@@ -270,10 +273,48 @@ describe("contrats v2 : rendu", () => {
     expect(Object.keys(CATALOG_DATA_SCHEMAS)).not.toContain("blueprint");
   });
 
-  it("le format de paquet passe en 2.0 et lie chaque emplacement avec sa convention UV", () => {
-    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.0.0", "2.0"]);
+  it("le format de paquet reste en 2.0 (contrats 2.1.0, ajouts seulement) et lie chaque emplacement avec sa convention UV", () => {
+    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.1.0", "2.0"]);
     const binding = PackageAssetSchema.shape.materialBindings.element;
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green", uvMode: "atlas" }).success).toBe(true);
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green" }).success).toBe(false);
+  });
+});
+
+describe("contrats 2.1.0 — fichiers hors du dépôt (ARCHITECTURE.md §2.4)", () => {
+  const sha = "a".repeat(64);
+  const full = (resolutionPx: number) => ({ uri: `https://dl.polyhaven.org/file/x_${resolutionPx}.jpg`, sha256: sha, bytes: 1000 + resolutionPx, resolutionPx });
+  const base = (): MaterialDef => structuredClone(MOCK_CATALOG.materials[0] as MaterialDef);
+
+  it("un matériau sans `files` reste valide : les catalogues 2.0 se relisent tels quels", () => {
+    const m = base();
+    delete (m as { files?: unknown }).files;
+    expect(MaterialDefSchema.safeParse(m).success).toBe(true);
+  });
+
+  it("accepte des versions complètes par résolution croissante, carte par carte", () => {
+    const m = { ...base(), files: { baseColor: { full: [full(1024), full(2048)] }, normal: { full: [full(2048)] } } };
+    expect(MaterialDefSchema.safeParse(m).success).toBe(true);
+  });
+
+  it("refuse une résolution non croissante, une liste vide, une carte inconnue", () => {
+    expect(MaterialDefSchema.safeParse({ ...base(), files: { baseColor: { full: [full(2048), full(1024)] } } }).success).toBe(false);
+    expect(MaterialDefSchema.safeParse({ ...base(), files: { baseColor: { full: [full(2048), full(2048)] } } }).success).toBe(false);
+    expect(MaterialDefSchema.safeParse({ ...base(), files: { baseColor: { full: [] } } }).success).toBe(false);
+    expect(MaterialDefSchema.safeParse({ ...base(), files: { albedo: { full: [full(1024)] } } }).success).toBe(false);
+  });
+
+  it("une référence de fichier exige https, une empreinte SHA-256 et une taille positive", () => {
+    const ok = { uri: "https://dl.polyhaven.org/file/a.jpg", sha256: sha, bytes: 12 };
+    expect(FileRefSchema.safeParse(ok).success).toBe(true);
+    expect(FileRefSchema.safeParse({ ...ok, uri: "http://dl.polyhaven.org/file/a.jpg" }).success).toBe(false);
+    expect(FileRefSchema.safeParse({ ...ok, uri: "terraloom-starter:materials/a.jpg" }).success).toBe(false);
+    expect(FileRefSchema.safeParse({ ...ok, uri: "https:///a.jpg" }).success).toBe(false);
+    expect(FileRefSchema.safeParse({ ...ok, sha256: "A".repeat(64) }).success).toBe(false);
+    expect(FileRefSchema.safeParse({ ...ok, bytes: 0 }).success).toBe(false);
+  });
+
+  it("nomme les familles de surfaces naturelles", () => {
+    expect([...NATURAL_PBR_FAMILIES]).toEqual(["bark", "foliage", "ground", "rock"]);
   });
 });

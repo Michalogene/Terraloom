@@ -71,7 +71,7 @@ func _get_import_options(_path: String, preset_index: int) -> Array[Dictionary]:
 
 func _get_option_visibility(_path: String, option_name: StringName, options: Dictionary) -> bool:
 	if option_name == &"brouillard/longueur_volumetrique_m":
-		return options.get("brouillard/mode", "") == "volumetrique"
+		return options.get("brouillard/mode", "") in ["volumetrique", "auto"]
 	return true
 
 

@@ -178,7 +178,8 @@ describe("build — fichiers d'un catalogue publié", () => {
     }
     return fakeNetwork(files);
   };
-  const config = { catalog: { url: LATEST, sha256: null } };
+  // Hors ligne pour les textures complètes du socle (lot 3A) : seuls les fichiers du catalogue publié passent par le réseau simulé.
+  const config = { catalog: { url: LATEST, sha256: null }, offline: true };
 
   it("embarque les maillages vérifiés, puis les relit du cache sans réseau", async () => {
     const net = setup(glbSha);
@@ -229,8 +230,9 @@ describe("build — fichiers livrés avec le catalogue de départ", () => {
       { slot: "foliage.broadleaf", materialId: "foliage.broadleaf.green", uvMode: "atlas" },
     ]);
     const meadow = pack.manifest.materials.find((m) => m.id === "ground.grass.meadow");
-    expect(meadow?.maps).toMatchObject({ baseColor: "materials/ground.grass.meadow/baseColor.png", orm: "materials/ground.grass.meadow/orm.png" });
-    for (const path of ["assets/starter.tree.oak/lod0.glb", "materials/ground.grass.meadow/normal.png"])
+    // Sans réseau : les aperçus N0 du socle (lot 3A, JPEG).
+    expect(meadow?.maps).toMatchObject({ baseColor: "materials/ground.grass.meadow/baseColor.jpg", orm: "materials/ground.grass.meadow/orm.jpg" });
+    for (const path of ["assets/starter.tree.oak/lod0.glb", "materials/ground.grass.meadow/normal.jpg"])
       expect(sha256Hex(pack.files.get(path)!)).toBe(sha256Hex(new Uint8Array(readFileSync(join(REPO_FILES, path)))));
   });
 

@@ -380,6 +380,9 @@ func _lighting(world: Node3D) -> Dictionary:
 			"max_distance": sun.directional_shadow_max_distance,
 			"shadow_mode": sun.directional_shadow_mode,
 		}
+	var bounce := l.get_node_or_null("GroundBounce") as DirectionalLight3D
+	if bounce != null:
+		out["bounce"] = {"forward": _v(-bounce.transform.basis.z), "color": _c(bounce.light_color), "energy": bounce.light_energy, "shadow": bounce.shadow_enabled, "specular": bounce.light_specular}
 	var we := l.get_node_or_null("Environment") as WorldEnvironment
 	if we != null:
 		var env := we.environment
@@ -406,6 +409,11 @@ func _lighting(world: Node3D) -> Dictionary:
 			"fog_sky_affect": env.fog_sky_affect,
 			"volumetric_fog_enabled": env.volumetric_fog_enabled,
 			"volumetric_fog_density": env.volumetric_fog_density,
+			"fog_aerial_perspective": env.fog_aerial_perspective,
+			"fog_sun_scatter": env.fog_sun_scatter,
+			"ssao_enabled": env.ssao_enabled,
+			"ssil_enabled": env.ssil_enabled,
+			"sdfgi_enabled": env.sdfgi_enabled,
 			"background_intensity": env.background_intensity,
 		}
 		if we.camera_attributes is CameraAttributesPhysical:
