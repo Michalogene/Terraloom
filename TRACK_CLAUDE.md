@@ -168,6 +168,27 @@ Périmètre ouvert par l'humain : `packages/**` (dont `packages/contracts/**`, c
 - Passe de correction : compression VRAM choisie d'après le GPU (S3TC, sinon ETC2 ; les réglages `import_*` du projet, à faux dans un projet neuf, la coupaient sans avertir), construction des tuiles étalée sous un budget de 2 ms par image (`build_budget_ms`, remplissage synchrone au premier affichage, à la téléportation et par `fill_now`), sous-bois densifié (fougère 2,8, mousse 4, brindilles 1,1 /m² ; échelles de la fougère et de la mousse relevées).
 - Terminé quand : `verify:claude` (avec `TERRALOOM_GODOT`) et `verify:gemini:full` sont verts, l'import Godot réel passe, budgets 8 Mo / 12 Mo tenus, et l'humain valide les captures et le relevé de performances.
 
+### 3C-1 — Chaîne d'import CC0 et artefacts N2 (pilotes) `[⏳ EN COURS]`
+Prérequis : 3B terminé. Branche : `feat/etape-3c-1`. Dépôt privé pendant tout le lot.
+Périmètre ouvert par l'humain : `packages/**`, `ARCHITECTURE.md`, `TRACK_CLAUDE.md`. Le Studio (`apps/**`) n'affiche que N0.
+- Arbitrages de l'humain (Porte 1, 2026-11-28) : A1 bouleau remplacé par un second feuillu à écorce scannée (en 3C-2) ; A2 noisetier remplacé par `shrub_02`, `shrub_03`, `shrub_04` ; A3 textures des scans intactes en N1 (Poly Haven), N2 = géométrie GLB et imposteurs seulement ; A4 Blender 4.5 LTS portable hors dépôt, épinglage inchangé ; A5 repli N0 = LOD léger ≤ 48 Ko par asset, plafonds testés 48 Ko par asset N0 et 96 Ko par matériau ; A6 réduction simple des triangles, bake de normales décidé après les pilotes ; A7 réglages GitHub, passage en public, release et essai sans jeton faits par l'humain après fusion de 3C-1.
+- Blender : module `terraloom_blender/ingest.py` (import glTF, mètres, pivot au sol, normales pondérées, LOD0/1/2 aux budgets de catégorie, imposteur, vignettes, collision convexe des rochers, `metricsHash`).
+- Agent et exporteur : résolution N2 (origines `https://github.com` et `https://release-assets.githubusercontent.com`, taille et SHA-256, cache, repli N0 hors ligne signalé) ; un LOD N2 indisponible n'efface plus les LOD N0 (`agent/src/catalog/load.ts`).
+- N0 allégé : LOD0, LOD1 et imposteur du chêne et atlas de feuilles 1K passés en N2, aperçu de 512 px en N0.
+- Pilotes : `boulder_01`, `tree_stump_01`, `dead_tree_trunk`, `shrub_04`.
+- Terminé quand : `verify:claude` (avec `TERRALOOM_GODOT`) et `verify:gemini:full` sont verts, l'import Godot réel passe, les tests N2 sur serveur local simulé (en ligne et hors ligne) et les budgets (8 Mo, 12 Mo, 48 Ko par asset, 96 Ko par matériau) passent, et l'humain valide les planches des pilotes, la clairière avec les pilotes à midi et la comparaison en ligne / hors ligne.
+
+### 3C-2 — Série de la forêt tempérée `[ ] À FAIRE`
+Prérequis : 3C-1 terminé et fusionné, dépôt public, release N2 publiée.
+- Les ≈ 26 modèles restants de l'inventaire de la Porte 1 (bois mort, souches, racines, rochers, buissons, plantes basses), le second feuillu (A1) et la description du biome ajustée, les matériaux partagés, règles du biome sans aucun placeholder.
+- **Note de l'humain** : `veg.tree_broadleaf` portant tous les feuillus de la forêt, prévoir une vraie variété de silhouettes et de ramures (au-delà de graines trop proches).
+
+### 3R — Relief et lisière `[ ] À FAIRE`
+Prérequis : 3C-2 terminé. Voir `ARCHITECTURE.md` §10.
+
+### 3D — Hameau et validation finale `[ ] À FAIRE`
+Prérequis : 3R terminé. Voir `ARCHITECTURE.md` §10.
+
 ---
 
 ## Demandes de changement de contrat
