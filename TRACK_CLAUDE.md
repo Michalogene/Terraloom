@@ -157,6 +157,16 @@ Périmètre ouvert par l'humain : `packages/**` (dont `packages/contracts/**`, c
 - Studio : aperçus N0 seulement. Budgets testés : `starter-catalog/files/` ≤ 8 Mo, archive du paquet ≤ 12 Mo.
 - Terminé quand : `verify:claude` et `verify:gemini:full` sont verts, l'import Godot réel passe, et l'humain valide les captures de la clairière (chêne isolé et en groupe, quatre sols, matin, midi, couchant).
 
+### 3B — Couvert de sol 3D `[⏳ EN COURS]`
+Prérequis : 3A terminé. Branche : `feat/etape-3b`.
+Périmètre ouvert par l'humain : `packages/**` (dont `packages/contracts/**`, contrats 2.2.0 en ajout seulement), `ARCHITECTURE.md`, `TRACK_CLAUDE.md`. Le Studio (`apps/**`) ignore le couvert.
+- Arbitrages de l'humain (Porte 1) : géométrie générée + scans Poly Haven N1 non modifiés ; pas d'ambientCG ; litière sous houppiers (rôle `canopy`) incluse ; canal A = mousse ; Studio inchangé. Relief et lisière : lot 3R, avant 3D.
+- Contrats 2.2.0 : `BiomeRule.coverLayers` facultatif, rôle `canopy` ; format de paquet 2.1 : `terrain.cover` facultatif, `terrain/cover_0.png` (R graminées, V fougères, B débris, A mousse).
+- Solveur : étape `cover` après la dispersion (ombre de canopée, densités par canal), splat recalculé pour le rôle `canopy`.
+- Catalogue : `grass_medium_01` (Diffuse vert ; `dry_diff` en réserve), `fern_02`, `dry_branches_medium_01`, `moss_01` (aperçus N0, versions N1 vérifiées) ; assets de couvert à géométrie générée, normales douces orientées vers le haut.
+- Godot : `TerraloomGroundCover` (tuiles en pool autour de la caméra, hachage déterministe, fondu de distance, vent, `BACKLIGHT`, variation de teinte, option `couvert/rayon_m`).
+- Terminé quand : `verify:claude` (avec `TERRALOOM_GODOT`) et `verify:gemini:full` sont verts, l'import Godot réel passe, budgets 8 Mo / 12 Mo tenus, et l'humain valide les captures et le relevé de performances.
+
 ---
 
 ## Demandes de changement de contrat
