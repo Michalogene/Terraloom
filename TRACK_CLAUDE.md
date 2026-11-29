@@ -10,20 +10,18 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
 
 - **Régime** : session d'architecte permanente, ouverte par l'humain le 2026-11-29 (§9.3). Gemini est à l'arrêt.
 - **Périmètre ouvert** : `packages/**` (contrats selon §9 ; un changement rétrocompatible se fait sans consulter l'humain, un changement cassant lui revient), `ARCHITECTURE.md`, `CLAUDE.md`, `TRACK_CLAUDE.md`, `docs/**`. Interdits : `apps/**`, `supabase/**`, push, écriture sur `main`.
-- **Lot en cours** : P1 — Banc et rebasage, `[⏳ EN COURS]`. Tout le code est fait et commité en local sur `feat/p1-banc`, partie de `feat/p0-cadre` (P0 non fusionné) ; rien n'est poussé.
+- **Dernier lot** : P1 — Banc et rebasage, `[x] TERMINÉ` (cadrages validés par l'humain le 2026-11-29). Commits locaux sur `feat/p1-banc`, partie de `feat/p0-cadre` (P0 non fusionné) ; rien n'est poussé. **Lot suivant** : R1.
 - **Dernier `verify:claude`** (2026-11-29, P1) : `RÉSULTAT : OK` — 42 fichiers, 1 059 tests réussis et 1 ignoré, avec `TERRALOOM_GODOT` (4.7.2) et `TERRALOOM_BLENDER` (4.5.17).
 - **Banc** : `npm --prefix packages run --silent bench -- --out <dossier>` (environ 4 min, fenêtre Godot réelle, ne rien lancer d'autre pendant la mesure) ; `-- --pick` pour rechoisir les prises de vue. Mesures de départ au tableau ; détail dans `docs/p1/banc-de-reference.md`.
 - **Prochain pas exact** :
-  1. Recevoir la validation des cadrages (`docs/p1/captures/`) et la planche de photos de référence.
-  2. Passer P1 à `[x] TERMINÉ`, commiter, puis ouvrir R1 (`feat/r1-relief`, partie de `feat/p1-banc` si P0 et P1 ne sont pas fusionnés).
-  3. R1 commence par le calage des critères de relief : histogramme des pentes et densité de drainage sur des MNT réels (non distribués), énergie du laplacien aux fréquences de la maille. On ajoute ces mesures au banc (`metrics.ts`) avant de toucher à l'érosion.
+  1. Ouvrir R1 sur `feat/r1-relief`, partie de `main` si P0 et P1 sont fusionnés, sinon de `feat/p1-banc`.
+  2. R1 commence par le calage des critères de relief : histogramme des pentes et densité de drainage sur des MNT réels (non distribués), énergie du laplacien aux fréquences de la maille. On ajoute ces mesures au banc (`metrics.ts`) avant de toucher à l'érosion.
 - **Outils** :
   - `TERRALOOM_BLENDER` = `C:\Users\miche\Tools\blender\blender-4.5.17-windows-x64\blender.exe` (jamais 5.2) ;
   - `TERRALOOM_GODOT` = Godot 4.7.2 console (WinGet ; non défini dans l'environnement, le passer à la commande) ;
   - sources des pilotes : `C:\Users\miche\Tools\terraloom-sources` ;
   - machine de référence : RTX 4060 Laptop, 1080p.
 - **En attente de l'humain** :
-  - validation visuelle des huit cadrages, qui sont un état de départ et pas un objectif de réalisme ;
   - planche de photos réelles, une ou plusieurs par prise de vue, hors dépôt si elles ne sont pas libres ;
   - push et PR de `feat/p0-cadre` puis `feat/p1-banc`.
   - Aucune release : `starter-6` reste valable (D-009).
@@ -64,7 +62,7 @@ Branche : `feat/p0-cadre`.
 - `docs/p0/` : essai du plafond des arbres et son script, synthèse des briques open source, plan de rebasage Blender 4.5.17.
 - Fini quand : `verify:claude` est vert et le commit local est fait.
 
-### P1 — Banc de référence et rebasage `[⏳ EN COURS]`
+### P1 — Banc de référence et rebasage `[x] TERMINÉ`
 Prérequis : P0.
 - Monde du banc (blueprint et graine verrouillés dans `packages/agent/test/bench/`), huit prises de vue fixes (§0.1), script de mesure : temps GPU moyen et au 99e centile, pic d'autocorrélation de l'albédo, densité de texels.
 - Planche de photos de référence : à demander à l'humain, hors dépôt si elle n'est pas libre.
@@ -72,7 +70,7 @@ Prérequis : P0.
 - Agent : choix des textures N1 par densité de texels ; `godot-check.gd` accepte la version N1 du sol en ligne.
 - Fini quand : le banc est reproductible, les mesures de départ sont au tableau, et la release est publiée par l'humain si nécessaire.
 - Fait (branche `feat/p1-banc`) : monde et `shots.json` verrouillés, `checkShots` à chaque verify ; `npm --prefix packages run bench` (Godot réel) ; mesures de départ au tableau, deux passes concordantes ; rebasage 4.5.17 sans changement d'octets, donc pas de `starter-7` ; D-006 (textures par densité) ; `godot-check.gd` corrigé. Détail : `docs/p1/banc-de-reference.md`.
-- Reste : validation des cadrages des huit captures (`docs/p1/captures/`) et planche de photos de référence, à fournir par l'humain.
+- Cadrages des huit captures validés par l'humain le 2026-11-29. La planche de photos de référence est encore à fournir : elle servira dès les premières captures à comparer (R1, prises de vue 5 à 8).
 
 ### R1 — Relief `[ ] À FAIRE`
 Prérequis : P1. Érosion hydraulique et thermique, drainage, rives, éboulis ; masques dans le `.tlw` (format de paquet 2.2). Critères de relief du §0.1.
@@ -143,3 +141,4 @@ _Une ligne par session : date · lot · résultat de `verify:claude` · notes. L
 | 2026-11-29 | Clôture 3C-1 (hors dépôt) | — | Release `starter-6` publiée (19 fichiers N2, SHA-256 conformes) ; essai réel sans jeton : 19/19 fichiers téléchargés et vérifiés, build en ligne OK, import Godot 4.7.2 réel OK (76 lots, 4 imposteurs, sol N1 en 2048 px) ; hors ligne avec cache vide : repli N0 signalé. Les 6 fichiers de bois mort ne sont jamais placés (aucune couche ne les demande) : traité en S1. Les artefacts des pilotes datent de Blender 5.2 : traité en P1. |
 | 2026-11-29 | P0 — Cadre (session d'architecte permanente) | OK — `verify:claude` 41 fichiers, 1048 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 ; documentation seulement, aucun code modifié | Branche `feat/p0-cadre`. `ARCHITECTURE.md` §0, §0.1, §1, §8, §9.1, §9.3, §10 et §11 ; `CLAUDE.md` (régime permanent, protocole de relais) ; ce fichier restructuré, ancien suivi archivé dans `docs/journal/` ; `docs/p0/` (essai des arbres : 8,2 ms puis 13,7 ms GPU pour une forêt dense avec un LOD0 de ×1 puis ×6 à moins de 40 m ; briques open source ; rebasage). Décisions D-001 à D-005. Non vérifié : `verify:gemini:full` (hors périmètre, `apps/**` intact). |
 | 2026-11-29 | P1 — Banc et rebasage (session d'architecte permanente) | OK — `verify:claude` 42 fichiers, 1 059 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/p1-banc`. Banc : `agent/test/bench/` (blueprint, `shots.json`, `bench.gd`), `agent/scripts/bench.ts` et `bench/` (métriques, prises de vue), `bench.test.ts` ; deux passes complètes concordantes (GPU moyen ± 4 %, primitives et répétition identiques) ; mesures de départ au tableau. Rebasage : deux passes Blender 4.5.17 identiques entre elles et à 5.2.3, donc pas de `starter-7` ; version consignée et vérifiée dans `build-files.ts`. Agent : textures N1 par densité de texels (D-006). `godot-check.gd` : N0 512 ou N1 de 1K à 4K. Non vérifié : `godot-check.gd` avec un sol N1 réel (le test d'import coupe le réseau des textures, il voit donc le N0) ; validation visuelle des captures ; `verify:gemini:full` (hors périmètre, `apps/**` intact). |
+| 2026-11-29 | Clôture P1 | — (documentation seulement ; dernier verify : celui de P1) | Cadrages des huit prises de vue validés par l'humain ; P1 passé à `[x] TERMINÉ`. La planche de référence reste attendue. |
