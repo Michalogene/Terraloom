@@ -399,6 +399,8 @@ interface SourceFile {
 const SAFE_REL = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\.(?:bin|jpg|png)$/;
 
 interface IngestReport {
+  /** `bpy.app.version_string` de la normalisation (consigné pour qu'une dérive de version se voie). */
+  blenderVersion: string;
   metricsHash: string;
   bounds: { min: [number, number, number]; max: [number, number, number] };
   lods: Array<{ level: number; file: string; triangles: number; bytes: number; sha256: string }>;
@@ -492,6 +494,10 @@ async function buildModels(dir: string): Promise<void> {
       const r = spawnSync(blender, ["--background", "--factory-startup", "--python", INGEST_PY, "--", join(work, "spec.json"), join(work, "out")], { encoding: "utf8" });
       if (r.status !== 0) throw new Error(`ingest ${scan.assetId} : code ${r.status}\n${r.stdout.slice(-3000)}${r.stderr.slice(-3000)}`);
       const report = JSON.parse(readFileSync(join(work, "out/ingest.json"), "utf8")) as IngestReport;
+      // Épinglage `ASSET_STANDARD.blenderVersion` (« 4.5 LTS ») : une autre version arrête le script (lot P1).
+      const pinnedSeries = ASSET_STANDARD.blenderVersion.split(" ")[0] as string;
+      if (!report.blenderVersion.startsWith(`${pinnedSeries}.`))
+        throw new Error(`ingest ${scan.assetId} : Blender ${report.blenderVersion}, ${ASSET_STANDARD.blenderVersion} attendu (TERRALOOM_BLENDER)`);
       const target = join(FILES, "assets", scan.assetId);
       rmSync(target, { recursive: true, force: true });
       clearN2(scan.assetId);
@@ -509,6 +515,7 @@ async function buildModels(dir: string): Promise<void> {
           n0Level: report.n0Level,
           imposter: report.imposter,
           metricsHash: report.metricsHash,
+          blenderVersion: report.blenderVersion,
           collision: report.collision.type,
           source: { slug: scan.slug, triangles: report.source.triangles },
         }),

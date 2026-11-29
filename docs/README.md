@@ -7,4 +7,7 @@ Organisation : `ARCHITECTURE.md` §9.3. Le suivi vivant est dans le Relais de `T
   - `essai-plafond-arbres.md`, avec son script `tree-bench.gd` et ses captures ;
   - `briques-open-source.md` : licences vérifiées. Il sert de registre de provenance du code tiers ;
   - `rebasage-blender-4.5.17.md`.
+- `p1/` : le banc de référence.
+  - `banc-de-reference.md` : monde, prises de vue, définitions des mesures, mesures de départ, rebasage Blender 4.5.17 ;
+  - `captures/` : captures réduites des huit prises de vue au départ (P1).
 - `<lot>/` : une étude par lot, au besoin.
