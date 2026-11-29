@@ -2,10 +2,14 @@
  * GÉNÉRÉ par `npm --prefix packages run starter:files` (starter-catalog/scripts/build-files.ts).
  * Ne pas modifier à la main : relancer le script.
  */
-import type { AssetManifest } from "@terraloom/contracts";
+import type { AssetManifest, TextureFile } from "@terraloom/contracts";
 
 /** Chemin relatif à `files/` -> taille et SHA-256. */
 export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256: string }>> = {
+  "assets/starter.bush.shrub_02/lod3.glb": {
+    "bytes": 8768,
+    "sha256": "20b8d3a85fcb22da5c20e48b93fffb70fb1d40e82e74e132b7512b381d22d1f2"
+  },
   "assets/starter.cover.fern/lod0.glb": {
     "bytes": 4816,
     "sha256": "0c5110a1bb707cde22cf504fd38eb8c61b16e9f7e86c0bd10a5f535cf394257a"
@@ -26,21 +30,17 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
     "bytes": 6080,
     "sha256": "9f47c39a46d8d27282464131df472680c8887912c75aedaa90afedee0e1f906c"
   },
-  "assets/starter.tree.oak/imposter_baseColor.png": {
-    "bytes": 569362,
-    "sha256": "1fb13c24eb35fb0393407b2b27bad297d77a9cca4d27e838d308893c5f63a42b"
+  "assets/starter.deadwood.stump/lod3.glb": {
+    "bytes": 16504,
+    "sha256": "b4af11352014fdd4d16a19b0f7a06a3693eeb3985a65cf71988c3bc1dc660224"
   },
-  "assets/starter.tree.oak/imposter_normal.png": {
-    "bytes": 546224,
-    "sha256": "ab2282b2a30deedd06a808e8e5bbadcf0706b18475e1c909da5b01683e74b7ea"
+  "assets/starter.deadwood.trunk/lod3.glb": {
+    "bytes": 13732,
+    "sha256": "5d90000184ae0c5e0d69f13d42496e0d5ef2398924e83ce237c0628b31d1fe56"
   },
-  "assets/starter.tree.oak/lod0.glb": {
-    "bytes": 584592,
-    "sha256": "04f14b9712756fa7d0ca365df2e19a3413166b5a65a33f60ecbf953f9d4e67a5"
-  },
-  "assets/starter.tree.oak/lod1.glb": {
-    "bytes": 337384,
-    "sha256": "a7af67ff00d189851921a36eaaf624e64033c0437d546cb7aee0ace18a294a88"
+  "assets/starter.rock.boulder/lod3.glb": {
+    "bytes": 15752,
+    "sha256": "ff5fabdb143fa21d7e815a3564d01b87ba9f0bc8bd014f558caadc22d7465a60"
   },
   "assets/starter.tree.oak/lod2.glb": {
     "bytes": 161792,
@@ -66,17 +66,41 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
     "bytes": 155483,
     "sha256": "641128d7c3d51e2bdca3b3aac574655770533472edfdd1d0af0a8b7e1f23586c"
   },
+  "materials/bark.scan.dead_tree_trunk/baseColor.jpg": {
+    "bytes": 17100,
+    "sha256": "0d7e78e045e4b1933202ac9ca73bb51fea25e8520904aa4fe0705a675e8cd939"
+  },
+  "materials/bark.scan.dead_tree_trunk/normal.jpg": {
+    "bytes": 7774,
+    "sha256": "8b4a84475c6eecd0d72f584bf72837c021360c683af431618885dfd4c6c03cb8"
+  },
+  "materials/bark.scan.dead_tree_trunk/orm.jpg": {
+    "bytes": 6478,
+    "sha256": "bec4a59d78f080e49bffda30e0ab48e5d004385ce4cedc4ab48d2c001db84691"
+  },
+  "materials/bark.scan.tree_stump_01/baseColor.jpg": {
+    "bytes": 23582,
+    "sha256": "bebf27e880d2974d28dec23fa09677d737773eae3e7748abc701da50746a97c2"
+  },
+  "materials/bark.scan.tree_stump_01/normal.jpg": {
+    "bytes": 11272,
+    "sha256": "ca565c059fa6d143074de70a8d4fd35f4d4199b1d566adfc07030ad4b204ade5"
+  },
+  "materials/bark.scan.tree_stump_01/orm.jpg": {
+    "bytes": 9814,
+    "sha256": "117de9b5eaa90526c33a7d83e280d23bf7650c276719522a80dc71cb9a1a0cd3"
+  },
   "materials/foliage.broadleaf.green/baseColor.png": {
-    "bytes": 875672,
-    "sha256": "fb0373a9d63e0abb5de009838e77b8edacc5417e5bc871a78f22c9454971e925"
+    "bytes": 236483,
+    "sha256": "9cb41cfc69b280fce3d759df34cc97097602e3a066a1a0d73786ace9ea9b79a5"
   },
   "materials/foliage.broadleaf.green/normal.jpg": {
-    "bytes": 210860,
-    "sha256": "e5086cb0553e25d95e94cf3cdfc2877ac8415d875ca49a9270b1ae15c9bb3cb5"
+    "bytes": 63012,
+    "sha256": "d717349e4e60e31a752f030a1bc2e0b6eab264167b2961bc256e4a81bc15a341"
   },
   "materials/foliage.broadleaf.green/orm.jpg": {
-    "bytes": 61410,
-    "sha256": "ccfebe199107cec1466988eca2cf4aca29ad034b88df6e2f44066be1cc8727c2"
+    "bytes": 16999,
+    "sha256": "4c0eb3eb07e122dd631eae8a7bd2b1792b28d3e6a0e4813ab83082d955ea3986"
   },
   "materials/foliage.fern.green/baseColor.jpg": {
     "bytes": 49555,
@@ -113,6 +137,22 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
   "materials/foliage.moss.green/orm.jpg": {
     "bytes": 52442,
     "sha256": "e6143de78341f3f458ef17d8e85715a47931d103cbba7520ce84db5e9fc63739"
+  },
+  "materials/foliage.scan.shrub_02/baseColor.jpg": {
+    "bytes": 13981,
+    "sha256": "2803a97efc5a2502b28dd40fa48c3d45c5dbf702cc9307e942188e14e9b18b38"
+  },
+  "materials/foliage.scan.shrub_02/normal.jpg": {
+    "bytes": 6611,
+    "sha256": "86356dcb1e35cc3433781733b1d1884a533b81c68633e23c759491e663c34aab"
+  },
+  "materials/foliage.scan.shrub_02/opacity.png": {
+    "bytes": 9597,
+    "sha256": "32ee4bb26c92373f4121d9028da90e7e180e4e7216eafb3a73d76881db725bed"
+  },
+  "materials/foliage.scan.shrub_02/orm.jpg": {
+    "bytes": 4029,
+    "sha256": "a09323a79d6566a7969c5bea29909ff8341761484226ab388c4c3e821f029d97"
   },
   "materials/ground.dirt.packed/baseColor.jpg": {
     "bytes": 91447,
@@ -161,6 +201,98 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
   "materials/ground.rock.granite/orm.jpg": {
     "bytes": 117620,
     "sha256": "eea75f6709efbbd2bcc45dea2013d6e505eb03684b6576d4bac440c7403a449b"
+  },
+  "materials/rock.scan.boulder_01/baseColor.jpg": {
+    "bytes": 26806,
+    "sha256": "226269afa29a5dd8e85433266c3356fb5380b58f28b1c024e7142accc6df9068"
+  },
+  "materials/rock.scan.boulder_01/normal.jpg": {
+    "bytes": 9043,
+    "sha256": "c8e9f43ad6c8cf6e8364c736c3623f98192c40538e143af1ac166226cd4d4922"
+  },
+  "materials/rock.scan.boulder_01/orm.jpg": {
+    "bytes": 7532,
+    "sha256": "eca5943b085127340e9a438f4873616b879cb68b002534ba1a27e18e89be5164"
+  }
+};
+
+/** Fichiers N2 (`n2/`, release `starter-6`) : nom -> taille et SHA-256. */
+export const STARTER_N2_INDEX: Readonly<Record<string, { bytes: number; sha256: string }>> = {
+  "foliage.broadleaf.green.baseColor.png": {
+    "bytes": 875672,
+    "sha256": "fb0373a9d63e0abb5de009838e77b8edacc5417e5bc871a78f22c9454971e925"
+  },
+  "foliage.broadleaf.green.normal.jpg": {
+    "bytes": 210860,
+    "sha256": "e5086cb0553e25d95e94cf3cdfc2877ac8415d875ca49a9270b1ae15c9bb3cb5"
+  },
+  "foliage.broadleaf.green.orm.jpg": {
+    "bytes": 61410,
+    "sha256": "ccfebe199107cec1466988eca2cf4aca29ad034b88df6e2f44066be1cc8727c2"
+  },
+  "starter.bush.shrub_02.lod0.glb": {
+    "bytes": 104020,
+    "sha256": "4ccc23100806fbac76b026dd455f87f48db99940a61d82454a6d99c9575fbecb"
+  },
+  "starter.bush.shrub_02.lod1.glb": {
+    "bytes": 61088,
+    "sha256": "8b5f7427eaa6f4f50167e0aa4384cd8868f0235330f2f3d0612602f53cad9bbd"
+  },
+  "starter.bush.shrub_02.lod2.glb": {
+    "bytes": 30336,
+    "sha256": "d2f64d63f9f7b450f3d1dcb690ffc0a4d5337bab15b2f8085de6ea160031568e"
+  },
+  "starter.deadwood.stump.lod0.glb": {
+    "bytes": 163332,
+    "sha256": "583645ebc2f45c7150b9713d071aa2569ca867040f65b8a26cfeb04905acbf34"
+  },
+  "starter.deadwood.stump.lod1.glb": {
+    "bytes": 89444,
+    "sha256": "055dae94b7bb4ccfe0a661f8a679597dc7c8dc567e93813da0750371c0d627c0"
+  },
+  "starter.deadwood.stump.lod2.glb": {
+    "bytes": 41488,
+    "sha256": "ce9af3c837e6ac5f64dd954d7cad9a3a1417e93b05b87cf2ec93f749aea91594"
+  },
+  "starter.deadwood.trunk.lod0.glb": {
+    "bytes": 151920,
+    "sha256": "898d2193278f82a53cfe36ebd7fdc6131d820cd821db37509a928486b29ffd11"
+  },
+  "starter.deadwood.trunk.lod1.glb": {
+    "bytes": 80912,
+    "sha256": "9c69d342b22e5c6406a66696e3966aaca7ab5d49911d0e07eab5940016a32808"
+  },
+  "starter.deadwood.trunk.lod2.glb": {
+    "bytes": 36508,
+    "sha256": "5de25415cbf8d711464fce6180c21441f1ddcd2373f8f4ab991a75cc567272e9"
+  },
+  "starter.rock.boulder.lod0.glb": {
+    "bytes": 126692,
+    "sha256": "b9e7e9b331f1ea943605311e7822f577d1ed0c6895f360cd91c8e92a6e955b75"
+  },
+  "starter.rock.boulder.lod1.glb": {
+    "bytes": 72116,
+    "sha256": "ac8131107c5fdf9c5213e16947ecbb5e94aeb3b39eea41c9267a7985a00fd19e"
+  },
+  "starter.rock.boulder.lod2.glb": {
+    "bytes": 36364,
+    "sha256": "34dac89723c0429e41e0d0b1a67dcd46735996f563aa929ee27d8f6a11f59c2a"
+  },
+  "starter.tree.oak.imposter_baseColor.png": {
+    "bytes": 569362,
+    "sha256": "1fb13c24eb35fb0393407b2b27bad297d77a9cca4d27e838d308893c5f63a42b"
+  },
+  "starter.tree.oak.imposter_normal.png": {
+    "bytes": 546224,
+    "sha256": "ab2282b2a30deedd06a808e8e5bbadcf0706b18475e1c909da5b01683e74b7ea"
+  },
+  "starter.tree.oak.lod0.glb": {
+    "bytes": 584592,
+    "sha256": "04f14b9712756fa7d0ca365df2e19a3413166b5a65a33f60ecbf953f9d4e67a5"
+  },
+  "starter.tree.oak.lod1.glb": {
+    "bytes": 337384,
+    "sha256": "a7af67ff00d189851921a36eaaf624e64033c0437d546cb7aee0ace18a294a88"
   }
 };
 
@@ -182,7 +314,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
     "lods": [
       {
         "level": 0,
-        "uri": "terraloom-starter:assets/starter.tree.oak/lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.tree.oak.lod0.glb",
         "triangles": 10286,
         "minScreenHeight": 0.35,
         "bytes": 584592,
@@ -190,7 +322,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
       },
       {
         "level": 1,
-        "uri": "terraloom-starter:assets/starter.tree.oak/lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.tree.oak.lod1.glb",
         "triangles": 5142,
         "minScreenHeight": 0.15,
         "bytes": 337384,
@@ -215,12 +347,12 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         12
       ],
       "baseColor": {
-        "uri": "terraloom-starter:assets/starter.tree.oak/imposter_baseColor.png",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.tree.oak.imposter_baseColor.png",
         "bytes": 569362,
         "sha256": "1fb13c24eb35fb0393407b2b27bad297d77a9cca4d27e838d308893c5f63a42b"
       },
       "normal": {
-        "uri": "terraloom-starter:assets/starter.tree.oak/imposter_normal.png",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.tree.oak.imposter_normal.png",
         "bytes": 546224,
         "sha256": "ab2282b2a30deedd06a808e8e5bbadcf0706b18475e1c909da5b01683e74b7ea"
       },
@@ -239,6 +371,206 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "trunkRadiusM": 0.35
       }
     }
+  },
+  "starter.rock.boulder": {
+    "bounds": {
+      "max": [
+        0.641767,
+        0.995889,
+        0.916035
+      ],
+      "min": [
+        -0.641767,
+        0,
+        -0.916035
+      ]
+    },
+    "lods": [
+      {
+        "level": 0,
+        "triangles": 4000,
+        "minScreenHeight": 0.35,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.boulder.lod0.glb",
+        "bytes": 126692,
+        "sha256": "b9e7e9b331f1ea943605311e7822f577d1ed0c6895f360cd91c8e92a6e955b75"
+      },
+      {
+        "level": 1,
+        "triangles": 2000,
+        "minScreenHeight": 0.15,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.boulder.lod1.glb",
+        "bytes": 72116,
+        "sha256": "ac8131107c5fdf9c5213e16947ecbb5e94aeb3b39eea41c9267a7985a00fd19e"
+      },
+      {
+        "level": 2,
+        "triangles": 800,
+        "minScreenHeight": 0.05,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.boulder.lod2.glb",
+        "bytes": 36364,
+        "sha256": "34dac89723c0429e41e0d0b1a67dcd46735996f563aa929ee27d8f6a11f59c2a"
+      },
+      {
+        "level": 3,
+        "triangles": 240,
+        "minScreenHeight": 0.015,
+        "uri": "terraloom-starter:assets/starter.rock.boulder/lod3.glb",
+        "bytes": 15752,
+        "sha256": "ff5fabdb143fa21d7e815a3564d01b87ba9f0bc8bd014f558caadc22d7465a60"
+      }
+    ],
+    "imposter": null,
+    "recipe": null
+  },
+  "starter.deadwood.stump": {
+    "bounds": {
+      "max": [
+        0.711913,
+        0.572153,
+        0.795199
+      ],
+      "min": [
+        -0.711913,
+        0,
+        -0.795199
+      ]
+    },
+    "lods": [
+      {
+        "level": 0,
+        "triangles": 6000,
+        "minScreenHeight": 0.35,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump.lod0.glb",
+        "bytes": 163332,
+        "sha256": "583645ebc2f45c7150b9713d071aa2569ca867040f65b8a26cfeb04905acbf34"
+      },
+      {
+        "level": 1,
+        "triangles": 3000,
+        "minScreenHeight": 0.15,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump.lod1.glb",
+        "bytes": 89444,
+        "sha256": "055dae94b7bb4ccfe0a661f8a679597dc7c8dc567e93813da0750371c0d627c0"
+      },
+      {
+        "level": 2,
+        "triangles": 1200,
+        "minScreenHeight": 0.05,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump.lod2.glb",
+        "bytes": 41488,
+        "sha256": "ce9af3c837e6ac5f64dd954d7cad9a3a1417e93b05b87cf2ec93f749aea91594"
+      },
+      {
+        "level": 3,
+        "triangles": 359,
+        "minScreenHeight": 0.015,
+        "uri": "terraloom-starter:assets/starter.deadwood.stump/lod3.glb",
+        "bytes": 16504,
+        "sha256": "b4af11352014fdd4d16a19b0f7a06a3693eeb3985a65cf71988c3bc1dc660224"
+      }
+    ],
+    "imposter": null,
+    "recipe": null
+  },
+  "starter.deadwood.trunk": {
+    "bounds": {
+      "max": [
+        1.523561,
+        0.288769,
+        0.138326
+      ],
+      "min": [
+        -1.523561,
+        0,
+        -0.138326
+      ]
+    },
+    "lods": [
+      {
+        "level": 0,
+        "triangles": 6000,
+        "minScreenHeight": 0.35,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk.lod0.glb",
+        "bytes": 151920,
+        "sha256": "898d2193278f82a53cfe36ebd7fdc6131d820cd821db37509a928486b29ffd11"
+      },
+      {
+        "level": 1,
+        "triangles": 3000,
+        "minScreenHeight": 0.15,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk.lod1.glb",
+        "bytes": 80912,
+        "sha256": "9c69d342b22e5c6406a66696e3966aaca7ab5d49911d0e07eab5940016a32808"
+      },
+      {
+        "level": 2,
+        "triangles": 1200,
+        "minScreenHeight": 0.05,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk.lod2.glb",
+        "bytes": 36508,
+        "sha256": "5de25415cbf8d711464fce6180c21441f1ddcd2373f8f4ab991a75cc567272e9"
+      },
+      {
+        "level": 3,
+        "triangles": 360,
+        "minScreenHeight": 0.015,
+        "uri": "terraloom-starter:assets/starter.deadwood.trunk/lod3.glb",
+        "bytes": 13732,
+        "sha256": "5d90000184ae0c5e0d69f13d42496e0d5ef2398924e83ce237c0628b31d1fe56"
+      }
+    ],
+    "imposter": null,
+    "recipe": null
+  },
+  "starter.bush.shrub_02": {
+    "bounds": {
+      "max": [
+        0.656003,
+        1.688792,
+        0.818551
+      ],
+      "min": [
+        -0.656003,
+        0,
+        -0.818551
+      ]
+    },
+    "lods": [
+      {
+        "level": 0,
+        "triangles": 2999,
+        "minScreenHeight": 0.35,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.bush.shrub_02.lod0.glb",
+        "bytes": 104020,
+        "sha256": "4ccc23100806fbac76b026dd455f87f48db99940a61d82454a6d99c9575fbecb"
+      },
+      {
+        "level": 1,
+        "triangles": 1500,
+        "minScreenHeight": 0.15,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.bush.shrub_02.lod1.glb",
+        "bytes": 61088,
+        "sha256": "8b5f7427eaa6f4f50167e0aa4384cd8868f0235330f2f3d0612602f53cad9bbd"
+      },
+      {
+        "level": 2,
+        "triangles": 600,
+        "minScreenHeight": 0.05,
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.bush.shrub_02.lod2.glb",
+        "bytes": 30336,
+        "sha256": "d2f64d63f9f7b450f3d1dcb690ffc0a4d5337bab15b2f8085de6ea160031568e"
+      },
+      {
+        "level": 3,
+        "triangles": 179,
+        "minScreenHeight": 0.015,
+        "uri": "terraloom-starter:assets/starter.bush.shrub_02/lod3.glb",
+        "bytes": 8768,
+        "sha256": "20b8d3a85fcb22da5c20e48b93fffb70fb1d40e82e74e132b7512b381d22d1f2"
+      }
+    ],
+    "imposter": null,
+    "recipe": null
   },
   "starter.cover.grass_clump": {
     "bounds": {
@@ -369,5 +701,35 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
     ],
     "imposter": null,
     "recipe": null
+  }
+};
+
+/** Versions complètes (N2) de textures composées par Terraloom : matériau -> carte -> versions. */
+export const STARTER_N2_TEXTURES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm", readonly TextureFile[]>>>>> = {
+  "foliage.broadleaf.green": {
+    "baseColor": [
+      {
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/foliage.broadleaf.green.baseColor.png",
+        "sha256": "fb0373a9d63e0abb5de009838e77b8edacc5417e5bc871a78f22c9454971e925",
+        "bytes": 875672,
+        "resolutionPx": 1024
+      }
+    ],
+    "normal": [
+      {
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/foliage.broadleaf.green.normal.jpg",
+        "sha256": "e5086cb0553e25d95e94cf3cdfc2877ac8415d875ca49a9270b1ae15c9bb3cb5",
+        "bytes": 210860,
+        "resolutionPx": 1024
+      }
+    ],
+    "orm": [
+      {
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/foliage.broadleaf.green.orm.jpg",
+        "sha256": "ccfebe199107cec1466988eca2cf4aca29ad034b88df6e2f44066be1cc8727c2",
+        "bytes": 61410,
+        "resolutionPx": 1024
+      }
+    ]
   }
 };

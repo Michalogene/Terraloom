@@ -17,6 +17,7 @@ import { TerraloomError } from "../errors";
 import { download, safeUrl, sha256 } from "../io/http";
 import type { ContentCache } from "./cache";
 import { makeLock, type TerraloomLock } from "./lock";
+import { availableChain } from "./n2";
 import { contentSha256, contentVersionMatches, decodeSnapshot, parseSnapshot, type DroppedEntry } from "./parse";
 
 export const MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024;
@@ -119,10 +120,10 @@ function restrictFiles(snapshot: CatalogSnapshot, url: URL): { catalog: CatalogS
     return target !== null && origins.has(target.origin);
   };
   const keep = (uri: string | null): string | null => (uri !== null && allowed(uri) ? uri : null);
+  // Un niveau refusé n'efface plus toute la chaîne : les niveaux admis restent, renumérotés.
   const assets: AssetManifest[] = snapshot.assets.map((a) => ({
     ...a,
-    lods: a.lods.every((l) => allowed(l.uri)) ? a.lods : [],
-    imposter: a.imposter && allowed(a.imposter.baseColor.uri) && (a.imposter.normal === null || allowed(a.imposter.normal.uri)) ? a.imposter : null,
+    ...availableChain(a, allowed),
     collision: { ...a.collision, uri: keep(a.collision.uri) },
   }));
   const materials: MaterialDef[] = snapshot.materials.map((m) => ({

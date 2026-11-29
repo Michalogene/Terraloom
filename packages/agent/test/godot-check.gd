@@ -1,7 +1,8 @@
 extends SceneTree
 ## Relit la scène d'ouverture construite par `build` (test « import réel » de build.test.ts) et
 ## résume ce que le rendu utilisera : monde, caméra, lots, imposteurs, feuillage et sol texturés
-## (hors réseau : aperçus N0 du socle, 512 px depuis le lot 3A).
+## (sol : aperçus N0 du socle, 512 px depuis le lot 3A ; modèles : N2 servis par un faux GitHub
+## Releases quand `starter-catalog/n2/` est construit, sinon leur repli N0, sans imposteur).
 
 
 func _init() -> void:
@@ -18,7 +19,8 @@ func _init() -> void:
 			var m := mesh.surface_get_material(i)
 			if m is BaseMaterial3D and m.get_meta("terraloom_uv_mode", "") == "atlas":
 				var b := m as BaseMaterial3D
-				foliage = b.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and b.cull_mode == BaseMaterial3D.CULL_DISABLED and b.albedo_texture != null
+				# UV « atlas » : feuillage (découpe alpha, double face) ou scan de modèle (opaque, lot 3C)
+				foliage = foliage or (b.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and b.cull_mode == BaseMaterial3D.CULL_DISABLED and b.albedo_texture != null)
 	var chunk := s.get_node("World/Terrain").get_child(0) as MeshInstance3D
 	var tex: Variant = (chunk.mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter("albedo_0")
 	var ground := tex is Texture2D and (tex as Texture2D).get_image() != null and (tex as Texture2D).get_width() == 512

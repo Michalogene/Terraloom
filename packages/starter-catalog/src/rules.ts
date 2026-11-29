@@ -2,8 +2,9 @@
  * Matériaux, biomes, kit architectural et ambiances de départ. Les identifiants de biomes et de styles
  * sont ceux de la taxonomie (supabase/schema.sql §12) ; une entrée publiée du même identifiant l'emporte.
  */
-import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterLayer, StyleKit, TerrainLayerRule } from "@terraloom/contracts";
-import { starterFileUri } from "./files";
+import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterLayer, StyleKit, TerrainLayerRule, TextureFile } from "@terraloom/contracts";
+import { STARTER_N2_TEXTURES, starterFileUri } from "./files";
+import { STARTER_MODEL_SCAN_FILES, STARTER_MODEL_SCAN_MEANS } from "./models.generated";
 import { STARTER_SCAN_FILES, STARTER_SCAN_MEANS } from "./sources.generated";
 
 // ---------- matériaux (rendu de secours ; les surfaces de la forêt tempérée texturées par des scans CC0) ----------
@@ -33,20 +34,24 @@ type MapName = "baseColor" | "normal" | "orm" | "opacity";
 
 /**
  * Matériau texturé par un scan CC0 (ARCHITECTURE.md §2.4) : aperçus N0 livrés avec le socle
- * (`files/materials/<id>/<carte>.<ext>`) et, s'il y en a, versions complètes N1 chez l'éditeur. La
- * couleur de secours est la moyenne linéaire de l'aperçu : un rendu sans texture garde la même teinte.
+ * (`files/materials/<id>/<carte>.<ext>`) et, s'il y en a, versions complètes N1 chez l'éditeur (scans de
+ * textures, `sources.generated.ts` ; textures des scans de modèles, `models.generated.ts`) ou N2 sur la
+ * release du socle (textures composées par Terraloom). La couleur de secours est la moyenne linéaire de
+ * l'aperçu : un rendu sans texture garde la même teinte.
  */
 function scanned(m: MaterialDef, maps: Partial<Record<MapName, "jpg" | "png">>, resolutionPx: number, source: MaterialDef["source"]): MaterialDef {
   const next = { ...m.maps };
   for (const [map, ext] of Object.entries(maps) as Array<[MapName, "jpg" | "png"]>) next[map] = starterFileUri(`materials/${m.id}/${map}.${ext}`);
-  const mean = STARTER_SCAN_MEANS[m.id];
-  const full = STARTER_SCAN_FILES[m.id];
+  const own = <T>(table: Readonly<Record<string, T>>): T | undefined => (Object.hasOwn(table, m.id) ? table[m.id] : undefined);
+  const mean = own(STARTER_SCAN_MEANS) ?? own(STARTER_MODEL_SCAN_MEANS);
+  const full = own(STARTER_SCAN_FILES) ?? own(STARTER_MODEL_SCAN_FILES);
+  const n2 = own(STARTER_N2_TEXTURES);
   const out: MaterialDef = { ...m, maps: next, resolutionPx, source, ...(mean ? { fallback: { ...m.fallback, baseColor: [mean[0], mean[1], mean[2]] } } : {}) };
-  if (full) {
+  if (full || n2) {
     const files: NonNullable<MaterialDef["files"]> = {};
     for (const map of Object.keys(maps) as MapName[]) {
-      const versions = full[map];
-      if (versions && versions.length > 0) files[map] = { full: versions.map((f) => ({ ...f })) };
+      const versions = [...((full as Partial<Record<MapName, readonly TextureFile[]>> | undefined)?.[map] ?? []), ...((n2 as Partial<Record<MapName, readonly TextureFile[]>> | undefined)?.[map] ?? [])];
+      if (versions.length > 0) files[map] = { full: versions.map((f) => ({ ...f })) };
     }
     out.files = files;
   }
@@ -88,14 +93,20 @@ export const STARTER_MATERIALS: MaterialDef[] = [
   material("plaster.lime.white", "Enduit à la chaux", "plaster.lime", [0.78, 0.74, 0.66], 0.9, 0, 3),
   // Écorce : Poly Haven « Bark Brown 02 », échantillon de 1 m × 1 m.
   scanned(material("bark.oak.rough", "Écorce", "bark.rough", [0.081, 0.061, 0.04], 0.95, 0, 1), JPG3, 2048, polyhaven("bark_brown_02")),
-  // Rameau composé à partir de feuilles scannées (ambientCG « Leaf Set 009 ») : fichier dérivé, embarqué
-  // en 1K tant que le niveau N2 n'existe pas (lot 3C).
+  // Rameau composé à partir de feuilles scannées (ambientCG « Leaf Set 009 ») : fichier dérivé, version
+  // complète 1K en N2 (release du socle, lot 3C), aperçu de 512 px en N0.
   scanned(material("foliage.broadleaf.green", "Feuillage caduc", "foliage.broadleaf", [0.07, 0.141, 0.023], 0.7, 0, 1), { baseColor: "png", normal: "jpg", orm: "jpg" }, 1024, {
     provider: "ambientcg",
     url: "https://ambientcg.com/a/LeafSet009",
     license: "CC0-1.0",
   }),
   material("foliage.conifer.dark", "Aiguilles de conifère", "foliage.conifer", [0.04, 0.13, 0.06], 0.75, 0, 1),
+  // Scans de MODÈLES (lot 3C) : textures propres à chaque modèle, visées par ses UV d'origine (« atlas »),
+  // JPG 1K et 2K chez l'éditeur (N1), aperçus de 256 px dans le socle (N0) ; géométrie en N2.
+  scanned(material("rock.scan.boulder_01", "Bloc rocheux (scan)", "rock.boulder", [0.3, 0.25, 0.2], 0.9, 0, 1), JPG3, 2048, polyhaven("boulder_01")),
+  scanned(material("bark.scan.tree_stump_01", "Souche (scan)", "bark.stump", [0.2, 0.16, 0.12], 0.9, 0, 1), JPG3, 2048, polyhaven("tree_stump_01")),
+  scanned(material("bark.scan.dead_tree_trunk", "Tronc mort (scan)", "bark.deadwood", [0.2, 0.17, 0.14], 0.9, 0, 1), JPG3, 2048, polyhaven("dead_tree_trunk")),
+  { ...scanned(material("foliage.scan.shrub_02", "Buisson (scan)", "foliage.shrub", [0.12, 0.15, 0.06], 0.75, 0, 1), { baseColor: "jpg", normal: "jpg", orm: "jpg", opacity: "png" }, 2048, polyhaven("shrub_02")), translucency: 0.35 },
   material("metal.iron.wrought", "Fer forgé", "metal.iron", [0.2, 0.2, 0.21], 0.55, 1, 1),
 ];
 

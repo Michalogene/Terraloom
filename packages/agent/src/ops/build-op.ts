@@ -14,6 +14,7 @@
 import { z, type MapBlueprint, type WorldSolution } from "@terraloom/contracts";
 import { WorldPackageError, createExporter, createZip } from "@terraloom/exporters";
 import { createFileFetcher, type FileStats } from "../catalog/files";
+import { resolveAssets, type AssetReport } from "../catalog/n2";
 import { TEXTURE_QUALITIES, resolveTextures, type TextureQuality, type TextureReport } from "../catalog/textures";
 import type { LoadedCatalog } from "../catalog/load";
 import { lockWrite } from "../catalog/lock";
@@ -77,6 +78,8 @@ export interface PackedWorld {
   files: number;
   stats: FileStats;
   textures: TextureReport;
+  /** Fichiers N2 des assets (GLB normalisés, imposteurs) : chaînes complètes ou repli N0. */
+  assets: AssetReport;
 }
 
 export async function packWorld(
@@ -85,10 +88,12 @@ export async function packWorld(
   deps: { cache: ContentCache; fetchImpl: typeof fetch; timeoutMs: number; starterFilesDir: string; textureQuality?: TextureQuality; offline?: boolean; signal?: AbortSignal | undefined },
 ): Promise<PackedWorld> {
   const resolved = await resolveTextures(world, { ...deps, quality: deps.textureQuality ?? "2k" });
-  const { fetchBytes, stats } = createFileFetcher(loaded.catalog, loaded.fileOrigins, { ...deps, textures: resolved.known });
+  const assets = await resolveAssets(resolved.world, deps);
+  const known = new Map([...resolved.known, ...assets.known]);
+  const { fetchBytes, stats } = createFileFetcher(loaded.catalog, loaded.fileOrigins, { ...deps, textures: known });
   try {
-    const files = await createExporter("godot", { fetchBytes }).export(resolved.world, { embedAssets: true, ...(deps.signal ? { signal: deps.signal } : {}) });
-    return { tlw: createZip(files), files: files.length, stats, textures: resolved.report };
+    const files = await createExporter("godot", { fetchBytes }).export(assets.world, { embedAssets: true, ...(deps.signal ? { signal: deps.signal } : {}) });
+    return { tlw: createZip(files), files: files.length, stats, textures: resolved.report, assets: assets.report };
   } catch (cause) {
     if (deps.signal?.aborted) throw new TerraloomError("aborted", "opération annulée", { cause });
     const inner = cause instanceof Error && cause.cause instanceof TerraloomError ? cause.cause : cause;

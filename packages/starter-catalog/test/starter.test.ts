@@ -9,7 +9,24 @@ import { MOCK_BLUEPRINT, MOCK_CATALOG } from "@terraloom/contracts/mocks";
 import { createWorldSolver, hashCanonical } from "@terraloom/world-solver";
 import { biomeIssues, lightingIssues, styleKitIssues } from "../../contributor-cli/src/executors/rules";
 import { materialIssues } from "../../contributor-cli/src/executors/material";
-import { STARTER_CATALOG, STARTER_FILES, STARTER_VERSION, isStarterFileUri, isStarterOnly, mergeWithStarter, parseCatalogVersion, starterFile, starterFilePath, starterFileUri } from "../src/index";
+import {
+  STARTER_CATALOG,
+  STARTER_FILES,
+  STARTER_N2_FILES,
+  STARTER_N2_PREFIX,
+  STARTER_N2_RELEASE,
+  STARTER_VERSION,
+  isStarterFileUri,
+  isStarterOnly,
+  mergeWithStarter,
+  parseCatalogVersion,
+  starterFile,
+  starterFilePath,
+  starterFileUri,
+  starterN2Uri,
+  withoutN2,
+} from "../src/index";
+import { STARTER_MODEL_SOURCES } from "../src/models.generated";
 
 /** Matériaux du couvert de sol (lot 3B). */
 const COVER_MATERIALS = ["bark.branch.dry", "foliage.fern.green", "foliage.grass.meadow", "foliage.moss.green"];
@@ -27,9 +44,12 @@ describe("catalogue de départ", () => {
   it("suit les règles imposées à la communauté (matériaux, biomes, kit, ambiances)", () => {
     const assets = new Map(STARTER_CATALOG.assets.map((a) => [a.id, a]));
     const refs = { materialIds: new Set(STARTER_CATALOG.materials.map((m) => m.id)), assetIds: new Set(assets.keys()), assetTags: new Set(STARTER_CATALOG.assets.flatMap((a) => a.tags)) };
-    // Seule exception aux règles communautaires : les cartes livrées avec le socle (`terraloom-starter:`),
-    // qu'aucune contribution ne peut désigner.
-    const own = (m: (typeof STARTER_CATALOG.materials)[number], path: string) => isStarterFileUri(String(m.maps[path.replace("item.maps.", "") as keyof typeof m.maps]));
+    // Seules exceptions aux règles communautaires : les cartes livrées avec le socle (`terraloom-starter:`)
+    // et ses versions complètes N2 (releases de Terraloom), qu'aucune contribution ne peut désigner.
+    const own = (m: (typeof STARTER_CATALOG.materials)[number], path: string) => {
+      if (path.startsWith("item.files.")) return (m.files?.[path.replace("item.files.", "") as keyof NonNullable<typeof m.files>]?.full ?? []).some((f) => f.uri.startsWith(STARTER_N2_PREFIX));
+      return isStarterFileUri(String(m.maps[path.replace("item.maps.", "") as keyof typeof m.maps]));
+    };
     for (const m of STARTER_CATALOG.materials) expect(materialIssues(m).filter((i) => !(i.code === "material.map_url" && own(m, i.path))), m.id).toEqual([]);
     for (const b of STARTER_CATALOG.biomes) expect(biomeIssues(b, refs), b.id).toEqual([]);
     for (const k of STARTER_CATALOG.styleKits) expect(styleKitIssues(k, assets), k.id).toEqual([]);
@@ -77,8 +97,8 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "3692791e5c1314a26e33ac5cf7d6f56674c00450d614b0743e87e716b7f683ca",
-        "version": "starter-5",
+        "hash": "d0b3216077b1ce49b64b6110e1ac18ed192f17e038e371d0e0c6c466f6e0083d",
+        "version": "starter-6",
       }
     `);
   });
@@ -98,7 +118,7 @@ describe("fichiers livrés avec le socle", () => {
     }
   });
 
-  it("chaque URI de fichier du socle est indexée, avec la même empreinte que le manifeste", () => {
+  it("chaque URI de fichier du socle est indexée (N0 ou N2), avec la même empreinte que le manifeste", () => {
     const uris: Array<{ uri: string; sha256?: string | null; bytes?: number | null }> = [];
     for (const a of STARTER_CATALOG.assets) {
       uris.push(...a.lods);
@@ -107,10 +127,130 @@ describe("fichiers livrés avec le socle", () => {
     for (const m of STARTER_CATALOG.materials) for (const uri of Object.values(m.maps)) if (uri !== null) uris.push({ uri });
     expect(uris.length).toBeGreaterThan(0);
     for (const u of uris) {
+      if (u.uri.startsWith(STARTER_N2_PREFIX)) {
+        const name = u.uri.slice(starterN2Uri("").length);
+        expect(u.uri, u.uri).toBe(starterN2Uri(name));
+        expect([u.sha256, u.bytes], u.uri).toEqual([STARTER_N2_FILES[name]?.sha256, STARTER_N2_FILES[name]?.bytes]);
+        continue;
+      }
       expect(isStarterFileUri(u.uri), u.uri).toBe(true);
       const f = starterFile(u.uri);
       expect(f, u.uri).not.toBeNull();
       if (u.sha256 !== undefined) expect([u.sha256, u.bytes]).toEqual([f!.sha256, f!.bytes]);
+    }
+  });
+
+  // ---- lot 3C-1 : niveaux N0 / N2 (ARCHITECTURE.md §2.4)
+
+  it("N2 : release = version du socle ; tout fichier N2 indexé est cité, et inversement", () => {
+    expect(STARTER_N2_RELEASE).toBe(STARTER_VERSION);
+    expect(STARTER_N2_PREFIX).toBe("https://github.com/Michalogene/Terraloom/releases/download/");
+    const cited = new Set<string>();
+    for (const a of STARTER_CATALOG.assets) for (const f of [...a.lods, a.imposter?.baseColor, a.imposter?.normal]) if (f?.uri.startsWith(STARTER_N2_PREFIX)) cited.add(f.uri.slice(starterN2Uri("").length));
+    for (const m of STARTER_CATALOG.materials) for (const e of Object.values(m.files ?? {})) for (const f of e?.full ?? []) if (f.uri.startsWith(STARTER_N2_PREFIX)) cited.add(f.uri.slice(starterN2Uri("").length));
+    expect([...cited].sort()).toEqual(Object.keys(STARTER_N2_FILES).sort());
+  });
+
+  it("N2 : le dossier n2/ (hors de Git, source de la release), s'il est là, correspond octet pour octet à l'index", () => {
+    const dir = fileURLToPath(new URL("../n2/", import.meta.url));
+    let names: string[];
+    try {
+      names = readdirSync(dir).sort();
+    } catch {
+      return; // machine sans artefacts N2 construits : l'index fait foi
+    }
+    expect(names).toEqual(Object.keys(STARTER_N2_FILES).sort());
+    for (const name of names) {
+      const data = readFileSync(join(dir, name));
+      expect({ name, bytes: data.byteLength, sha256: createHash("sha256").update(data).digest("hex") }).toEqual({ name, ...STARTER_N2_FILES[name] });
+    }
+  });
+
+  it("repli hors ligne : tout asset qui a des niveaux N2 garde son dernier niveau maillé en N0", () => {
+    for (const a of STARTER_CATALOG.assets) {
+      const n2 = a.lods.filter((l) => l.uri.startsWith(STARTER_N2_PREFIX));
+      if (n2.length === 0 && !a.imposter?.baseColor.uri.startsWith(STARTER_N2_PREFIX)) continue;
+      const last = a.lods[a.lods.length - 1]!;
+      expect(isStarterFileUri(last.uri), a.id).toBe(true);
+      // N2 d'abord (niveaux lourds), N0 ensuite : jamais un niveau N0 plus détaillé qu'un niveau N2
+      const firstN0 = a.lods.findIndex((l) => isStarterFileUri(l.uri));
+      expect(a.lods.slice(firstN0).every((l) => isStarterFileUri(l.uri)), a.id).toBe(true);
+    }
+  });
+
+  it("sans N2 (Studio, clients sans téléchargement) : que des fichiers du socle, chaque asset maillé le reste", () => {
+    const n0 = withoutN2(STARTER_CATALOG);
+    for (const a of n0.assets) {
+      const before = STARTER_CATALOG.assets.find((x) => x.id === a.id)!;
+      expect(a.lods.length > 0, a.id).toBe(before.lods.length > 0);
+      for (const l of a.lods) expect(starterFile(l.uri), `${a.id} ${l.uri}`).not.toBeNull();
+      expect(a.lods.map((l) => l.level), a.id).toEqual(a.lods.map((_, i) => i));
+      if (a.imposter) expect(isStarterFileUri(a.imposter.baseColor.uri), a.id).toBe(true);
+    }
+    expect(n0.assets.find((a) => a.id === "starter.tree.oak")?.lods.map((l) => [l.triangles, l.minScreenHeight])).toEqual([[STARTER_CATALOG.assets.find((a) => a.id === "starter.tree.oak")!.lods[2]!.triangles, 0]]);
+    for (const m of n0.materials) for (const e of Object.values(m.files ?? {})) for (const f of e?.full ?? []) expect(f.uri.startsWith(STARTER_N2_PREFIX), m.id).toBe(false);
+  });
+
+  it("budgets N0 : 48 Ko par asset et 96 Ko par matériau (exceptions figées à leur taille du lot 3B)", () => {
+    const KB = 1024;
+    const sizes = (prefix: string): Map<string, number> => {
+      const out = new Map<string, number>();
+      for (const [path, f] of Object.entries(STARTER_FILES)) {
+        if (!path.startsWith(prefix)) continue;
+        const id = path.slice(prefix.length).split("/")[0] as string;
+        out.set(id, (out.get(id) ?? 0) + f.bytes);
+      }
+      return out;
+    };
+    // Le chêne garde son LOD2 en N0 (repli) ; les matériaux des lots 3A et 3B, leurs aperçus de 512 px.
+    // Ces exceptions ne peuvent que diminuer.
+    const ASSET_LEGACY: Record<string, number> = { "starter.tree.oak": 161_792 };
+    const MATERIAL_LEGACY: Record<string, number> = {
+      "ground.forest.litter": 717_103,
+      "ground.grass.meadow": 657_240,
+      "bark.oak.rough": 529_553,
+      "foliage.broadleaf.green": 316_494,
+      "ground.rock.granite": 416_877,
+      "ground.dirt.packed": 340_063,
+      "foliage.grass.meadow": 301_908,
+      "bark.branch.dry": 230_774,
+      "foliage.fern.green": 139_840,
+      "foliage.moss.green": 111_201,
+    };
+    for (const [id, bytes] of sizes("assets/")) expect(bytes, id).toBeLessThanOrEqual(ASSET_LEGACY[id] ?? 48 * KB);
+    for (const [id, bytes] of sizes("materials/")) expect(bytes, id).toBeLessThanOrEqual(MATERIAL_LEGACY[id] ?? 96 * KB);
+  });
+
+  it("scans de modèles : sources épinglées chez Poly Haven, UV d'origine, LOD stricts aux budgets, matériau dédié N1", () => {
+    const ids = Object.keys(STARTER_MODEL_SOURCES).sort();
+    expect(ids).toEqual(["starter.bush.shrub_02", "starter.deadwood.stump", "starter.deadwood.trunk", "starter.rock.boulder"]);
+    for (const id of ids) {
+      const src = STARTER_MODEL_SOURCES[id]!;
+      expect(src.files[0]!.uri, id).toBe(`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${src.slug}/${src.slug}_1k.gltf`);
+      for (const f of src.files) {
+        expect(f.uri.startsWith(`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${src.slug}/`), f.uri).toBe(true);
+        expect(f.sha256, f.uri).toMatch(/^[0-9a-f]{64}$/);
+      }
+      const a = STARTER_CATALOG.assets.find((x) => x.id === id) as AssetManifest;
+      expect(lodChainIssues(a), id).toEqual([]);
+      expect(a.lods.length, id).toBe(4);
+      expect(a.lods[0]!.triangles, id).toBeLessThanOrEqual(ASSET_STANDARD.maxTriangles[a.category]);
+      expect(a.lods.slice(0, 3).every((l) => l.uri.startsWith(STARTER_N2_PREFIX)), id).toBe(true);
+      expect(isStarterFileUri(a.lods[3]!.uri), id).toBe(true);
+      expect(a.materialSlots.length, id).toBe(1);
+      const slot = a.materialSlots[0]!;
+      expect(slot.uvMode, id).toBe("atlas");
+      const m = STARTER_CATALOG.materials.find((x) => x.id === slot.defaultMaterialId) as MaterialDef;
+      expect([m.source.provider, m.source.url], id).toEqual(["polyhaven", `https://polyhaven.com/a/${src.slug}`]);
+      for (const map of ["baseColor", "normal", "orm"] as const) {
+        expect(m.maps[map], `${id}/${map}`).not.toBeNull();
+        expect((m.files?.[map]?.full ?? []).map((f) => f.resolutionPx), `${id}/${map}`).toEqual([1024, 2048]);
+        for (const f of m.files?.[map]?.full ?? []) expect(f.uri, `${id}/${map}`).toMatch(new RegExp(`^https://dl\\.polyhaven\\.org/file/ph-assets/Models/jpg/[12]k/${src.slug}/`));
+      }
+      // le GLB N0 nomme son matériau par l'emplacement et garde les UV de l'atlas du scan
+      const glb = readFileSync(join(FILES, starterFilePath(a.lods[3]!.uri) as string));
+      const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString("utf8")) as { materials: Array<{ name: string; extras?: { terraloom?: { uvMode?: string } } }> };
+      expect(json.materials.map((x) => [x.name, x.extras?.terraloom?.uvMode]), id).toEqual([[slot.slot, "atlas"]]);
     }
   });
 
@@ -120,8 +260,11 @@ describe("fichiers livrés avec le socle", () => {
     expect(oak.imposter).toMatchObject({ kind: "billboard", views: ASSET_STANDARD.imposterViews, framePx: ASSET_STANDARD.imposterFramePx, minScreenHeight: 0 });
     expect(oak.recipe).toMatchObject({ generatorId: "veg.tree_broadleaf", seed: 7 });
     expect(oak.materialSlots.map((s) => [s.slot, s.uvMode])).toEqual([["bark.rough", "metric"], ["foliage.broadleaf", "atlas"]]);
+    // LOD0, LOD1 et l'imposteur en N2 ; le LOD2 en N0 (repli hors ligne)
+    expect(oak.lods.map((l) => (l.uri.startsWith(STARTER_N2_PREFIX) ? "N2" : isStarterFileUri(l.uri) ? "N0" : "?"))).toEqual(["N2", "N2", "N0"]);
+    expect(oak.imposter?.baseColor.uri).toBe(starterN2Uri("starter.tree.oak.imposter_baseColor.png"));
     // le GLB nomme ses matériaux par emplacement : la liaison des matériaux en dépend
-    const glb = readFileSync(join(FILES, "assets/starter.tree.oak/lod0.glb"));
+    const glb = readFileSync(join(FILES, "assets/starter.tree.oak/lod2.glb"));
     const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString("utf8")) as { materials: Array<{ name: string; alphaMode?: string; doubleSided?: boolean }> };
     expect(json.materials.map((m) => m.name).sort()).toEqual(oak.materialSlots.map((s) => s.slot).sort());
     expect(json.materials.find((m) => m.name === "foliage.broadleaf")).toMatchObject({ alphaMode: "MASK", doubleSided: true });
@@ -137,7 +280,7 @@ describe("fichiers livrés avec le socle", () => {
     expect(total).toBeLessThanOrEqual(8 * 1024 * 1024);
   });
 
-  it("aperçus : 512 px au plus, sauf l'atlas de rameau (fichier dérivé, 1024 px jusqu'au niveau N2)", () => {
+  it("aperçus : 512 px au plus (l'atlas de rameau 1K est en N2 depuis le lot 3C-1)", () => {
     const side = (data: Buffer): number => {
       if (data.readUInt32BE(0) === 0x89504e47) return Math.max(data.readUInt32BE(16), data.readUInt32BE(20));
       // JPEG : premier segment SOF0..SOF2
@@ -154,7 +297,7 @@ describe("fichiers livrés avec le socle", () => {
       for (const uri of Object.values(m.maps)) {
         if (uri === null) continue;
         const px = side(readFileSync(join(FILES, starterFilePath(uri) as string)));
-        expect(px, uri).toBeLessThanOrEqual(m.id === "foliage.broadleaf.green" ? 1024 : 512);
+        expect(px, uri).toBeLessThanOrEqual(512);
       }
     }
   });
@@ -164,22 +307,31 @@ describe("fichiers livrés avec le socle", () => {
     expect(textured.map((m) => m.id).sort()).toEqual([
       "bark.branch.dry",
       "bark.oak.rough",
+      "bark.scan.dead_tree_trunk",
+      "bark.scan.tree_stump_01",
       "foliage.broadleaf.green",
       "foliage.fern.green",
       "foliage.grass.meadow",
       "foliage.moss.green",
+      "foliage.scan.shrub_02",
       "ground.dirt.packed",
       "ground.forest.litter",
       "ground.grass.meadow",
       "ground.rock.granite",
+      "rock.scan.boulder_01",
     ]);
     for (const m of textured) {
       expect(m.source.provider, m.id).not.toBe("procedural");
       if (m.id === "foliage.broadleaf.green") {
-        expect(m.files, m.id).toBeUndefined();
+        // atlas composé par Terraloom : version complète 1K en N2, aperçu 512 px en N0
+        const n2 = (map: string, ext: string) => {
+          const name = `foliage.broadleaf.green.${map}.${ext}`;
+          return { full: [{ uri: starterN2Uri(name), sha256: STARTER_N2_FILES[name]!.sha256, bytes: STARTER_N2_FILES[name]!.bytes, resolutionPx: 1024 }] };
+        };
+        expect(m.files, m.id).toEqual({ baseColor: n2("baseColor", "png"), normal: n2("normal", "jpg"), orm: n2("orm", "jpg") });
         continue;
       }
-      if (COVER_MATERIALS.includes(m.id)) continue; // contrôlés plus bas (couvert de sol)
+      if (COVER_MATERIALS.includes(m.id) || m.id.includes(".scan.")) continue; // contrôlés à part (couvert de sol, scans de modèles)
       for (const map of ["baseColor", "normal", "orm"] as const) {
         expect(m.maps[map], `${m.id}/${map}`).not.toBeNull();
         const full = m.files?.[map]?.full ?? [];

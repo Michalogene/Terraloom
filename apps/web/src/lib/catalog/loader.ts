@@ -7,6 +7,9 @@
  *
  * Sans adresse, ou si le CDN est injoignable ou illisible, le catalogue de départ seul est utilisé et
  * `notice` le dit. Une entrée isolée invalide est écartée, jamais bloquante.
+ *
+ * Le site ne télécharge pas les fichiers N2 du socle (releases GitHub, jusqu'à l'étape 6) : le catalogue
+ * rendu en est privé (`withoutN2`), chaque asset garde ses niveaux N0.
  */
 import {
   AssetManifestSchema,
@@ -23,6 +26,7 @@ import {
   STARTER_VERSION,
   mergeWithStarter,
   parseCatalogVersion,
+  withoutN2,
 } from "@terraloom/starter-catalog";
 import { readPublicEnv, type PublicEnv } from "@/lib/public-env";
 
@@ -230,7 +234,10 @@ export function resetCatalogCache(): void {
 
 /** Charge le catalogue ; jamais d'exception. Un résultat dégradé n'est pas gardé en cache. */
 export function loadCatalog(options: CatalogLoadOptions = {}): Promise<LoadedCatalog> {
-  const run = () => (options.version ? loadVersion(options.version, options) : loadCurrent(options));
+  const run = async (): Promise<LoadedCatalog> => {
+    const loaded = await (options.version ? loadVersion(options.version, options) : loadCurrent(options));
+    return { ...loaded, catalog: withoutN2(loaded.catalog) };
+  };
   if (options.env || options.fetchImpl) return run();
   // Le cache du serveur est celui de `fetch` (revalidation) : un module y vit trop longtemps.
   if (typeof window === "undefined") return run();
