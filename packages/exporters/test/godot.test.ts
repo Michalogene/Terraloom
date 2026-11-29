@@ -44,6 +44,8 @@ import {
   WORLD_PACKAGE_FORMAT,
   WORLD_PACKAGE_FORMAT_VERSION,
   WORLD_PACKAGE_READABLE_FORMAT_VERSIONS,
+  TERRAIN_MASK_CHANNELS,
+  TERRAIN_MASK_ENCODING,
   WORLD_PACKAGE_MANIFEST_NAME,
   UvModeSchema,
   WorldPackageManifestSchema,
@@ -213,6 +215,8 @@ describe("addon Godot : contrôles statiques", () => {
     expect(c.OPTIONAL_MATERIAL_MAPS).toEqual(["opacity"]);
     expect(c.ALPHA_MODES).toEqual(AlphaModeSchema.options);
     expect(c.UV_MODES).toEqual(UvModeSchema.options);
+    expect(c.TERRAIN_MASK_CHANNELS).toEqual([...TERRAIN_MASK_CHANNELS]);
+    expect(c.MASK_BANK_FADE_M).toBe(TERRAIN_MASK_ENCODING.bankFadeM);
     expect(c.PROXY_PRIMITIVES).toEqual(ProxyShapeSchema.shape.primitive.options);
     expect(c.IMPOSTER_KINDS).toEqual([AssetImposterSchema.shape.kind.value]);
     expect(c.IMPOSTER_MAX_VIEWS).toBe(AssetImposterSchema.shape.views.maxValue);
@@ -1030,7 +1034,7 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
 
     it("paquet 2.1 : carte du couvert, couches et placement des assets relus tels qu'écrits", () => {
       const m = coverWorld.manifest;
-      expect(m.formatVersion).toBe("2.1");
+      expect(m.formatVersion).toBe("2.2");
       expect(m.terrain.cover?.uri).toBe("terrain/cover_0.png");
       expect(m.terrain.cover?.layers.map((l) => [l.channel, l.assets.map((a) => a.id)])).toEqual([
         ["grass", [CALIBRATION_COVER.grass.assetId]],

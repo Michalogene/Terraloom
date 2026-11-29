@@ -10,23 +10,26 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
 
 - **Régime** : session d'architecte permanente, ouverte par l'humain le 2026-11-29 (§9.3). Gemini est à l'arrêt.
 - **Périmètre ouvert** : `packages/**` (contrats selon §9 ; un changement rétrocompatible se fait sans consulter l'humain, un changement cassant lui revient), `ARCHITECTURE.md`, `CLAUDE.md`, `TRACK_CLAUDE.md`, `docs/**`. Interdits : `apps/**`, `supabase/**`, push, écriture sur `main`.
-- **Dernier lot** : P1 — Banc et rebasage, `[x] TERMINÉ` (cadrages validés par l'humain le 2026-11-29). Commits locaux sur `feat/p1-banc`, partie de `feat/p0-cadre` (P0 non fusionné) ; rien n'est poussé. **Lot suivant** : R1.
-- **Dernier `verify:claude`** (2026-11-29, P1) : `RÉSULTAT : OK` — 42 fichiers, 1 059 tests réussis et 1 ignoré, avec `TERRALOOM_GODOT` (4.7.2) et `TERRALOOM_BLENDER` (4.5.17).
-- **Banc** : `npm --prefix packages run --silent bench -- --out <dossier>` (environ 4 min, fenêtre Godot réelle, ne rien lancer d'autre pendant la mesure) ; `-- --pick` pour rechoisir les prises de vue. Mesures de départ au tableau ; détail dans `docs/p1/banc-de-reference.md`.
+- **Lot en cours** : R1 — Relief, `[⏳ EN COURS]`, **code terminé, en attente de la validation visuelle des captures 5 à 8**. Branche `feat/r1-relief`, partie de `feat/p1-banc` (P0 et P1 non fusionnés) ; commit local, rien de poussé.
+- **Dernier `verify:claude`** (2026-11-29, R1) : `RÉSULTAT : OK` — 44 fichiers, 1 078 tests réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17.
+- **Fait en R1** : critères de relief calés sur 14 tuiles swissALTI3D (non distribuées) et vérifiés à chaque verify ; érosion (puissance du courant, chute de pierres, glissement), rivières lissées et méandrées à l'échelle du ruisseau, masques du relief dans le `.tlw` (contrats 2.3.0, format 2.2), solveur 0.4.0. Détail : `docs/r1/calage-relief.md` ; décisions D-010 à D-019.
+- **Captures** : `docs/r1/captures/` (5 à 8, mêmes cadrages qu'en P1 : comparer à `docs/p1/captures/`). La planche de photos réelles n'a pas été fournie (le prompt portait encore « <dossier> »).
 - **Prochain pas exact** :
-  1. Ouvrir R1 sur `feat/r1-relief`, partie de `main` si P0 et P1 sont fusionnés, sinon de `feat/p1-banc`.
-  2. R1 commence par le calage des critères de relief : histogramme des pentes et densité de drainage sur des MNT réels (non distribués), énergie du laplacien aux fréquences de la maille. On ajoute ces mesures au banc (`metrics.ts`) avant de toucher à l'érosion.
+  1. Si l'humain valide 5 à 8 : passer R1 à `[x] TERMINÉ`, ligne de journal, commit, puis ouvrir R2 sur `feat/r2-sols`, partie de `feat/r1-relief`.
+  2. S'il refuse : corriger selon ses remarques. La 5 ne montre pas encore d'éboulis visibles : le masque `scree` existe mais n'est pas rendu (objet de R2 et S1) ; un mélange roche/éboulis piloté par les masques peut être avancé s'il le demande.
+  3. R2 commence par le mélange des sols piloté par les masques (`terraloom_masks` est déjà exposé sur le nœud `Terrain`).
+- **Banc** : `npm --prefix packages run --silent bench -- --out <dossier>` (≈ 4 min, fenêtre Godot réelle, ne rien lancer d'autre) ; `-- --pick-invalid` ne rechoisit que les prises invalidées ; critères de relief sans Godot : `npm --prefix packages run --silent relief` ; calage : `relief -- --calibrate C:\Users\miche\Tools\terraloom-mnt`.
 - **Outils** :
   - `TERRALOOM_BLENDER` = `C:\Users\miche\Tools\blender\blender-4.5.17-windows-x64\blender.exe` (jamais 5.2) ;
-  - `TERRALOOM_GODOT` = Godot 4.7.2 console (WinGet ; non défini dans l'environnement, le passer à la commande) ;
-  - sources des pilotes : `C:\Users\miche\Tools\terraloom-sources` ;
-  - machine de référence : RTX 4060 Laptop, 1080p.
+  - `TERRALOOM_GODOT` = `C:\Users\miche\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe` (à passer à la commande) ;
+  - MNT de calage : `C:\Users\miche\Tools\terraloom-mnt` (hors dépôt) ; sources des pilotes : `C:\Users\miche\Tools\terraloom-sources` ;
+  - éditions par script Python : écrire en binaire (`open(p, "wb")`), sinon Windows met des fins de ligne CRLF (arrivé en R1, corrigé).
 - **En attente de l'humain** :
-  - planche de photos réelles, une ou plusieurs par prise de vue, hors dépôt si elles ne sont pas libres ;
-  - push et PR de `feat/p0-cadre` puis `feat/p1-banc`.
-  - Aucune release : `starter-6` reste valable (D-009).
+  - validation des captures 5 à 8 de R1 ;
+  - planche de photos réelles (une ou plusieurs par prise de vue) ;
+  - push et PR de `feat/p0-cadre`, `feat/p1-banc` puis `feat/r1-relief`. Aucune release : `starter-6` reste valable.
 - **Bloquants** : aucun.
-- **Points d'attention** : 5 prises de vue sur 8 dépassent 16,6 ms, avec jusqu'à 78 M de primitives par image ; à profiler (couvert de sol, cascades d'ombre) avant T1. Le pic de répétition en vue aérienne suit la structure du mélange des sols : R2 bornera les décalages.
+- **Points d'attention** : 4 prises de vue sur 8 au-dessus de 16,6 ms (pire 22,2 ms, crête-vallée) ; prises 1 et 3 avec le même œil (D-017, à revoir en E1) ; la roche granitique vue d'avion montre un motif de grille de texture (R2) ; résolution du banc ≈ 6 s au lieu de 4 s.
 
 ## Protocole de lot (régime d'architecte permanent)
 
@@ -72,8 +75,10 @@ Prérequis : P0.
 - Fait (branche `feat/p1-banc`) : monde et `shots.json` verrouillés, `checkShots` à chaque verify ; `npm --prefix packages run bench` (Godot réel) ; mesures de départ au tableau, deux passes concordantes ; rebasage 4.5.17 sans changement d'octets, donc pas de `starter-7` ; D-006 (textures par densité) ; `godot-check.gd` corrigé. Détail : `docs/p1/banc-de-reference.md`.
 - Cadrages des huit captures validés par l'humain le 2026-11-29. La planche de photos de référence est encore à fournir : elle servira dès les premières captures à comparer (R1, prises de vue 5 à 8).
 
-### R1 — Relief `[ ] À FAIRE`
+### R1 — Relief `[⏳ EN COURS]`
 Prérequis : P1. Érosion hydraulique et thermique, drainage, rives, éboulis ; masques dans le `.tlw` (format de paquet 2.2). Critères de relief du §0.1.
+- Fait (branche `feat/r1-relief`) : mesures de relief au banc (`agent/scripts/bench/relief.ts`, lecteur GeoTIFF `dem.ts`), calées sur 14 tuiles swissALTI3D (`relief-reference.json`, D-010) et vérifiées à chaque verify ; puissance du courant, chute de pierres et glissement (`world-solver/src/stages/erosion.ts`, D-011, D-014) ; hydrologie sans tranchées D8, rivières méandrées et à l'échelle (D-012, D-015) ; masques du relief (`stages/masks.ts`, contrats 2.3.0, format 2.2, exporteur, lecteur, importeur Godot, D-013) ; corrections révélées : `segmentsIntersect`, tronçons courts, place radiale et raccord des rues (D-016), indices de site (D-018) ; prises 1, 3, 4 rechoisies (D-017) ; budget de temps (D-019). Détail : `docs/r1/calage-relief.md`.
+- Reste : validation des captures 5 à 8 par l'humain.
 
 ### R2 — Sols `[ ] À FAIRE`
 Prérequis : R1. Mélange par hauteur piloté par les masques, macro-variation, anti-répétition stochastique, plus de quatre couches, humidité ; Terrain3D en option de l'importeur.
@@ -99,18 +104,18 @@ Valeurs mesurées par le banc sur la machine de référence. « — » : pas enc
 
 | Critère | Seuil | Mesure de départ (P1) | Dernière mesure | Lot |
 |---|---|---|---|---|
-| GPU moyen par prise de vue | ≤ 16,6 ms | pire 24,7 ms (berge, clairière) ; 5 sur 8 au-dessus ; de 12,7 à 24,7 | idem | P1 |
-| GPU au 99e centile | ≤ 25 ms | pire 26,6 ms (clairière) ; 3 sur 8 au-dessus | idem | P1 |
-| Répétition du sol (pic d'autocorrélation) | calé en R2 | rasante 0,293 (pic à 2,00 m = carrelage de la prairie) ; aérienne 0,346 (à 56,8 m : structure du mélange) | idem | P1 |
+| GPU moyen par prise de vue | ≤ 16,6 ms | pire 24,7 ms (berge, clairière) ; 5 sur 8 au-dessus ; de 12,7 à 24,7 | R1 : pire 22,2 ms (crête-vallée) ; 4 sur 8 au-dessus ; de 10,3 à 22,2 | R1 |
+| GPU au 99e centile | ≤ 25 ms | pire 26,6 ms (clairière) ; 3 sur 8 au-dessus | R1 : pire 22,8 ms ; aucune au-dessus | R1 |
+| Répétition du sol (pic d'autocorrélation) | calé en R2 | rasante 0,293 (pic à 2,00 m = carrelage de la prairie) ; aérienne 0,346 (à 56,8 m : structure du mélange) | R1 : rasante 0,360 à 2,00 m (prise 4 rechoisie) ; aérienne 0,328 à 31,7 m | R1 |
 | Densité de texels à moins de 10 m | ≥ 512 px/m | 683 px/m (litière et roche, 2K sur 3 m) | idem | P1 |
-| Pentes et drainage par rapport aux MNT réels | calé en R1 | — | — | — |
-| Artefacts de grille (laplacien) | calé en R1 | — | — | — |
+| Pentes et drainage par rapport aux MNT réels | Wasserstein ≤ 8,63° ; drainage 3,65 à 7,86 km/km² (R1) | 2,73° ; 4,89 km/km² (solveur 0.3.0) | R1 : 3,45° ; 5,62 km/km² — au seuil | R1 |
+| Artefacts de grille (laplacien) | Nyquist ≤ 1,226 ; axes ≤ 1,331 (R1) | 1,218 ; **4,425** (solveur 0.3.0) | R1 : 0,581 ; 1,125 — au seuil | R1 |
 | Clark-Evans R et corrélation de paires des arbres | ni uniforme ni grille | — | — | — |
 | Corrélation espèce ↔ milieu | significative | — | — | — |
 | Arbres : LOD sans saut, cartes invisibles à 5 m | validé par l'humain | — | — | — |
 | Couverture du format `.tlw` | 100 % | — | — | — |
 
-Banc : monde `banc-foret-temperee`, empreinte `c77a28d00d15`, solveur 0.3.0, catalogue `starter-6`. Les moyennes GPU se comparent à ± 5 % ; avant de conclure sur un 99e centile, répéter la mesure (`docs/p1/banc-de-reference.md` §4).
+Banc : monde `banc-foret-temperee`, empreinte `46e30cb1194c` depuis R1 (`c77a28d00d15` en P1), solveur 0.4.0, catalogue `starter-6`. Les moyennes GPU se comparent à ± 5 % ; avant de conclure sur un 99e centile, répéter la mesure (`docs/p1/banc-de-reference.md` §4).
 
 Repère hors banc (essai P0, forêt dense de 703 chênes, LOD0 à moins de 40 m) : 8,2 ms au budget actuel, 13,7 ms à six fois le budget.
 
@@ -128,6 +133,18 @@ _Format : D-nnn · date · décision · raison · alternatives écartées · ré
 - **D-008** · 2026-11-29 · Répétition mesurée sur une vue orthographique de l'albédo du terrain seul (sans éclairage, instances ni couvert), en carrés de 8 m (rasante) et 230 m (aérienne), par autocorrélation normalisée hors lobe central. · Indépendante de la perspective et de la lumière, elle isole le shader du sol, que R2 doit améliorer ; c'est le pire cas, puisque le couvert masque en partie la répétition. · Écarté : l'autocorrélation de la capture en perspective (pas de période dans l'image). · Réversible ; R2 bornera les décalages aux périodes de carrelage avant de caler le seuil.
 - **D-009** · 2026-11-29 · Pas de `starter-7` : Blender 4.5.17 reproduit à l'octet les artefacts des pilotes faits en 5.2.3 (deux passes G2 identiques). `build-files.ts` refuse désormais une autre série que 4.5 et consigne la version. · Les sorties sont écrites par le blender-sdk ; Blender ne fait que lire le glTF. · Écarté : republier par principe. · Réversible.
 
+- **D-010** · 2026-11-29 · Critères de relief calés sur 14 tuiles swissALTI3D à 2 m (collines et vallées forestières suisses, non distribuées : statistiques, identifiant et SHA-256 seulement, `agent/test/bench/relief-reference.json`). Pentes et drainage au pas de 2 m, comparés aux 7 tuiles de la classe de relief du banc (150 à 300 m) : Wasserstein à l'histogramme médian ≤ la plus grande distance d'une tuile de la classe à la médiane des autres (8,63°), drainage (chenaux ≥ 1 ha) dans l'intervalle de la classe (3,65 à 7,86 km/km²). Artefacts de grille au pas natif, sur le spectre du laplacien : remontée de Nyquist ≤ 1,226 et énergie dans les axes ≤ 1,331 (maxima des 14 tuiles). Vérifiés à chaque verify. · La pente dépend d'abord de la dénivelée fixée par le blueprint ; un seuil « pas plus atypique que la plus atypique des vraies » reste objectif sans viser une tuile. · Écarté : une seule tuile de référence ; un seuil arbitraire ; des MNT de 0,5 m (micro-relief anthropique, poids). · Réversible (recalcul par `relief -- --calibrate`).
+- **D-011** · 2026-11-29 · Érosion fluviale par la loi de puissance du courant, implicite (Braun et Willett 2013), sur grille grossière de 257 sommets au plus, 32 pas, arbre de drainage recalculé un pas sur deux, avals perturbés (± 50 %, à la Rho8), diffusion de versant et alluvionnement des cuvettes ; correction lissée (binomiale), bords à zéro, interpolée en Catmull-Rom et ajoutée au champ fin ; puis les gouttes existantes. · Dessine un réseau de vallées ramifié sans artefact D8 mesurable (axes 1,05 en sortie du terrain, 1,125 sur le monde final) pour ≈ 0,3 s à 513². · Écarté : puissance du courant à pleine résolution (≈ 10 s) ; gouttes seules (pas de réseau) ; calcul GPU (ni pur ni portable). · Réversible (paramètres dans `defaultStreamPowerParams`).
+- **D-012** · 2026-11-29 · Hydrologie : brèche bornée à 1 m et creusement lissé ; lit creusé le long d'une ligne centrale lissée (± 6 m) et méandrée, qui devient `Water.rivers` ; demi-largeur du lit ≥ ¾ de maille, fond rapporté à la surface aval. · Les tranchées D8 (brèches, lits) faisaient à elles seules l'artefact de grille (axes 4,4). · Écarté : garder les chemins D8 ; brèche profonde lissée (bandes plates rectilignes). · Réversible.
+- **D-013** · 2026-11-29 · Masques du relief dans le `.tlw` : contrats 2.3.0 et format de paquet 2.2, rétrocompatibles (champs facultatifs) ; huit canaux 8 bits par sommet (flow, wetness, sediment, scree ; slope, curvature, rock, bank), deux PNG RGBA linéaires, codages déterministes fixés par `TERRAIN_MASK_ENCODING` / `decodeTerrainMask`. Godot n'en lit que la rive (sol mouillé), les huit sont exposés pour R2 ; Unity et Unreal les ignorent. · Portabilité du §1 : un moteur mélange ses sols sans rien recalculer ; 8 bits suffisent avec des codages logarithmiques ou angulaires. · Écarté : cartes 16 bits ou flottantes (poids, lecteurs PNG 16 bits inégaux) ; masques à la résolution du mélange (désalignés de la carte de hauteur). · Réversible (format mineur).
+- **D-014** · 2026-11-29 · Éboulis : roche en place là où le relief dessiné lissé dépasse 45 à 58° ; chute de pierres (recul ≤ 2 m × `erosion`, débris conduits jusqu'au premier sommet sous 40° puis étalés sur ≈ 2 m) ; glissement à talus 33–37° pour sol et débris, 80° pour la roche nue ; ensemble actif exact au bit près. · Une paroi recule par chutes et nourrit un cône ; le seul glissement ne produisait presque rien (1 700 m³ sur le banc, 8 700 m³ ensuite). · Écarté : roche à 68° (les parois se couchent), débris déposés sur un seul sommet (pics). · Réversible.
+- **D-015** · 2026-11-29 · Géométrie hydraulique de ruisseau : largeur 0,8 + 0,006·√(bassin × pluie) m (≈ 2 m à 4 ha, ruisseau du banc ≈ 5 m au lieu de 10 m), profondeur 0,25 + 0,08 × largeur ; méandres d'amplitude 1,2 largeur et de longueur d'onde 12 largeurs. · Un bassin de 3 ha ne porte pas un lit de 4 m ; des lits rectilignes laissaient 0,25 d'artefact d'axes. · Écarté : relever le seuil des rivières (moins de cours d'eau, sans corriger leur largeur). · Réversible.
+- **D-016** · 2026-11-29 · Urbanisme : une rue coupée à l'approche d'une route s'y raccorde en T (prolongement jusqu'à l'axe, à moins de sa garde + 4 m) ; une place du plan radial découpée par des routes qui convergent au centre est reconnue par contact avec le centre. Oracle du test des parcelles : un vrai point intérieur au lieu de la moyenne des sommets. · Défaut préexistant révélé par R1 : les arcs de l'anneau de la place, tenus à distance des routes, devenaient des îlots isolés et étaient élagués ; sur le code de P1 la place manquait déjà pour des érosions de 0, 0,1 et 0,5 avec le blueprint des tests. · Écarté : figer les tests sur une plaine plate (le défaut réapparaissait à la moindre variation du terrain). · Réversible.
+- **D-017** · 2026-11-29 · Prises de vue 1, 3 et 4 rechoisies (`bench -- --pick-invalid`, nouveau : ne rechoisit que les prises que le monde invalide) ; 5 à 8 inchangées, donc comparables à P1. Les prises 1 et 3 partagent désormais leur œil (regards opposés) : à revoir en E1 si les captures se ressemblent trop. · Le relief déplace les arbres ; les prises de relief restent valides. · Écarté : tout rechoisir (perte de la comparaison avant/après). · Réversible.
+- **D-018** · 2026-11-29 · Sites : `hilltop` et `valley_floor` pondèrent l'altitude relative à 0,55 en rampe (0,25 → 0,85) au lieu de 0,45 linéaire. · Sur un relief disséqué, une bosse à mi-pente obtenait l'indice d'une colline. · Réversible.
+
+- **D-019** · 2026-11-29 · Budget du test « 513² : terrain + hydrologie » relevé de 2 à 6 s de CPU du fil. · R1 ajoute ≈ 1 s seule au pire (montagne, érosion 1 : 1,4 s contre 0,56 s avant R1, après optimisation : arbre de drainage une itération sur deux, ensemble actif, pieds de chute mémoïsés) et le temps CPU du fil est multiplié par ≈ 3,1 sous la charge de la suite parallèle (5,6 s mesurées avant optimisation). · Écarté : alléger l'érosion au détriment des critères (l'artefact d'axes remonte) ; un budget relatif à une charge de référence (plus juste, mais à construire). · Réversible.
+
 ## Demandes de changement de contrat
 
 Aucune en attente. Les demandes appliquées (contrats 1.1.0) sont dans l'archive. En régime d'architecte, un changement rétrocompatible suit directement la procédure « Changer un contrat » d'`ARCHITECTURE.md` §9 ; un changement cassant est d'abord écrit ici et soumis à l'humain.
@@ -142,3 +159,4 @@ _Une ligne par session : date · lot · résultat de `verify:claude` · notes. L
 | 2026-11-29 | P0 — Cadre (session d'architecte permanente) | OK — `verify:claude` 41 fichiers, 1048 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 ; documentation seulement, aucun code modifié | Branche `feat/p0-cadre`. `ARCHITECTURE.md` §0, §0.1, §1, §8, §9.1, §9.3, §10 et §11 ; `CLAUDE.md` (régime permanent, protocole de relais) ; ce fichier restructuré, ancien suivi archivé dans `docs/journal/` ; `docs/p0/` (essai des arbres : 8,2 ms puis 13,7 ms GPU pour une forêt dense avec un LOD0 de ×1 puis ×6 à moins de 40 m ; briques open source ; rebasage). Décisions D-001 à D-005. Non vérifié : `verify:gemini:full` (hors périmètre, `apps/**` intact). |
 | 2026-11-29 | P1 — Banc et rebasage (session d'architecte permanente) | OK — `verify:claude` 42 fichiers, 1 059 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/p1-banc`. Banc : `agent/test/bench/` (blueprint, `shots.json`, `bench.gd`), `agent/scripts/bench.ts` et `bench/` (métriques, prises de vue), `bench.test.ts` ; deux passes complètes concordantes (GPU moyen ± 4 %, primitives et répétition identiques) ; mesures de départ au tableau. Rebasage : deux passes Blender 4.5.17 identiques entre elles et à 5.2.3, donc pas de `starter-7` ; version consignée et vérifiée dans `build-files.ts`. Agent : textures N1 par densité de texels (D-006). `godot-check.gd` : N0 512 ou N1 de 1K à 4K. Non vérifié : `godot-check.gd` avec un sol N1 réel (le test d'import coupe le réseau des textures, il voit donc le N0) ; validation visuelle des captures ; `verify:gemini:full` (hors périmètre, `apps/**` intact). |
 | 2026-11-29 | Clôture P1 | — (documentation seulement ; dernier verify : celui de P1) | Cadrages des huit prises de vue validés par l'humain ; P1 passé à `[x] TERMINÉ`. La planche de référence reste attendue. |
+| 2026-11-29 | R1 — Relief (session d'architecte permanente) | OK — `verify:claude` 44 fichiers, 1 078 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/r1-relief`. Critères de relief calés (D-010) et au seuil ; érosion, hydrologie, masques `.tlw` 2.2 (contrats 2.3.0, solveur 0.4.0) ; banc réel : pire GPU moyen 22,2 ms, 99e centile 22,8 ms, 0 erreur Godot ; captures 5 à 8 dans `docs/r1/captures/`. Non vérifié : validation visuelle (attendue) ; `verify:gemini:full` (hors périmètre, `apps/**` intact, changement de contrat additif) ; importeurs Unity et Unreal jamais exécutés dans leur moteur (format 2.2 accepté par leurs constantes, tests statiques verts). |

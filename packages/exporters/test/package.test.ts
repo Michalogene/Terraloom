@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONTRACTS_VERSION,
   INSTANCE_STRIDE,
+  TERRAIN_MASK_CHANNELS,
   WORLD_PACKAGE_MANIFEST_NAME,
   WorldPackageManifestSchema,
   createRng,
@@ -380,6 +381,10 @@ describe("World Package — monde du WorldSolver", async () => {
       expect(b.tints === null ? null : Array.from(b.tints)).toEqual(o.tints === null ? null : Array.from(o.tints));
     });
     expect(sameBytes(back.splat, solution.terrain.splat)).toBe(true);
+    // masques du relief (format 2.2) : deux images RGBA nommées, relues à l'octet
+    expect(manifest.terrain.masks?.maps.map((m) => m.channels)).toEqual([TERRAIN_MASK_CHANNELS.slice(0, 4), TERRAIN_MASK_CHANNELS.slice(4)]);
+    expect(back.masks?.resolution).toBe(solution.terrain.resolution);
+    expect(sameBytes(back.masks!.data, solution.terrain.masks!.data)).toBe(true);
     expect(back.manifest.roads).toEqual(solution.roads);
     expect(back.manifest.lighting).toEqual(solution.lighting);
   });

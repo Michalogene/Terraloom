@@ -139,7 +139,7 @@ func _chunk_mesh(rows: PackedInt32Array, cols: PackedInt32Array, step: int, mate
 
 
 ## Matériau du terrain : shader de mélange, cartes de poids exactes, couches du manifeste.
-func build_material(t: Dictionary, splat_images: Array) -> ShaderMaterial:
+func build_material(t: Dictionary, splat_images: Array, masks: Array = []) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = TERRAIN_SHADER
 	mat.resource_name = "terraloom.terrain"
@@ -197,7 +197,25 @@ func build_material(t: Dictionary, splat_images: Array) -> ShaderMaterial:
 	for g in splat_images.size():
 		if g < 2:
 			mat.set_shader_parameter("splat_%d" % g, materials.textures.make_texture(splat_images[g], Textures.Kind.WEIGHTS))
+	# Masques du relief (format 2.2) : le shader ne lit que la rive (sol mouillé) ; le reste est exposé
+	# sur le nœud Terrain (méta « terraloom_masks ») pour le mélange des sols.
+	mat.set_shader_parameter("mask_resolution", float(resolution))
+	mat.set_shader_parameter("wet_banks", 0.0)
+	for m in masks:
+		var at: int = (m.channels as Array).find("bank")
+		if at >= 0:
+			mat.set_shader_parameter("bank_mask", mask_texture(m.image))
+			mat.set_shader_parameter("bank_channel", at)
+			mat.set_shader_parameter("wet_banks", 1.0)
 	return mat
+
+
+## Texture d'une image de masques : données linéaires exactes, sans compression ni mipmaps (un masque n'est pas une couleur).
+func mask_texture(img: Image) -> Texture2D:
+	var key := "mask|%d" % img.get_instance_id()
+	if not _layer_textures.has(key):
+		_layer_textures[key] = materials.textures.make_texture(img, Textures.Kind.WEIGHTS)
+	return _layer_textures[key]
 
 
 ## Texture 2D d'une carte de couche (une texture par carte : enregistrable même en import sans
@@ -219,14 +237,19 @@ func _layer_texture(img: Image, kind: int) -> Texture2D:
 
 
 ## Nœud « Terrain » : un MeshInstance3D par chunk, plus la collision.
-func build(t: Dictionary, world: Dictionary, splat_images: Array) -> Node3D:
+func build(t: Dictionary, world: Dictionary, splat_images: Array, masks: Array = []) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Terrain"
 	var step := clampi(int(ctx.opt("terrain/pas_maillage")), 1, 64)
 	var last := resolution - 1
 	if step > last:
 		step = last
-	var material := build_material(t, splat_images)
+	var material := build_material(t, splat_images, masks)
+	if not masks.is_empty():
+		var exposed := []
+		for m in masks:
+			exposed.append({"channels": m.channels, "texture": mask_texture(m.image)})
+		root.set_meta("terraloom_masks", {"resolution": resolution, "maps": exposed})
 	var chunk_m := float(world.chunkSizeM)
 	var cells := maxi(1, int(round(chunk_m / spacing)))
 	# Les chunks du terrain suivent la grille des chunks d'instances : cx = floor((x + size/2) / chunk).

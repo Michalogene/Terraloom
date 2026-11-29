@@ -474,7 +474,11 @@ describe("champs climatiques", () => {
     const idx = Array.from(h.keys()).sort((a, b) => h[a]! - h[b]! || a - b);
     const tenth = Math.floor(idx.length / 10);
     const mean = (ids: number[]) => ids.reduce((a, i) => a + T[i]!, 0) / ids.length;
-    expect(mean(idx.slice(0, tenth)) - mean(idx.slice(-tenth))).toBeGreaterThan(5); // ≈ 6,5 °C/km
+    const meanH = (ids: number[]) => ids.reduce((a, i) => a + h[i]!, 0) / ids.length;
+    // gradient mesuré entre le dixième le plus bas et le plus haut : ≈ 6,5 °C/km, l'exposition en plus ou en moins
+    const lapse = (mean(idx.slice(0, tenth)) - mean(idx.slice(-tenth))) / ((meanH(idx.slice(-tenth)) - meanH(idx.slice(0, tenth))) / 1000);
+    expect(lapse).toBeGreaterThan(5);
+    expect(lapse).toBeLessThan(8);
 
     const exposure = (lat: number) => {
       const r = solveAll(blueprint((b) => {

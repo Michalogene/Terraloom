@@ -3,12 +3,15 @@
  * à ce qu'elles promettent, et un monde qui ne dépend pas de l'heure des prises de vue.
  */
 import { describe, expect, it } from "vitest";
-import { createRng, validateBlueprintReferences } from "@terraloom/contracts";
+import { CONTRACTS_VERSION, createRng, validateBlueprintReferences } from "@terraloom/contracts";
 import { STARTER_CATALOG } from "@terraloom/starter-catalog";
 import { createWorldSolver } from "@terraloom/world-solver";
 import { atTime, loadBenchBlueprint, loadBenchShots, markdown, type BenchReport } from "../scripts/bench";
 import { fft2d, frameStats, percentile, repetitionPeak, texelsPerMeter } from "../scripts/bench/metrics";
 import { SHOT_PLAN, checkShots, resolveShots, worldFingerprint } from "../scripts/bench/shots";
+import { RELIEF_REFERENCE, checkRelief } from "../scripts/bench/relief-criteria";
+import { reliefStats } from "../scripts/bench/relief";
+import { terrainGrid } from "../scripts/relief";
 
 describe("banc — mesures", () => {
   it("centile au rang le plus proche, moyenne et pire image", () => {
@@ -83,6 +86,8 @@ describe("banc — monde et prises de vue verrouillés", () => {
 
   it("blueprint valide, cohérent avec le catalogue de départ, et huit prises de vue dans l'ordre du §0.1", () => {
     expect(validateBlueprintReferences(bp, STARTER_CATALOG)).toEqual([]);
+    // l'agent refuse un blueprint d'une autre version des contrats : le banc ne se construirait pas
+    expect(bp.contractsVersion).toBe(CONTRACTS_VERSION);
     expect(bp.climate.biomes.map((b) => b.biomeId)).toEqual(["temperate_forest"]);
     expect(shots.blueprintId).toBe(bp.id);
     expect(shots.shots.map((s) => [s.index, s.id, s.timeOfDay])).toEqual(SHOT_PLAN.map((s) => [s.index, s.id, s.timeOfDay]));
@@ -97,6 +102,9 @@ describe("banc — monde et prises de vue verrouillés", () => {
       expect(s.eyeM[1], s.id).toBeGreaterThan(world.terrain.minHeightM);
       expect(Number.isFinite(s.targetM[1])).toBe(true);
     }
+    // critères de relief (§0.1, lot R1) : au seuil calé sur les MNT réels
+    const relief = checkRelief(reliefStats(terrainGrid(world)), RELIEF_REFERENCE);
+    expect(relief.passed, JSON.stringify({ w1: relief.slopeW1Deg, th: relief.thresholds.slopeW1MaxDeg })).toEqual({ slope: true, drainage: true, nyquist: true, axis: true });
     const morning = await solver.solve(atTime(bp, 8), STARTER_CATALOG);
     expect(worldFingerprint(morning)).toBe(worldFingerprint(world));
     expect(morning.lighting.sun.elevationDeg).toBeLessThan(world.lighting.sun.elevationDeg);

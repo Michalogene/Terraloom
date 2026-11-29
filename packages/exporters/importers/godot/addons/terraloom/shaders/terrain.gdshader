@@ -6,9 +6,12 @@
 // `tilingM` mètres en coordonnées monde (x, z) ; sans texture, sa couleur de secours linéaire.
 //
 // Textures : les QUATRE premières couches peuvent être texturées (baseColor sRGB, normale OpenGL,
-// ORM), en textures 2D séparées : 2 cartes de mélange + 12 textures = 14 échantillonneurs, sous la
-// limite de 16 des petits GPU, et des textures 2D s'enregistrent même en import sans affichage
-// (un Texture2DArray non). Les couches 4 à 7 gardent leur couleur de secours.
+// ORM), en textures 2D séparées : 2 cartes de mélange + 12 textures + 1 image de masques = 15
+// échantillonneurs, sous la limite de 16 des petits GPU, et des textures 2D s'enregistrent même en
+// import sans affichage (un Texture2DArray non). Les couches 4 à 7 gardent leur couleur de secours.
+//
+// Masques du relief (format 2.2, lot R1) : seule la rive est lue ici (sol mouillé près de l'eau) ;
+// les huit canaux sont exposés sur le nœud Terrain pour le mélange des sols du lot R2.
 //
 // Projection plane monde : U = +X, V = +Z ; le vert d'une normale OpenGL pointe vers le HAUT de
 // l'image, soit V décroissant, donc −Z. Base (T, B, N) = (+X, −Z, normale du terrain), directe.
@@ -44,6 +47,12 @@ uniform vec4 layer_maps[8];
 uniform float anti_tiling = 1.0;
 // 1 : projection triplanaire sur les pentes raides ; 0 : projection plane partout.
 uniform float triplanar = 1.0;
+// Masques du relief (format 2.2) : rive (canal `bank_channel` de `bank_mask`, grille des sommets du terrain).
+// Le sol mouillé d'une rive est plus sombre et moins rugueux (film d'eau) ; 0 : effet coupé.
+uniform sampler2D bank_mask : hint_default_black, filter_linear, repeat_disable;
+uniform int bank_channel = 3;
+uniform float mask_resolution = 2.0;
+uniform float wet_banks = 0.0;
 uniform sampler2D albedo_0 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D albedo_1 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D albedo_2 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -237,6 +246,14 @@ void fragment() {
 		ao += orm.r * weight;
 		roughness += orm.g * weight;
 		metallic += orm.b * weight;
+	}
+	if (wet_banks > 0.0) {
+		// texel (col, row) des masques centré sur le sommet (col, row) du terrain
+		vec2 muv = (UV * (mask_resolution - 1.0) + 0.5) / mask_resolution;
+		float bank = texture(bank_mask, muv)[bank_channel];
+		float wet = smoothstep(0.3, 0.9, bank) * wet_banks;
+		albedo *= mix(1.0, 0.62, wet);
+		roughness = mix(roughness, roughness * 0.55, wet);
 	}
 	ALBEDO = albedo;
 	ROUGHNESS = roughness;

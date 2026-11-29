@@ -35,6 +35,7 @@ import {
 import { hashBlueprint } from "./core/hash";
 import { solveBiomes, type BiomeStageResult } from "./stages/biomes";
 import { solveHydrology, type HydrologyResult } from "./stages/hydrology";
+import { buildTerrainMasks } from "./stages/masks";
 import { solveLighting, type LightingStageResult } from "./stages/lighting";
 import { solveRoads, type RoadStageResult } from "./stages/roads";
 import { solveCover, type CoverStageResult } from "./stages/cover";
@@ -175,6 +176,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
 
     // ---- étapes 1 à 3
     const terrain = await step("terrain", "Relief et érosion…", () => solveTerrain(bp, { resolution }));
+    const preHydrology = terrain.heights.data.slice();
     const hydro = await step("hydrology", "Rivières et lacs…", () => solveHydrology(terrain, bp));
     const biomes = await step("biomes", "Climat, biomes et sols…", () => solveBiomes(bp, catalog, terrain, hydro));
     const heights = hydro.heights;
@@ -306,6 +308,16 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
     for (const inv of validation.invariants)
       if (!inv.passed) solverWarnings.push({ stage: "validate", code: "invariant-failed", message: `invariant "${inv.id}" non prouvé : ${inv.detail ?? ""}` });
 
+    // ---- masques du relief [lot R1] : sur le relief final ; alluvions = dépôts des gouttes + comblements de l'hydrologie
+    const masks = await step("validate", "Masques du relief…", () => {
+      const sediment = terrain.sediment.slice();
+      for (let i = 0; i < sediment.length; i++) {
+        const fill = (beforeSites[i] as number) - (preHydrology[i] as number);
+        if (fill > 0) sediment[i] = (sediment[i] as number) + fill;
+      }
+      return buildTerrainMasks({ heights, routing: hydro.routing, waterMask: hydro.waterMask, sediment, scree: terrain.scree, rock: terrain.rock });
+    });
+
     // ---- assemblage
     const S = terrain.sizeM;
     const chunkSizeM = chunkSizeFor(S);
@@ -388,6 +400,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
         splatResolution: biomes.splatResolution,
         splat: cover.splat as Uint8Array<ArrayBuffer>,
         ...(cover.cover ? { cover: cover.cover } : {}),
+        masks: { resolution: masks.resolution, data: masks.data as Uint8Array<ArrayBuffer> },
         biomeIds: biomes.biomeIds,
         biomeMap: biomes.biomeMap as Uint8Array<ArrayBuffer>,
       },

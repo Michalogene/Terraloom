@@ -9,9 +9,9 @@ IMPORTER_NAME = "terraloom-unreal-importer"
 IMPORTER_VERSION = "0.2.0"
 
 FORMAT = "terraloom.world"
-FORMAT_VERSION = "2.1"
+FORMAT_VERSION = "2.2"
 # Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol, ignoré ici).
-READABLE_FORMAT_VERSIONS = ("2.0", "2.1")
+READABLE_FORMAT_VERSIONS = ("2.0", "2.1", "2.2")
 MANIFEST_NAME = "world.json"
 # Version majeure des contrats acceptée (CONTRACTS_VERSION « 2.x.y »).
 CONTRACTS_MAJOR = 2

@@ -51,6 +51,8 @@ export { capsule, convexPolygon, disk, footprintShape, orientedRect, shapesInter
 
 // ---- étapes
 export { solveTerrain, type TerrainStageResult } from "./stages/terrain";
+export { binomial, defaultStreamPowerParams, defaultThermalParams, downsampleTent, streamPowerErosion, thermalErosion, thermalErosionWith, upsampleCubic, type StreamPowerParams, type StreamPowerResult, type ThermalParams, type ThermalResult } from "./stages/erosion";
+export { buildTerrainMasks, encodeCurvature, encodeDeposit, encodeFlow, encodeSlope, encodeUnit, encodeWetness, log2Det, multiFlowArea, waterDistance, type TerrainMaskInput } from "./stages/masks";
 export { solveHydrology, type HydrologyResult } from "./stages/hydrology";
 export { solveBiomes, type BiomeStageResult } from "./stages/biomes";
 export { solveSites, type SitesResult } from "./stages/sites";

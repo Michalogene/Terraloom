@@ -45,6 +45,9 @@ import {
   WorldPackageManifestSchema,
   type BiomeRule,
   type CoverLayer,
+  TERRAIN_MASK_CHANNELS,
+  TERRAIN_MASK_ENCODING,
+  decodeTerrainMask,
 } from "../index";
 import {
   MOCK_BLUEPRINT,
@@ -281,8 +284,8 @@ describe("contrats v2 : rendu", () => {
     expect(Object.keys(CATALOG_DATA_SCHEMAS)).not.toContain("blueprint");
   });
 
-  it("format de paquet 2.1 (contrats 2.2.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
-    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.2.0", "2.1"]);
+  it("format de paquet 2.2 (contrats 2.3.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
+    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.3.0", "2.2"]);
     const binding = PackageAssetSchema.shape.materialBindings.element;
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green", uvMode: "atlas" }).success).toBe(true);
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green" }).success).toBe(false);
@@ -370,8 +373,8 @@ describe("contrats 2.2.0 — couvert de sol 3D (lot 3B)", () => {
     expect(TerrainSchema.safeParse({ ...t, cover: { ...cover, layers: [cover.layers[0], cover.layers[0]] } }).success).toBe(false);
   });
 
-  it("format de paquet : 2.1 écrit, 2.0 et 2.1 lus ; `terrain.cover` facultatif avec le placement de chaque asset", () => {
-    expect(WORLD_PACKAGE_READABLE_FORMAT_VERSIONS).toEqual(["2.0", "2.1"]);
+  it("format de paquet : 2.0 et 2.1 lus ; `terrain.cover` facultatif avec le placement de chaque asset", () => {
+    expect(WORLD_PACKAGE_READABLE_FORMAT_VERSIONS).toEqual(["2.0", "2.1", "2.2"]);
     const cover = WorldPackageManifestSchema.shape.terrain.shape.cover;
     const ok = { uri: "terrain/cover_0.png", resolution: 8, layers: [{ channel: "grass", densityPerM2: 2, assets: [{ id: "a.b", scaleRange: [0.8, 1.2], alignToSlope: 0, sinkDepthM: 0.02 }] }] };
     expect(cover.safeParse(undefined).success).toBe(true);
@@ -379,5 +382,43 @@ describe("contrats 2.2.0 — couvert de sol 3D (lot 3B)", () => {
     expect(cover.safeParse({ ...ok, layers: [{ ...ok.layers[0], assets: [] }] }).success).toBe(false);
     expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("2.0").success).toBe(true);
     expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("3.0").success).toBe(false);
+  });
+});
+
+describe("contrats 2.3.0 — masques du relief (lot R1)", () => {
+  it("huit canaux dans un ordre fixe ; des masques à la taille de la grille, absents ou null acceptés", () => {
+    expect(TERRAIN_MASK_CHANNELS).toEqual(["flow", "wetness", "sediment", "scree", "slope", "curvature", "rock", "bank"]);
+    const t = MOCK_WORLD_SOLUTION.terrain;
+    const n = t.resolution;
+    expect(TerrainSchema.safeParse({ ...t, masks: null }).success).toBe(true);
+    expect(TerrainSchema.safeParse({ ...t, masks: { resolution: n, data: new Uint8Array(n * n * 8) } }).success).toBe(true);
+    expect(TerrainSchema.safeParse({ ...t, masks: { resolution: n, data: new Uint8Array(n * n * 8 - 1) } }).success).toBe(false);
+    expect(TerrainSchema.safeParse({ ...t, masks: { resolution: n + 1, data: new Uint8Array((n + 1) * (n + 1) * 8) } }).success).toBe(false);
+  });
+
+  it("format de paquet 2.2 : `terrain.masks` facultatif, canaux nommés, deux images au plus", () => {
+    const masks = WorldPackageManifestSchema.shape.terrain.shape.masks;
+    const ok = { resolution: 9, maps: [{ uri: "terrain/masks_0.png", channels: ["flow", "wetness", "sediment", "scree"] }, { uri: "terrain/masks_1.png", channels: ["slope", "curvature", "rock", "bank"] }] };
+    expect(masks.safeParse(undefined).success).toBe(true);
+    expect(masks.safeParse(ok).success).toBe(true);
+    expect(masks.safeParse({ ...ok, maps: [{ uri: "x.png", channels: ["moisture"] }] }).success).toBe(false);
+    expect(masks.safeParse({ ...ok, maps: [] }).success).toBe(false);
+    expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("2.2").success).toBe(true);
+  });
+
+  it("décodage des masques en unités physiques", () => {
+    expect(decodeTerrainMask("flow", 0)).toBe(1);
+    expect(decodeTerrainMask("flow", 120)).toBe(1024);
+    expect(decodeTerrainMask("wetness", 0)).toBe(TERRAIN_MASK_ENCODING.twiMin);
+    expect(decodeTerrainMask("wetness", 255)).toBe(TERRAIN_MASK_ENCODING.twiMax);
+    expect(decodeTerrainMask("sediment", 255)).toBe(4);
+    expect(decodeTerrainMask("scree", 0)).toBe(0);
+    expect(decodeTerrainMask("slope", 0)).toBe(0);
+    expect(decodeTerrainMask("slope", 255)).toBeCloseTo(90, 9);
+    expect(decodeTerrainMask("curvature", 127.5)).toBe(0);
+    expect(decodeTerrainMask("curvature", 200)).toBeGreaterThan(0);
+    expect(decodeTerrainMask("curvature", 50)).toBeLessThan(0);
+    expect(decodeTerrainMask("rock", 255)).toBe(1);
+    expect(decodeTerrainMask("bank", 51)).toBeCloseTo(0.2, 9);
   });
 });

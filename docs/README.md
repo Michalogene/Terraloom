@@ -10,4 +10,7 @@ Organisation : `ARCHITECTURE.md` §9.3. Le suivi vivant est dans le Relais de `T
 - `p1/` : le banc de référence.
   - `banc-de-reference.md` : monde, prises de vue, définitions des mesures, mesures de départ, rebasage Blender 4.5.17 ;
   - `captures/` : captures réduites des huit prises de vue au départ (P1).
+- `r1/` : le relief.
+  - `calage-relief.md` : MNT réels de calage (non distribués), définitions et seuils des critères de relief, chaîne d'érosion, masques du `.tlw` (format 2.2), mesures ;
+  - `captures/` : captures réduites des prises de vue 5 à 8 après R1, à côté de celles de P1.
 - `<lot>/` : une étude par lot, au besoin.

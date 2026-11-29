@@ -8,8 +8,8 @@
  *        - `routing` : comblement strictement croissant (pas ε ≥ 1 mm), où chaque sommet
  *          hors graine a au moins un voisin strictement plus bas.
  *   3. Les cuvettes des lacs demandés sont réservées ; les autres sont percées le long de
- *      leur chemin D8 (brèche hybride à la Lindsay, 2016), sur une profondeur bornée, avec
- *      des berges en pente. Une seconde inondation donne la surface définitive : les
+ *      leur chemin D8 (brèche hybride à la Lindsay, 2016), sur une profondeur bornée ; le
+ *      creusement est ensuite lissé (échancrure douce au lieu d'une tranchée D8) [lot R1]. Une seconde inondation donne la surface définitive : les
  *      reliquats profonds deviennent des lacs naturels (nombre selon `climate.humidity`),
  *      les autres sont comblés à plat. Le terrain reste partout sous la surface d'écoulement.
  *   4. Direction d'écoulement D8 (plus grande pente sur `routing`) et accumulation par tri
@@ -19,13 +19,15 @@
  *   6. Rivières : sommets drainant plus que le seuil, chaînés de la source à l'embouchure
  *      (lac, mer, bord ou confluence). Le profil de l'eau est lu sur `routing` : il descend
  *      STRICTEMENT d'un point au suivant, d'au moins 0,7 mm.
- *   7. Lit creusé sous la surface de l'eau, berges en pente douce, jamais sous `elevationRangeM[0]`.
+ *   7. Lit creusé sous la surface de l'eau, berges en pente douce, jamais sous `elevationRangeM[0]`, le long
+ *      d'un tracé lissé et méandré (`riverLine`) qui sert aussi de ligne centrale à `Water.rivers` [lot R1].
  *
  * PUR et DÉTERMINISTE : files de priorité départagées par l'indice du sommet, parcours dans
  * l'ordre des indices, aucune itération sur un Map/Set, aucune fonction transcendante.
  */
-import type { MapBlueprint, Qualitative, Vec2, Vec3, Water } from "@terraloom/contracts";
+import { deriveSeed, type MapBlueprint, type Qualitative, type Vec2, type Vec3, type Water } from "@terraloom/contracts";
 import type { Field2D } from "../core/field";
+import { createFbm, type Noise2D } from "../core/noise";
 import { pointInPolygon, signedArea } from "../core/geometry";
 import { RIVER_HEAD, clamp, type SolverWarning, type TerrainStageResult } from "./terrain";
 
@@ -62,14 +64,17 @@ export function floodEpsilon(z: number): number {
   return 1e-3 + 4e-7 * Math.abs(z);
 }
 
-/** Largeur d'une rivière (m) selon son bassin versant (m² × pluie). */
+/**
+ * Largeur d'une rivière (m) selon son bassin versant (m² × pluie) [lot R1, D-015] : géométrie hydraulique
+ * w ∝ √A, ≈ 2 m pour un ruisseau au seuil de 4 ha, ≈ 7 m pour 1 km², 20 m pour 10 km² (au lieu de 4, 13 et 40 m).
+ */
 export function riverWidthM(flowM2: number): number {
-  return clamp(1.5 + 0.012 * Math.sqrt(flowM2), 1.5, 60);
+  return clamp(0.8 + 0.006 * Math.sqrt(flowM2), 0.8, 60);
 }
 
 /** Profondeur du lit (m) sous la surface de l'eau, selon la largeur. */
 export function riverDepthM(widthM: number): number {
-  return clamp(0.3 + 0.08 * widthM, 0.4, 3.5);
+  return clamp(0.25 + 0.08 * widthM, 0.3, 3.5);
 }
 
 /** Pente des berges creusées (m/m). */
@@ -462,7 +467,9 @@ export function solveHydrology(terrain: TerrainStageResult, blueprint: MapBluepr
   // ---- 3. brèche des autres dépressions, profondeur limitée à `breachDepth`
   // Parcours amont -> aval : chaque sommet aval est abaissé sous son donneur, sans descendre
   // sous (niveau de débordement − breachDepth) de la dépression d'où vient l'eau.
-  const breachDepth = clamp(0.06 * (ceilM - floorM), 1, 12);
+  // Bornée à 1 m [lot R1] : l'érosion a déjà drainé le relief et comblé ses cuvettes ; une brèche plus
+  // profonde suivrait sur des dizaines de mètres les rayons rectilignes du comblement ε.
+  const breachDepth = clamp(0.005 * (ceilM - floorM), 0.25, 1);
   {
     const breachFloor = new Float64Array(N).fill(-Infinity);
     comps1.forEach((c, ci) => {
@@ -485,28 +492,17 @@ export function solveHydrology(terrain: TerrainStageResult, blueprint: MapBluepr
         if ((breachFloor[c] as number) > (breachFloor[r] as number)) breachFloor[r] = breachFloor[c] as number;
       }
     }
-    // Élargissement : berges en pente de part et d'autre des tranchées de brèche.
-    // Les tranchées sont figées avant l'élargissement : une berge abaissée n'en crée pas d'autre.
-    const reach = 2;
-    const breached = h.slice();
+    // Lissage [lot R1] : la tranchée D8 d'un sommet de large, rectiligne dans l'une des huit directions de la
+    // grille, devient une échancrure douce de même volume (flou d'environ 3,5 m d'écart type sur le creusement). Ce qu'elle ne
+    // draine plus est comblé à plat par la seconde inondation.
+    const cut = f.like();
+    for (let i = 0; i < N; i++) cut.data[i] = (before[i] as number) - (h[i] as number);
+    const soft = cut.blur(Math.max(1, Math.round(3 / spacing)), 3).data;
     for (let i = 0; i < N; i++) {
-      const cut = (before[i] as number) - (breached[i] as number);
-      if (cut <= 0.25) continue;
-      const ic = i % W;
-      const ir = (i - ic) / W;
-      for (let dz = -reach; dz <= reach; dz++)
-        for (let dx = -reach; dx <= reach; dx++) {
-          const nc = ic + dx;
-          const nr = ir + dz;
-          if ((dx === 0 && dz === 0) || nc < 0 || nr < 0 || nc >= W || nr >= H) continue;
-          const n = nr * W + nc;
-          if (kept[n] || mask[n] === WATER_SEA) continue;
-          // Jamais plus bas que la tranchée elle-même n'a été creusée : la berge suit le terrain.
-          const hn = h[n] as number;
-          let target = (breached[i] as number) + Math.sqrt(dx * dx + dz * dz) * spacing * BANK_SLOPE;
-          if (target < hn - cut) target = hn - cut;
-          if (target < hn) h[n] = target;
-        }
+      if (kept[i] || mask[i] === WATER_SEA) continue;
+      let v = (before[i] as number) - (soft[i] as number);
+      if (v < floorM) v = floorM;
+      h[i] = v;
     }
   }
 
@@ -600,7 +596,23 @@ export function solveHydrology(terrain: TerrainStageResult, blueprint: MapBluepr
       if (riverMainDonor[r] !== c) break; // confluence : l'affluent s'arrête sur le cours principal
       c = r;
     }
-    if (path.length >= 5) paths.push(path);
+    paths.push(path);
+  }
+  // Un cours de moins de cinq sommets n'est gardé que s'il reçoit une autre rivière : sinon son affluent
+  // finirait dans le vide (tronçon aval court entre une confluence et le bord, un lac ou la mer).
+  const mouths = new Set<number>();
+  for (const p of paths) if (p.length >= 5) mouths.add(p[p.length - 1] as number);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const p of paths)
+      if (p.length < 5 && !mouths.has(p[p.length - 1] as number) && p.some((cell, k) => k < p.length - 1 && mouths.has(cell))) {
+        mouths.add(p[p.length - 1] as number);
+        changed = true;
+      }
+  }
+  for (let k = paths.length - 1; k >= 0; k--) {
+    const p = paths[k] as number[];
+    if (p.length < 5 && !p.some((cell, j) => j < p.length - 1 && mouths.has(cell))) paths.splice(k, 1);
   }
   const MAX_RIVERS = 48;
   let ranked = paths
@@ -661,8 +673,11 @@ export function solveHydrology(terrain: TerrainStageResult, blueprint: MapBluepr
   const nextRiver = nameGen("river");
   const nextLake = nameGen("lake");
 
-  // ---- 8. géométrie des rivières (points sur la surface de l'eau)
+  // ---- 8. géométrie des rivières (points sur la surface de l'eau), le long du tracé lissé
   const stride = Math.max(1, Math.round(4 / spacing));
+  const smoothRadius = Math.max(1, Math.round(RIVER_SMOOTH_M / spacing));
+  const meanderNoise = createFbm(deriveSeed(blueprint.seed, "hydrology/meander"), { octaves: 2 });
+  const lines = ranked.map(({ p }, ri) => riverLine(f, Int32Array.from(p), smoothRadius, flow, meanderNoise, ri));
   const rivers: Water["rivers"] = [];
   const riverCells: Int32Array[] = [];
   ranked.forEach(({ p }, ri) => {
@@ -673,13 +688,11 @@ export function solveHydrology(terrain: TerrainStageResult, blueprint: MapBluepr
         widthSum += riverWidthM(flow[cell] as number);
         widthCount++;
       }
+    const line = lines[ri] as Float64Array;
     const points: Vec3[] = [];
     for (let k = 0; k < p.length; k++) {
       if (k % stride !== 0 && k !== p.length - 1) continue;
-      const cell = p[k] as number;
-      const cc = cell % W;
-      const cr = (cell - cc) / W;
-      points.push([f.worldX(cc), routing[cell] as number, f.worldZ(cr)]);
+      points.push([line[2 * k] as number, routing[p[k] as number] as number, line[2 * k + 1] as number]);
     }
     rivers.push({
       id: riverNames[ri] ?? nextRiver(),
@@ -695,8 +708,8 @@ export function solveHydrology(terrain: TerrainStageResult, blueprint: MapBluepr
     polygon: lakePolygons[li] as Vec2[],
   }));
 
-  // ---- 9. lit creusé
-  for (const p of riverCells) carveRiver(f, p, routing, flow, mask, floorM);
+  // ---- 9. lit creusé, le long du tracé lissé
+  riverCells.forEach((p, ri) => carveRiver(f, p, lines[ri] as Float64Array, routing, flow, mask, floorM));
 
   return {
     water: { seaLevelM: sea, rivers, lakes: lakesOut },
@@ -747,7 +760,91 @@ function riverCorridor(f: Field2D, terrain: TerrainStageResult): Uint8Array {
 // creusement du lit
 // =====================================================================================
 
-function carveRiver(f: Field2D, path: Int32Array, routing: Float64Array, flow: Float64Array, mask: Uint8Array, floorM: number): void {
+/** Demi-fenêtre (m) du lissage du tracé des rivières [lot R1]. */
+export const RIVER_SMOOTH_M = 6;
+
+/** Moyenne glissante en tente sur ± `radius` points, extrémités fixes (fenêtre raccourcie près des bouts). */
+function smoothXZ(xs: Float64Array, zs: Float64Array, radius: number): Float64Array {
+  const n = xs.length;
+  const out = new Float64Array(2 * n);
+  for (let k = 0; k < n; k++) {
+    const r = Math.min(radius, k, n - 1 - k);
+    let sx = 0;
+    let sz = 0;
+    let ws = 0;
+    for (let j = -r; j <= r; j++) {
+      const w = r + 1 - Math.abs(j);
+      sx += w * (xs[k + j] as number);
+      sz += w * (zs[k + j] as number);
+      ws += w;
+    }
+    out[2 * k] = sx / ws;
+    out[2 * k + 1] = sz / ws;
+  }
+  return out;
+}
+
+/** Méandres : amplitude (m) et longueur d'onde (m) selon la largeur du cours d'eau. */
+export function meanderAmplitudeM(widthM: number): number {
+  return clamp(1.2 * widthM, 1.5, 14);
+}
+export function meanderWavelengthM(widthM: number): number {
+  return clamp(12 * widthM, 20, 120);
+}
+
+/**
+ * Ligne centrale d'une rivière depuis son chemin D8 [lot R1] : lissage en tente sur ± `radius` sommets, puis
+ * méandres (déport normal au tracé, bruit le long de l'abscisse curviligne, phase accumulée à la longueur
+ * d'onde locale, nul aux deux extrémités), puis un second lissage. Rend [x0, z0, x1, z1…] en mètres monde.
+ * Le lit suit cette ligne au lieu des segments D8 (0°, 45°, 90°), qui laisseraient des sillons rectilignes
+ * alignés sur la grille.
+ */
+export function riverLine(f: Field2D, path: Int32Array, radius: number, flow: Float64Array, noise: Noise2D | null, salt: number): Float64Array {
+  const n = path.length;
+  const W = f.cols;
+  const xs = new Float64Array(n);
+  const zs = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const cell = path[k] as number;
+    const cc = cell % W;
+    xs[k] = f.worldX(cc);
+    zs[k] = f.worldZ((cell - cc) / W);
+  }
+  const base = smoothXZ(xs, zs, radius);
+  if (!noise || n < 3) return base;
+  const s = new Float64Array(n);
+  for (let k = 1; k < n; k++) {
+    const dx = (base[2 * k] as number) - (base[2 * k - 2] as number);
+    const dz = (base[2 * k + 1] as number) - (base[2 * k - 1] as number);
+    s[k] = (s[k - 1] as number) + Math.sqrt(dx * dx + dz * dz);
+  }
+  const total = s[n - 1] as number;
+  let phase = 0;
+  for (let k = 0; k < n; k++) {
+    const width = riverWidthM(flow[path[k] as number] as number);
+    const lambda = meanderWavelengthM(width);
+    if (k > 0) phase += ((s[k] as number) - (s[k - 1] as number)) / lambda;
+    const taper = clamp(Math.min(s[k] as number, total - (s[k] as number)) / lambda, 0, 1);
+    const a = Math.max(0, k - 1);
+    const b = Math.min(n - 1, k + 1);
+    let tx = (base[2 * b] as number) - (base[2 * a] as number);
+    let tz = (base[2 * b + 1] as number) - (base[2 * a + 1] as number);
+    const tl = Math.sqrt(tx * tx + tz * tz);
+    if (tl === 0) {
+      xs[k] = base[2 * k] as number;
+      zs[k] = base[2 * k + 1] as number;
+      continue;
+    }
+    tx /= tl;
+    tz /= tl;
+    const off = meanderAmplitudeM(width) * taper * noise(phase, 0.37 + 1.618 * salt);
+    xs[k] = (base[2 * k] as number) - tz * off;
+    zs[k] = (base[2 * k + 1] as number) + tx * off;
+  }
+  return smoothXZ(xs, zs, Math.max(1, radius >> 1));
+}
+
+function carveRiver(f: Field2D, path: Int32Array, line: Float64Array, routing: Float64Array, flow: Float64Array, mask: Uint8Array, floorM: number): void {
   const W = f.cols;
   const d = f.data;
   const spacing = f.spacingX;
@@ -755,19 +852,17 @@ function carveRiver(f: Field2D, path: Int32Array, routing: Float64Array, flow: F
     const a = path[k] as number;
     const b = path[k + 1] as number;
     if (mask[a] === WATER_LAKE || mask[a] === WATER_SEA) continue;
-    const ac = a % W;
-    const ar = (a - ac) / W;
-    const bc = b % W;
-    const br = (b - bc) / W;
-    const ax = f.worldX(ac);
-    const az = f.worldZ(ar);
-    const bx = f.worldX(bc);
-    const bz = f.worldZ(br);
+    const ax = line[2 * k] as number;
+    const az = line[2 * k + 1] as number;
+    const bx = line[2 * k + 2] as number;
+    const bz = line[2 * k + 3] as number;
     const sa = routing[a] as number;
     const sb = routing[b] as number;
     const width = riverWidthM(flow[a] as number);
     const depth = riverDepthM(width);
-    const half = width / 2;
+    // Au moins ¾ de maille : les quatre sommets autour de tout point de la ligne centrale sont dans le lit,
+    // donc le terrain échantillonné sous la ligne reste sous l'eau même quand elle ne passe pas par un sommet.
+    const half = Math.max(width / 2, 0.75 * spacing);
     const reach = half + (depth + 2) / BANK_SLOPE;
     const markR = Math.max(half, 0.5 * spacing);
     const c0 = Math.max(0, Math.floor(f.gridX(Math.min(ax, bx) - reach)));
@@ -791,8 +886,9 @@ function carveRiver(f: Field2D, path: Int32Array, routing: Float64Array, flow: F
         const surface = sa + (sb - sa) * t;
         let target: number;
         if (dist < half) {
+          // fond rapporté à la surface aval du tronçon : sous l'eau de chacun des deux points
           const q = dist / half;
-          target = surface - depth * (1 - q * q);
+          target = sb - depth * (1 - q * q);
         } else target = surface + (dist - half) * BANK_SLOPE;
         if (target < floorM) target = floorM;
         if (target < (d[i] as number)) d[i] = target;

@@ -162,6 +162,7 @@ de la couleur de base à l'import.
 | `terrain/pas_maillage` | 1 | un sommet de terrain sur N (allège l'affichage ; la collision garde tout) |
 | `terrain/collision` | vrai | crée la `HeightMapShape3D` |
 | `terrain/taille_max_texture_px` | 2048 | côté maximal des textures de sol (réduites au-delà) ; les versions complètes du socle sont en 2K |
+| `terrain/masques` | vrai | lit les masques du relief (format 2.2 : `terrain/masks_N.png`) : rive mouillée dans le shader du terrain (plus sombre, moins rugueuse), huit canaux exposés sur le nœud `Terrain` (méta `terraloom_masks` : `resolution`, `maps` = canaux et texture) ; faux : ni lus ni exposés |
 | `instances/collisions` | vrai | collisions des lots qui en demandent |
 | `lod/champ_vision_deg` | 75 | champ vertical de référence pour les distances de LOD (caméra Godot par défaut) |
 | `lod/cellule_m` | 0 | si > 0, découpe chaque lot en cellules de cette taille pour des LOD plus fins (plus de nœuds) |

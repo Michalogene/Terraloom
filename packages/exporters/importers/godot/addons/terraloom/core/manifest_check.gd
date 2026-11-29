@@ -174,7 +174,7 @@ func check(m: Variant, ctx) -> bool:
 	if space.get("handedness") != "right" or space.get("up") != "+Y" or space.get("north") != "-Z" or space.get("unit") != "meter":
 		return _bad("space", "espace canonique attendu (main droite, +Y, Nord −Z, mètres)")
 	return _check_world(m) and _check_buffers(m) and _check_terrain(m) and _check_materials(m) and _check_assets(m) \
-		and _check_cover(m) and _check_batches(m) and _check_water(m) and _check_roads(m) and _check_places(m) and _check_lighting(m) and _check_gameplay(m)
+		and _check_cover(m) and _check_masks(m) and _check_batches(m) and _check_water(m) and _check_roads(m) and _check_places(m) and _check_lighting(m) and _check_gameplay(m)
 
 
 func _check_world(m: Dictionary) -> bool:
@@ -278,6 +278,35 @@ func _check_cover(m: Dictionary) -> bool:
 				return false
 			if not ids.has(String(a.id)):
 				return _bad(ap + ".id", "asset « %s » absent de assets" % a.id)
+	return true
+
+
+## Masques du relief (format 2.2, facultatifs) : grille de la carte de hauteur, chaque canal exactement une fois.
+func _check_masks(m: Dictionary) -> bool:
+	var k: Variant = m.terrain.get("masks")
+	if k == null:
+		return true
+	var p := "terrain.masks"
+	if not (_obj(k, p) and _int(k, "resolution", p, 2, 32768) and _arr(k, "maps", p)):
+		return false
+	if int(k.resolution) != int(m.terrain.resolution):
+		return _bad(p + ".resolution", "masques de %d², %d² attendus (grille de la carte de hauteur)" % [int(k.resolution), int(m.terrain.resolution)])
+	if k.maps.is_empty() or k.maps.size() > 2:
+		return _bad(p + ".maps", "1 ou 2 images attendues")
+	var seen := {}
+	for i in k.maps.size():
+		var map: Variant = k.maps[i]
+		var mp := "%s.maps[%d]" % [p, i]
+		if not (_obj(map, mp) and _str(map, "uri", mp) and _arr(map, "channels", mp)):
+			return false
+		if map.channels.is_empty() or map.channels.size() > 4:
+			return _bad(mp + ".channels", "1 à 4 canaux attendus")
+		for ch in map.channels:
+			if not C.TERRAIN_MASK_CHANNELS.has(ch):
+				return _bad(mp + ".channels", "canal de masque inconnu « %s »" % ch)
+			if seen.has(ch):
+				return _bad(mp + ".channels", "canal « %s » en double" % ch)
+			seen[ch] = true
 	return true
 
 

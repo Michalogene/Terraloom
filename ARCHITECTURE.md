@@ -58,14 +58,14 @@ Un lot n'est fini que si ses critères passent et si ses captures sont validées
 | Performance | temps GPU moyen et 99e centile, sur chaque prise de vue | ≤ 16,6 ms en moyenne, ≤ 25 ms au 99e centile, en qualité haute |
 | Sols | répétition : pic d'autocorrélation de l'albédo en vue rasante et aérienne (hors motif naturel) | sous un seuil calé au lot R2 sur une photo réelle |
 | Sols | densité de texels à moins de 10 m | ≥ 512 px/m (`ASSET_STANDARD.texelDensityPxPerM`) |
-| Relief | histogramme des pentes et densité de drainage, comparés à des MNT réels de calibration (non distribués) | écart borné, calé au lot R1 |
-| Relief | aucun artefact de grille : énergie du laplacien aux fréquences de la maille | sous un seuil calé au lot R1 |
+| Relief | histogramme des pentes et densité de drainage, comparés à des MNT réels de calibration (swissALTI3D 2 m, non distribués), même classe de relief | pentes : Wasserstein à la médiane réelle ≤ 8,63° ; drainage de 3,65 à 7,86 km/km² (calé au lot R1) |
+| Relief | aucun artefact de grille : énergie du laplacien aux fréquences de la maille | remontée de Nyquist ≤ 1,226 et énergie dans les axes de la grille ≤ 1,331 (calé au lot R1) |
 | Écologie | structure spatiale des arbres : indice de Clark-Evans R et fonction de corrélation de paires, par espèce | ni uniforme ni grille ; agrégats et clairières présents |
 | Écologie | corrélation espèce ↔ milieu (humidité, pente, lumière, altitude) | significative pour chaque espèce du biome |
 | Arbres | LOD sans saut visible (fondu tramé), imposteur octaédrique, cartes invisibles à 5 m | captures validées par l'humain |
 | Portabilité | toute donnée utile au rendu est dans le `.tlw`, documentée au §5 et lue par l'importeur Godot ; les importeurs Unity et Unreal l'ignorent sans erreur | test de couverture du format |
 
-Le banc est construit au lot P1 : monde et prises de vue dans `packages/agent/test/bench/` (prises de vue relatives au sol, contrôlées à chaque `verify`), mesure par `npm --prefix packages run bench` (Godot réel, fenêtre 1920 × 1080) ; définitions des mesures et mesures de départ dans `docs/p1/banc-de-reference.md`.
+Le banc est construit au lot P1 : monde et prises de vue dans `packages/agent/test/bench/` (prises de vue relatives au sol, contrôlées à chaque `verify`), mesure par `npm --prefix packages run bench` (Godot réel, fenêtre 1920 × 1080) ; définitions des mesures et mesures de départ dans `docs/p1/banc-de-reference.md`. Les critères de relief (lot R1) se mesurent sans Godot (`npm --prefix packages run relief`) et sont vérifiés à chaque `verify` ; calage et définitions dans `docs/r1/calage-relief.md`.
 
 Les seuils « calés au lot » sont fixés une fois pour toutes par le lot qui crée la mesure, puis inscrits ici. Les valeurs mesurées sont suivies lot par lot dans le tableau des critères de `TRACK_CLAUDE.md` (§9.3).
 
@@ -164,8 +164,8 @@ Le `MapBlueprint` ne contient que des archétypes (`hills`, `coastal`…), des a
 
 | # | Étape | Méthode |
 |---|---|---|
-| 1 | `terrain` | Champ de hauteur par bruit fractal (fBm, crêtes, déformation de domaine) modulé par le masque de l'archétype et les ancres des reliefs ; érosion hydraulique par gouttes. Champs dérivés : pente, courbure, exposition. |
-| 2 | `hydrology` | Comblement des dépressions (*priority-flood*) → lacs ; accumulation d'écoulement D8 → rivières au-dessus d'un seuil ; lit creusé dans le terrain. |
+| 1 | `terrain` | Champ de hauteur par bruit fractal (fBm, crêtes, déformation de domaine) modulé par le masque de l'archétype et les ancres des reliefs ; puis érosion **[lot R1]** : puissance du courant implicite (Braun et Willett) avec diffusion de versant et alluvionnement sur grille grossière (réseau de vallées, avals perturbés contre les artefacts D8), gouttes (ravines, alluvions), chute de pierres et glissement à talus variable (éboulis au pied des parois, roche en place). |
+| 2 | `hydrology` | Comblement des dépressions (*priority-flood*) → lacs ; brèches courtes et lissées ; accumulation d'écoulement D8 → rivières au-dessus d'un seuil, largeur selon le bassin ; lit creusé le long d'une ligne centrale lissée et méandrée **[lot R1]**. Après la validation : masques du relief (écoulement, humidité, alluvions, éboulis, pente, courbure, roche, rive) pour le `.tlw` **[lot R1]**. |
 | 3 | `biomes` | Température (altitude, latitude) et humidité (distance à l'eau, écoulement) → diagramme de Whittaker, pondéré par les biomes demandés. Sortie : carte de biomes + carte de mélange des sols. |
 | 4 | `sites` | Pour chaque lieu, un champ d'aptitude (planéité, eau, altitude, indices de site). Les relations sont des contraintes : résolution par candidats espacés (disque de Poisson) puis recuit simulé sur le graphe de relations. |
 | 5 | `roads` | Graphe : arbre couvrant minimal entre lieux + quelques arêtes de bouclage + sorties de carte. Chaque arête = plus court chemin **anisotrope** sur le terrain, coût = distance × (1 + k·pente²) + surcoût de pont. Les lacets apparaissent d'eux-mêmes ; la pente maximale est une contrainte dure. Lissage puis terrassement du terrain sous la chaussée. |
@@ -262,6 +262,7 @@ world.json                 manifeste (WorldPackageManifest)
 terrain/height.r16         hauteurs uint16 little-endian — format natif des trois moteurs
 terrain/splat_0.png        poids de 4 couches de sol par image RGBA
 terrain/cover_0.png        densité de 4 types de couvert de sol par image RGBA [lot 3B]
+terrain/masks_N.png        masques du relief, 4 canaux nommés par image (flux, humidité, alluvions, éboulis ; pente, courbure, roche, rive) [lot R1, format 2.2]
 instances/chunk_X_Z.bin    transforms float32 : position(3) + quaternion(4) + échelle(3)
 assets/<id>/lodN.glb       maillages, partagés entre toutes les maps (cache par sha256)
 materials/<id>/*.png       textures PBR
@@ -279,6 +280,7 @@ materials/<id>/*.png       textures PBR
 | Ciel et brouillard | `PhysicalSkyMaterial`, brouillard exponentiel à décroissance d'altitude, perspective aérienne, brouillard volumétrique **[lot 3A]** | ciel physique, `Fog` | `SkyAtmosphere`, `ExponentialHeightFog` |
 | Post-traitement | AgX, SSAO, SSIL, préréglage `rendu/qualite` **[lot 3A]** | — | — |
 | Couvert de sol **[lot 3B]** | `MultiMesh` par tuile autour de la caméra, depuis `terrain/cover_0.png` | détails de terrain | herbe de Landscape |
+| Masques du relief **[lot R1]** | lus et contrôlés ; rive mouillée dans le shader du terrain, huit canaux exposés sur le nœud `Terrain` (méta `terraloom_masks`) | ignorés (format 2.2 accepté) | ignorés (format 2.2 accepté) |
 | Matériaux | `ORMMaterial3D`, un par (matériau, `uvMode`), découpe alpha, double face, rétroéclairage | Lit (masque converti depuis ORM) | instance d'un matériau maître ORM |
 | LOD | plages de visibilité, imposteur en dernier niveau (shader tourné vers la caméra) | `LODGroup` | LOD de `StaticMesh` |
 

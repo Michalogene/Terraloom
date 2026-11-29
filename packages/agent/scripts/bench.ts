@@ -8,6 +8,7 @@
  *   npm --prefix packages run --silent bench -- --out <dossier> [--project <dossier>] [--frames 300]
  *       [--warmup 120] [--quality 2k] [--godot <exécutable>]
  *   npm --prefix packages run --silent bench -- --pick      (re)choisit les prises de vue : test/bench/shots.json
+ *   npm --prefix packages run --silent bench -- --pick-invalid   ne rechoisit que celles que le monde invalide
  *
  * Godot : `--godot` ou `TERRALOOM_GODOT`. Le build passe par l'agent, comme pour un utilisateur (textures N1
  * et modèles N2 depuis le cache, téléchargés au besoin). Les heures des prises de vue sont des variantes de
@@ -234,12 +235,23 @@ export function markdown(r: BenchReport): string {
 
 // ---------- choix des prises de vue ----------
 
-async function pick(): Promise<void> {
+/**
+ * `--pick` rechoisit les huit prises de vue ; `--pick-invalid` ne rechoisit que celles que le monde actuel
+ * invalide et garde les autres telles quelles (cadrages déjà validés, comparaison avant/après directe).
+ */
+async function pick(onlyInvalid: boolean): Promise<void> {
   const bp = loadBenchBlueprint();
   const lit = await solveBench(bp);
   const sun: Record<number, SunHeading> = {};
   for (const s of SHOT_PLAN) sun[s.index] = heading(lit.lighting.get(String(s.timeOfDay)) as LightingRig);
-  const shots = pickShots(lit.world, sun);
+  const fresh = pickShots(lit.world, sun);
+  let shots = fresh;
+  if (onlyInvalid) {
+    const old = loadBenchShots();
+    const bad = new Set(checkShots(lit.world, old).map((m) => Number(m.split(".")[0])));
+    shots = { ...old, shots: old.shots.map((s) => (bad.has(s.index) ? (fresh.shots.find((f) => f.index === s.index) as typeof s) : s)) };
+    console.log(`banc : prises de vue rechoisies : ${[...bad].sort((a, b) => a - b).join(", ") || "aucune"}`);
+  }
   const issues = checkShots(lit.world, shots);
   if (issues.length > 0) throw new Error(`banc : choix incohérent avec les contrôles :\n${issues.join("\n")}`);
   writeFileSync(BENCH_SHOTS, `${JSON.stringify(shots, null, 2)}\n`);
@@ -249,5 +261,5 @@ async function pick(): Promise<void> {
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  await (args.includes("--pick") ? pick() : measure(args));
+  await (args.includes("--pick") || args.includes("--pick-invalid") ? pick(args.includes("--pick-invalid")) : measure(args));
 }
