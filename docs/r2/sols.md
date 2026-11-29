@@ -65,7 +65,7 @@ Densité de texels minimale : 683 px/m (sept sols en 2K). 0 erreur Godot. Le co�
 
 Un premier passage du banc avait donné 25,5 ms en prise 1 et 50 ms au 99e centile en prise 2, sur toute la série d'images. Le profilage A/B (`terraloom_bench/prof.gd`, hors dépôt) et un second passage donnent 10,3 à 10,5 ms. La cause n'est pas établie : compilation des pipelines du nouveau shader, ou état thermique de la machine. Le premier passage n'est donc pas retenu.
 
-Captures dans `captures/` (prises 4, 5, 6, 8 et les albédos orthographiques de la mesure de répétition), aux cadrages de `docs/r1/captures/`.
+Captures dans `captures/` (prises 4, 5, 6, 8 et les albédos orthographiques de la mesure de répétition), aux cadrages de `docs/r1/captures/`. Captures 4 et 6 validées par l'humain le 2026-11-29.
 
 ## 5. Limites et suites
 

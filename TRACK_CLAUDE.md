@@ -10,13 +10,13 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
 
 - **Régime** : session d'architecte permanente, ouverte par l'humain le 2026-11-29 (§9.3). Gemini est à l'arrêt.
 - **Périmètre ouvert** : `packages/**` (contrats selon §9 ; un changement rétrocompatible se fait sans consulter l'humain, un changement cassant lui revient), `ARCHITECTURE.md`, `CLAUDE.md`, `TRACK_CLAUDE.md`, `docs/**`. Interdits : `apps/**`, `supabase/**`, push, écriture sur `main`.
-- **Lot en cours** : R2 — Sols, `[⏳ EN COURS]` : tout est fait et commité localement sur `feat/r2-sols` (partie de `feat/r1-relief` ; P0, P1, R1 non fusionnés), **en attente de la validation des captures 4 et 6** par l'humain. Rien n'est poussé.
+- **Dernier lot** : R2 — Sols, `[x] TERMINÉ` (captures 4 et 6 validées par l'humain le 2026-11-29). Commits locaux sur `feat/r2-sols`, partie de `feat/r1-relief` (P0, P1, R1 non fusionnés) ; rien n'est poussé. **Lot suivant** : E1.
 - **Dernier `verify:claude`** (2026-11-29, R2) : `RÉSULTAT : OK` — 45 fichiers, 1 089 tests réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17.
 - **Fait en R2** : sols pilotés par le relief (roche à nu, éboulis, lit, rive, TWI ; bords rompus par du bruit), contrats 2.4.0 (rôles `scree`, `bed`, 8 couches par biome), solveur 0.5.0, socle `starter-7` (3 scans Poly Haven, hauteurs des 7 sols ; N2 reste `starter-6`), shader Godot (8 couches en `Texture2DArray` via `Terrain/TerrainLayers`, pavage hexagonal stochastique, mélange par hauteur, macro-variation, humidité), option Terrain3D éprouvée sur le monde de calibration, seuil de répétition provisoire 0,159. Détail : `docs/r2/sols.md` , D-020 à D-026.
 - **Captures** : `docs/r2/captures/` (4, 5, 6, 8 et albédos orthographiques), mêmes cadrages que `docs/r1/captures/`.
 - **Prochain pas exact** :
-  1. L'humain valide (ou non) les captures 4 et 6. Validées : passer R2 à `[x] TERMINÉ`, ligne « Clôture R2 » au journal, commit de documentation. Refusées : corriger d'après ses remarques, relancer le banc.
-  2. Puis E1 (écologie) sur `feat/e1-ecologie`, partie de `feat/r2-sols` (sauf fusion entre-temps sur `main`).
+  1. Ouvrir E1 (écologie) sur `feat/e1-ecologie`, partie de `feat/r2-sols` (sauf fusion entre-temps sur `main`).
+  2. E1 commence par caler les critères d'écologie (§0.1 : Clark-Evans R et corrélation de paires par espèce, corrélation espèce ↔ milieu), puis niches, compétition, dispersion, agrégats, lisières et clairières ; revoir les prises 1 et 3 qui partagent leur œil (D-017).
 - **Banc** : `npm --prefix packages run --silent bench -- --out <dossier>` (≈ 3 min, fenêtre Godot réelle, ne rien lancer d'autre ; un passage aberrant arrive, le relancer) ; `-- --pick-invalid` ; `-- --calibrate-repetition [<dossier>]` (seuil de répétition) ; critères de relief : `npm --prefix packages run --silent relief`.
 - **Outils** :
   - `TERRALOOM_BLENDER` = `C:\Users\miche\Tools\blender\blender-4.5.17-windows-x64\blender.exe` (jamais 5.2) ;
@@ -24,7 +24,6 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
   - MNT de calage : `C:\Users\miche\Tools\terraloom-mnt` ; sources des scans : `C:\Users\miche\Tools\terraloom-sources` (`starter:files -- --sources <dossier> --only <scans>` n'ajoute que ce qui manque) ; Terrain3D 1.1.0 : `C:\Users\miche\Tools\terrain3d-v1.1.0` (hors dépôt) ;
   - éditions par script Python : lire en binaire, normaliser CRLF -> LF, écrire en binaire (certains fichiers de travail sont en CRLF, l'index Git en LF).
 - **En attente de l'humain** :
-  - validation des captures 4 et 6 de R2 ;
   - planche de photos réelles (une ou plusieurs par prise de vue ; des photos de sol vues de haut pour la rasante, des orthophotos pour l'aérienne, par exemple SWISSIMAGE sur les tuiles de calage) : `bench -- --calibrate-repetition <dossier>` recalera le seuil ;
   - push et PR de `feat/p0-cadre`, `feat/p1-banc`, `feat/r1-relief` puis `feat/r2-sols`. Aucune release : `starter-6` reste la release N2.
 - **Bloquants** : aucun.
@@ -79,11 +78,11 @@ Prérequis : P1. Érosion hydraulique et thermique, drainage, rives, éboulis ; 
 - Fait (branche `feat/r1-relief`) : mesures de relief au banc (`agent/scripts/bench/relief.ts`, lecteur GeoTIFF `dem.ts`), calées sur 14 tuiles swissALTI3D (`relief-reference.json`, D-010) et vérifiées à chaque verify ; puissance du courant, chute de pierres et glissement (`world-solver/src/stages/erosion.ts`, D-011, D-014) ; hydrologie sans tranchées D8, rivières méandrées et à l'échelle (D-012, D-015) ; masques du relief (`stages/masks.ts`, contrats 2.3.0, format 2.2, exporteur, lecteur, importeur Godot, D-013) ; corrections révélées : `segmentsIntersect`, tronçons courts, place radiale et raccord des rues (D-016), indices de site (D-018) ; prises 1, 3, 4 rechoisies (D-017) ; budget de temps (D-019). Détail : `docs/r1/calage-relief.md`.
 - Captures 5 à 8 validées par l'humain le 2026-11-29.
 
-### R2 — Sols `[⏳ EN COURS]`
+### R2 — Sols `[x] TERMINÉ`
 Prérequis : R1. Mélange par hauteur piloté par les masques, macro-variation, anti-répétition stochastique, plus de quatre couches, humidité ; Terrain3D en option de l'importeur.
 - Fait (branche `feat/r2-sols`) : sols pilotés par le relief dans le solveur (`stages/biomes.ts`, D-020) ; contrats 2.4.0 (rôles `scree` et `bed`, huit couches par biome) ; socle `starter-7` (« Rock Ground 02 », « Brown Mud Rocks 01 », « River Small Rocks », hauteurs des sept sols ; `--only` dans `build-files.ts`), release N2 découplée (D-021), aperçus N0 compacts (D-022) ; shader Godot à tableaux de textures, pavage hexagonal, mélange par hauteur, macro-variation et humidité (D-023) ; option Terrain3D (D-024) ; seuil de répétition provisoire et outil de calage (D-025). Détail : `docs/r2/sols.md`.
 - Critères de sols au seuil (provisoire) : rasante 0,061, aérienne 0,140, seuil 0,159 ; texels ≥ 683 px/m.
-- Reste : validation des captures 4 et 6 par l'humain.
+- Captures 4 et 6 validées par l'humain le 2026-11-29.
 
 ### E1 — Écologie `[ ] À FAIRE`
 Prérequis : R1. Niches, compétition, dispersion, agrégats, lisières et clairières.
@@ -173,3 +172,4 @@ _Une ligne par session : date · lot · résultat de `verify:claude` · notes. L
 | 2026-11-29 | R1 — Relief (session d'architecte permanente) | OK — `verify:claude` 44 fichiers, 1 078 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/r1-relief`. Critères de relief calés (D-010) et au seuil ; érosion, hydrologie, masques `.tlw` 2.2 (contrats 2.3.0, solveur 0.4.0) ; banc réel : pire GPU moyen 22,2 ms, 99e centile 22,8 ms, 0 erreur Godot ; captures 5 à 8 dans `docs/r1/captures/`. Non vérifié : validation visuelle (attendue) ; `verify:gemini:full` (hors périmètre, `apps/**` intact, changement de contrat additif) ; importeurs Unity et Unreal jamais exécutés dans leur moteur (format 2.2 accepté par leurs constantes, tests statiques verts). |
 | 2026-11-29 | Clôture R1 | — (documentation seulement ; dernier verify : celui de R1) | Captures 5 à 8 validées par l'humain ; R1 passé à `[x] TERMINÉ`. La planche de référence reste attendue. |
 | 2026-11-29 | R2 — Sols (session d’architecte permanente) | OK — `verify:claude` 45 fichiers, 1 089 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/r2-sols`. Contrats 2.4.0 (scellés), solveur 0.5.0, socle `starter-7` (téléchargements autorisés par l'humain : 3 scans Poly Haven, hauteurs des 4 sols, Terrain3D 1.1.0), importeur Godot 0.5.0 ; banc réel : répétition rasante 0,061 et aérienne 0,140 (seuil provisoire 0,159), pire GPU moyen 23,1 ms, 99e centile 24,5 ms, texels 683 px/m, 0 erreur Godot ; captures 4, 5, 6, 8 dans `docs/r2/captures/`. Non vérifié : validation visuelle (attendue) ; `verify:gemini:full` et `verify:db` (hors périmètre, `apps/**` et `supabase/**` intacts, changement de contrat additif) ; Terrain3D sur le monde du banc ; importeurs Unity et Unreal jamais exécutés dans leur moteur (format inchangé, tests statiques verts). |
+| 2026-11-29 | Clôture R2 | — (documentation seulement ; dernier verify : celui de R2) | Captures 4 et 6 validées par l'humain ; R2 passé à `[x] TERMINÉ`. Seuil de répétition toujours provisoire (planche attendue). |
