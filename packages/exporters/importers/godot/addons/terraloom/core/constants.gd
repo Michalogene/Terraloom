@@ -4,7 +4,7 @@ extends RefCounted
 ## Vérifiées contre les contrats par packages/exporters/test/godot.test.ts.
 
 const IMPORTER_NAME := "terraloom-godot-importer"
-const IMPORTER_VERSION := "0.4.0"
+const IMPORTER_VERSION := "0.5.0"
 
 const FORMAT := "terraloom.world"
 const FORMAT_VERSION := "2.2"

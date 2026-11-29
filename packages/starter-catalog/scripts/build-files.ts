@@ -11,6 +11,9 @@
  *                       rameau composé à partir des feuilles scannées (`leaf-atlas.ts`) ;
  *                       avec `--sources`, aussi les quatre scans du COUVERT DE SOL (lot 3B : modèles Poly Haven
  *                       dont seules les textures servent, en JPG publiés tels quels) ;
+ *   --only <liste>      avec --sources : ne traite que les scans de sol listés (`<matériau>` ou
+ *                       `<matériau>:<carte>+<carte>`, séparés par des virgules) et garde tel quel tout le reste
+ *                       de l'index (ni couvert, ni atlas de rameau) : on n'ajoute que ce qui manque (lot R2) ;
  *   --tree              l'arbre par le pipeline du blender-sdk en Python pur (LOD stricts, imposteur
  *                       échantillonnant l'atlas de feuilles et l'écorce) ;
  *   --cover             les maillages du couvert de sol (`cover-meshes.ts`, géométrie générée) ;
@@ -42,6 +45,7 @@ import { ASSET_STANDARD, AssetManifestSchema, type AssetManifest, type LodLevel,
 import { decodePng, encodePng } from "@terraloom/exporters";
 import { STARTER_N2_PREFIX, STARTER_N2_RELEASE } from "../src/files";
 import { STARTER_MODEL_SOURCES } from "../src/models.generated";
+import { STARTER_SCAN_FILES, STARTER_SCAN_MEANS } from "../src/sources.generated";
 import { COVER_ASSETS, encodeGlb } from "./cover-meshes";
 import { decodeJpeg, downsample, encodeJpeg, meanLinear, readZip, type MapKind, type Raster } from "./images";
 import { composeLeafAtlas } from "./leaf-atlas";
@@ -118,7 +122,7 @@ const MODEL_SCANS: ModelScan[] = [
 ];
 /** Aperçus N0 des textures de modèles : la couleur et la couverture en 256 px, les normales et l'ORM en 128 px
  * (plafond de 96 Ko par matériau, testé), JPG de qualité `MODEL_PREVIEW_QUALITY`. */
-const MODEL_PREVIEW_PX: Record<MapName, number> = { baseColor: 256, opacity: 256, normal: 128, orm: 128 };
+const MODEL_PREVIEW_PX: Record<MapName, number> = { baseColor: 256, opacity: 256, normal: 128, orm: 128, height: 128 };
 const MODEL_PREVIEW_QUALITY = 85;
 
 // ---------- utilitaires ----------
@@ -152,19 +156,41 @@ const asPng = (img: Raster) => ({ width: img.width, height: img.height, channels
 
 // ---------- scans CC0 (N1) et aperçus (N0) ----------
 
-type MapName = "baseColor" | "normal" | "orm" | "opacity";
-const MAP_KIND: Record<MapName, MapKind> = { baseColor: "color", normal: "normal", orm: "data", opacity: "data" };
+type MapName = "baseColor" | "normal" | "orm" | "opacity" | "height";
+const MAP_KIND: Record<MapName, MapKind> = { baseColor: "color", normal: "normal", orm: "data", opacity: "data", height: "data" };
 /** Résolutions proposées : au-delà de 2K, la densité de texels dépasse déjà largement le standard (512 px/m). */
 const RESOLUTIONS = [1024, 2048] as const;
 const PREVIEW_PX = 512;
 const PREVIEW_QUALITY = 90;
 
-/** Scans Poly Haven : identifiant du matériau -> asset et suffixe de chaque carte (JPG publiés). */
-const SCANS: Array<{ materialId: string; asset: string; maps: Partial<Record<MapName, string>> }> = [
-  { materialId: "ground.grass.meadow", asset: "forrest_ground_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
-  { materialId: "ground.forest.litter", asset: "forest_leaves_02", maps: { baseColor: "diffuse", normal: "nor_gl", orm: "arm" } },
-  { materialId: "ground.rock.granite", asset: "mossy_rock", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
-  { materialId: "ground.dirt.packed", asset: "dirt_floor", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
+/**
+ * Scans Poly Haven : identifiant du matériau -> asset et suffixe de chaque carte (JPG publiés). Les sols ont
+ * aussi leur carte de hauteur (`disp`, lot R2) : le mélange par hauteur du terrain la lit.
+ */
+/**
+ * Aperçus N0 : 512 px (JPG qualité 90) pour les sols des lots 2B et 3A ; les sols du lot R2 suivent le budget
+ * de 96 Ko par matériau des scans de modèles (couleur 256 px, autres cartes 128 px, qualité 85) ; la hauteur
+ * est en 128 px pour tous (D-022).
+ */
+interface PreviewSpec {
+  px: Partial<Record<MapName, number>>;
+  quality: number;
+}
+const LEGACY_PREVIEW: PreviewSpec = { px: { height: 128 }, quality: PREVIEW_QUALITY };
+const COMPACT_PREVIEW: PreviewSpec = { px: { baseColor: 256, normal: 128, orm: 128, height: 128 }, quality: MODEL_PREVIEW_QUALITY };
+const previewPx = (spec: PreviewSpec, map: MapName): number => spec.px[map] ?? PREVIEW_PX;
+/** Qualité JPG d'un aperçu : la hauteur (une donnée lisse) garde la qualité des aperçus de 512 px. */
+const previewQuality = (spec: PreviewSpec, map: MapName): number => (map === "height" ? PREVIEW_QUALITY : spec.quality);
+
+const SCANS: Array<{ materialId: string; asset: string; maps: Partial<Record<MapName, string>>; preview?: PreviewSpec }> = [
+  { materialId: "ground.grass.meadow", asset: "forrest_ground_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm", height: "disp" } },
+  { materialId: "ground.forest.litter", asset: "forest_leaves_02", maps: { baseColor: "diffuse", normal: "nor_gl", orm: "arm", height: "disp" } },
+  { materialId: "ground.rock.granite", asset: "mossy_rock", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm", height: "disp" } },
+  { materialId: "ground.dirt.packed", asset: "dirt_floor", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm", height: "disp" } },
+  // lot R2 : éboulis, berge boueuse et lit de ruisseau
+  { materialId: "ground.rock.scree", preview: COMPACT_PREVIEW, asset: "rock_ground_02", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm", height: "disp" } },
+  { materialId: "ground.mud.bank", preview: COMPACT_PREVIEW, asset: "brown_mud_rocks_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm", height: "disp" } },
+  { materialId: "ground.river.pebbles", preview: COMPACT_PREVIEW, asset: "river_small_rocks", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm", height: "disp" } },
   { materialId: "bark.oak.rough", asset: "bark_brown_02", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
 ];
 const polyhavenUrl = (asset: string, map: string, px: number): string => {
@@ -202,16 +228,33 @@ function decodeScan(data: Uint8Array, ext: "jpg" | "png", channels: 1 | 3): Rast
 /** Planche de feuilles scannées (ambientCG, CC0) dont est composé l'atlas de rameau. */
 const LEAF_SHEET = { materialId: "foliage.broadleaf.green", zip: "LeafSet009_2K-JPG.zip", url: "https://ambientcg.com/get?file=LeafSet009_2K-JPG.zip", prefix: "LeafSet009_2K-JPG", atlasPx: 1024, seed: 1 };
 
-async function buildSources(dir: string): Promise<void> {
+/** `--only` : matériau -> cartes à traiter (null : toutes celles du scan). */
+type OnlyScans = Map<string, Set<MapName> | null>;
+
+function parseOnly(list: string): OnlyScans {
+  const only: OnlyScans = new Map();
+  for (const item of list.split(",").map((v) => v.trim()).filter(Boolean)) {
+    const [id, maps] = item.split(":") as [string, string | undefined];
+    if (!SCANS.some((s) => s.materialId === id)) throw new Error(`--only : scan de sol inconnu « ${id} »`);
+    only.set(id, maps ? new Set(maps.split("+") as MapName[]) : null);
+  }
+  return only;
+}
+
+async function buildSources(dir: string, only: OnlyScans | null = null): Promise<void> {
   mkdirSync(dir, { recursive: true });
-  const index: Record<string, Partial<Record<MapName, TextureFile[]>>> = {};
-  const means: Record<string, [number, number, number]> = {};
+  // Avec --only, l'index existant est repris tel quel et seules les entrées demandées sont refaites.
+  const index: Record<string, Partial<Record<MapName, TextureFile[]>>> = only ? (JSON.parse(JSON.stringify(STARTER_SCAN_FILES)) as Record<string, Partial<Record<MapName, TextureFile[]>>>) : {};
+  const means: Record<string, [number, number, number]> = only ? (JSON.parse(JSON.stringify(STARTER_SCAN_MEANS)) as Record<string, [number, number, number]>) : {};
   for (const scan of SCANS) {
+    if (only && !only.has(scan.materialId)) continue;
+    const wanted = only?.get(scan.materialId) ?? null;
     const out = join(FILES, "materials", scan.materialId);
-    rmSync(out, { recursive: true, force: true });
-    const entry: Partial<Record<MapName, TextureFile[]>> = {};
+    if (!only) rmSync(out, { recursive: true, force: true });
+    const entry: Partial<Record<MapName, TextureFile[]>> = index[scan.materialId] ?? {};
     index[scan.materialId] = entry;
     for (const map of Object.keys(scan.maps) as MapName[]) {
+      if (wanted && !wanted.has(map)) continue;
       const versions: TextureFile[] = [];
       let full: Uint8Array | null = null;
       for (const px of RESOLUTIONS) {
@@ -222,14 +265,24 @@ async function buildSources(dir: string): Promise<void> {
       }
       entry[map] = versions;
       if (full === null) throw new Error(`${scan.asset} ${map} : version 2K absente`);
-      const decoded = decodeJpeg(full, 3);
+      // la hauteur est une carte en niveaux de gris : un seul canal
+      const decoded = decodeJpeg(full, map === "height" ? 1 : 3);
       if (decoded.width !== 2048 || decoded.height !== 2048) throw new Error(`${scan.asset} ${map} : 2048 × 2048 attendu`);
-      const preview = downsample(decoded, decoded.width / PREVIEW_PX, MAP_KIND[map]);
-      if (map === "baseColor") means[scan.materialId] = meanLinear(preview);
-      write(join(out, `${map}.jpg`), encodeJpeg(preview, PREVIEW_QUALITY));
+      const spec = scan.preview ?? LEGACY_PREVIEW;
+      const preview = downsample(decoded, decoded.width / previewPx(spec, map), MAP_KIND[map]);
+      // couleur de secours : moyenne d'un aperçu de 512 px, quelle que soit la taille livrée
+      if (map === "baseColor") means[scan.materialId] = meanLinear(downsample(decoded, decoded.width / PREVIEW_PX, MAP_KIND[map]));
+      write(join(out, `${map}.jpg`), encodeJpeg(preview, previewQuality(spec, map)));
     }
+    // ordre stable des cartes dans l'index
+    index[scan.materialId] = Object.fromEntries((Object.keys(scan.maps) as MapName[]).filter((m) => entry[m]).map((m) => [m, entry[m]]));
     console.log(`scan : ${scan.materialId} (${scan.asset}), aperçus ${PREVIEW_PX} px`);
   }
+  if (!only) await buildCoverAndLeaves(dir, index, means);
+  writeSourcesIndex(index, means);
+}
+
+async function buildCoverAndLeaves(dir: string, index: Record<string, Partial<Record<MapName, TextureFile[]>>>, means: Record<string, [number, number, number]>): Promise<void> {
   // Couvert de sol : aperçus N0 (couleur et ORM en JPG, couverture en PNG gris), versions N1 indexées.
   for (const scan of COVER_SCANS) {
     const out = join(FILES, "materials", scan.materialId);
@@ -290,7 +343,9 @@ async function buildSources(dir: string): Promise<void> {
   write(join(leafDir, "orm.jpg"), encodeJpeg(atlas.orm, PREVIEW_QUALITY));
   means[LEAF_SHEET.materialId] = meanLinear(atlas.baseColor);
   console.log(`atlas de rameau : ${LEAF_SHEET.atlasPx} px, composé de ${LEAF_SHEET.zip}`);
+}
 
+function writeSourcesIndex(index: Record<string, Partial<Record<MapName, TextureFile[]>>>, means: Record<string, [number, number, number]>): void {
   const json = (v: unknown): string => JSON.stringify(v, null, 2);
   const round = (c: [number, number, number]) => c.map((v) => Math.round(v * 1000) / 1000);
   const meansOut = Object.fromEntries(Object.entries(means).map(([k, v]) => [k, round(v)]));
@@ -303,7 +358,7 @@ async function buildSources(dir: string): Promise<void> {
 import type { TextureFile } from "@terraloom/contracts";
 
 /** Versions complètes (niveau N1) des cartes des scans : identifiant du matériau -> carte -> versions. */
-export const STARTER_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm" | "opacity", readonly TextureFile[]>>>>> = ${json(index)};
+export const STARTER_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm" | "opacity" | "height", readonly TextureFile[]>>>>> = ${json(index)};
 
 /** Couleur moyenne linéaire de chaque aperçu de couleur (couleur de secours du matériau). */
 export const STARTER_SCAN_MEANS: Readonly<Record<string, readonly [number, number, number]>> = ${json(meansOut)};
@@ -701,7 +756,8 @@ const sourcesAt = args.indexOf("--sources");
 if (sourcesAt >= 0) {
   const dir = args[sourcesAt + 1];
   if (!dir) throw new Error("--sources attend un dossier");
-  await buildSources(resolve(dir));
+  const onlyAt = args.indexOf("--only");
+  await buildSources(resolve(dir), onlyAt >= 0 ? parseOnly(args[onlyAt + 1] ?? "") : null);
 }
 if (args.includes("--tree")) buildTrees();
 if (args.includes("--cover")) buildCover();

@@ -477,6 +477,9 @@ interface SceneDesc {
       layer_maps: number[][];
       layer_textures: number[][];
       layer_compressed: boolean[];
+      layer_porosity: number[];
+      layers_node_material: boolean;
+      mask_channels: number[];
       splats: Array<{ width: number; height: number; data: number[] }>;
     };
     collision: { width: number; depth: number; scale: number[]; position: number[]; data: number[] };
@@ -678,17 +681,22 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
       closeVec(m.layer_fallback[k] as number[], [...(def?.fallback.baseColor as number[]), def?.fallback.roughness as number], 6);
       expect(m.layer_maps[k]?.slice(0, 3)).toEqual(k === 0 ? [1, 1, 1] : [0, 0, 0]);
     });
-    // Textures 2D par couche (quatre couches texturables) ; la couche de base est texturée.
+    // Lot R2 : toutes les couches sont texturées, en calques de même taille (couleur, normale, ORM,
+    // hauteur) gardés par le nœud TerrainLayers, qui crée les Texture2DArray au chargement ; une carte
+    // absente devient un calque uni de secours. La couche de base est texturée, sans hauteur.
     const px = CALIBRATION_WORLD.textureSizePx;
-    expect(m.layer_textures).toEqual([[px, px, px], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
-    // Elles survivent à l'enregistrement de la scène par le greffon, même sans affichage (--headless) :
-    // un Texture2DArray, lui, y perdait ses images.
-    expect(folderReport.imported?.terrain.material.layer_textures).toEqual([[px, px, px], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    const rows = manifest.terrain.layers.map(() => [px, px, px, px]);
+    expect(m.layer_textures).toEqual(rows);
+    expect(m.layers_node_material).toBe(true);
+    // Les images survivent à l'enregistrement de la scène par le greffon, même sans affichage
+    // (--headless) : un Texture2DArray, lui, y perdait les siennes.
+    expect(folderReport.imported?.terrain.material.layer_textures).toEqual(rows);
     // Compressées en VRAM (S3TC ici, ce que le serveur annonce même en headless), à l'import direct
     // comme dans la scène enregistrée : un projet neuf a ses réglages `import_*` à faux, qui
-    // désactivaient la compression sans avertissement. Les poids (splats) restent en RGBA8 exact.
-    expect(m.layer_compressed).toEqual([true, true, true]);
-    expect(folderReport.imported?.terrain.material.layer_compressed).toEqual([true, true, true]);
+    // désactivaient la compression sans avertissement. Les poids (splats) restent en RGBA8 exact, la
+    // hauteur en 8 bits non compressés.
+    expect(m.layer_compressed).toEqual([true, true, true, false]);
+    expect(folderReport.imported?.terrain.material.layer_compressed).toEqual([true, true, true, false]);
     const back = readWorldPackage(world.files);
     const n = CALIBRATION_WORLD.splatResolution;
     expect(m.splats.map((s) => [s.width, s.height])).toEqual([

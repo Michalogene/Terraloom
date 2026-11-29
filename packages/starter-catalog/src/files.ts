@@ -33,7 +33,12 @@ export { STARTER_BUILT_ASSETS, STARTER_N2_TEXTURES };
 export const STARTER_N2_REPOSITORY = "Michalogene/Terraloom";
 /** Préfixe des URL N2 : seules les releases de ce dépôt sont admises par l'agent. */
 export const STARTER_N2_PREFIX = `https://github.com/${STARTER_N2_REPOSITORY}/releases/download/`;
-/** Étiquette de la release des fichiers N2 du socle (= `STARTER_VERSION`, vérifié par un test). */
+/**
+ * Étiquette de la release des fichiers N2 du socle : la PREMIÈRE version du socle qui porte ces fichiers.
+ * Elle ne change que si un fichier N2 change (D-021, lot R2) : une version du socle qui n'ajoute que des
+ * fichiers N0 ou N1 (`starter-7`) garde la release `starter-6`, sans nouvelle publication. Chaque fichier
+ * reste épinglé par son SHA-256 (`STARTER_N2_FILES`).
+ */
 export const STARTER_N2_RELEASE = "starter-6";
 
 /** Nom de fichier de la release -> taille et empreinte. */

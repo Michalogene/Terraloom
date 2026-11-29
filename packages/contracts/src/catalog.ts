@@ -455,7 +455,11 @@ export type AssetManifest = z.infer<typeof AssetManifestSchema>;
 
 // ---------- règles de biome ----------
 
-export const TerrainLayerRoleSchema = z.enum(["base", "slope", "peak", "shore", "wet", "path", "canopy"]);
+/**
+ * Rôle d'une couche de sol. [contrats 2.4.0, ajouts : `scree` (éboulis, d'après les dépôts du glissement
+ * thermique) et `bed` (lit des cours d'eau et des lacs, d'après la distance à l'eau libre)]
+ */
+export const TerrainLayerRoleSchema = z.enum(["base", "slope", "peak", "shore", "wet", "path", "canopy", "scree", "bed"]);
 export type TerrainLayerRole = z.infer<typeof TerrainLayerRoleSchema>;
 
 /**
@@ -540,7 +544,8 @@ export const BiomeRuleSchema = z.object({
     moisture: RangeSchema,
     altitudeM: RangeSchema,
   }),
-  terrainLayers: z.array(TerrainLayerRuleSchema).min(1).max(4),
+  /** Huit couches au plus [contrats 2.4.0 ; quatre auparavant], autant que `Terrain.layers`. */
+  terrainLayers: z.array(TerrainLayerRuleSchema).min(1).max(8),
   scatterLayers: z.array(ScatterLayerSchema),
   /** Couvert de sol 3D, un canal au plus par couche. Absent : aucun couvert. [contrats 2.2.0, facultatif] */
   coverLayers: z

@@ -37,7 +37,7 @@ import type { PlacedInstance } from "./scatter";
 import { clamp, smoothstep, type SolverWarning } from "./terrain";
 
 /** Rôles de sol jamais repeints par la litière de canopée. */
-const PROTECTED_ROLES: ReadonlySet<TerrainLayerRole> = new Set(["slope", "peak", "shore", "path"]);
+const PROTECTED_ROLES: ReadonlySet<TerrainLayerRole> = new Set(["slope", "peak", "shore", "path", "scree", "bed"]);
 /** Ombre portée relative d'un buisson (houppier bas et clairsemé). */
 const BUSH_SHADE = 0.55;
 /** Rayon du houppier rapporté à la demi-largeur de la boîte de l'asset. */

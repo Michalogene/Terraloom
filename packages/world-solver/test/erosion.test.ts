@@ -15,7 +15,7 @@ import {
   upsampleCubic,
 } from "../src/stages/erosion";
 import { WATER_LAND, WATER_RIVER } from "../src/stages/hydrology";
-import { encodeCurvature, encodeDeposit, encodeFlow, encodeSlope, encodeWetness, log2Det, multiFlowArea, waterDistance } from "../src/stages/masks";
+import { descendingOrder, encodeCurvature, encodeDeposit, encodeFlow, encodeSlope, encodeWetness, log2Det, multiFlowArea, waterDistance } from "../src/stages/masks";
 import { createWorldSolver } from "../src/solver";
 
 /** Collines lisses + bruit : un relief où l'eau doit creuser. */
@@ -226,5 +226,17 @@ describe("masques du relief", () => {
         const i = Math.round(field.gridZ(z)) * t.resolution + Math.round(field.gridX(x));
         expect(m.data[i * C + 7]).toBe(255);
       }
+  });
+});
+
+describe("tri décroissant par base (lot R2)", () => {
+  it("même ordre qu'un tri par comparaison : négatifs, ex æquo par indice, zéros signés", () => {
+    const v = Float64Array.from([3, -1, 0, -0, 3, 1e-300, -2.5, 1e300, -1e-300, 3, 2.25, -1]);
+    const ref = Int32Array.from({ length: v.length }, (_, i) => i).sort((a, b) => (v[b] as number) - (v[a] as number) || a - b);
+    expect([...descendingOrder(v)]).toEqual([...ref]);
+    const rng = createRng(11);
+    const big = Float64Array.from({ length: 5000 }, () => Math.round((rng() - 0.4) * 200) / 8);
+    const refBig = Int32Array.from({ length: big.length }, (_, i) => i).sort((a, b) => (big[b] as number) - (big[a] as number) || a - b);
+    expect(descendingOrder(big)).toEqual(refBig);
   });
 });

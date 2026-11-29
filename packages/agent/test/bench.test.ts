@@ -74,7 +74,7 @@ describe("banc — mesures", () => {
       godotErrors: [],
       texelDensity: [{ layer: 0, materialId: "ground.grass.meadow", tilingM: 2, baseColorPx: 2048, normalPx: 2048, ormPx: 2048, pxPerM: 1024 }],
       shots: [{ index: 1, id: "x", title: "Clairière à midi", gpu: stats, cpu: stats, drawCalls: 3, primitives: 4, capture: "1.jpg", repetition: null }],
-      summary: { worstMeanGpuMs: 9.5, worstP99GpuMs: 12, minTexelDensityPxPerM: 1024, repetitionNear: null, repetitionAerial: null },
+      summary: { worstMeanGpuMs: 9.5, worstP99GpuMs: 12, minTexelDensityPxPerM: 1024, repetitionNear: null, repetitionAerial: null, repetitionThreshold: 0.159, repetitionSource: "essai" },
     } as unknown as BenchReport;
     expect(markdown(r)).toContain("| 1 | Clairière à midi | 9,50 | 12,00 |");
   });

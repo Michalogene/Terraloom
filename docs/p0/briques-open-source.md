@@ -26,6 +26,13 @@ Règles du projet : MIT, BSD et Apache-2.0 se reprennent, en gardant la notice. 
 | [2Retr0/GodotGrass](https://github.com/2Retr0/GodotGrass) | MIT | 708 ★ | Herbe dense par shader (référence pour le couvert de 3B) | S2 |
 | [Arnklit/Waterways](https://github.com/Arnklit/Waterways) | MIT | 1,4 k ★ | Rivières sous Godot (cartes de flux) : réutilisable par le `.tlw` une fois R1 fait | R1+ |
 
+## Avis de tiers (repris ou appelés)
+
+| Brique | Licence, reconfirmée | Usage | Lot |
+|---|---|---|---|
+| [TokisanGames/Terrain3D](https://github.com/TokisanGames/Terrain3D) | MIT, `LICENSE.txt` lu à l'étiquette `v1.1.0-stable` (2026-11-29) : « Copyright (c) 2023-2026 Cory Petkovsek, Roope Palmroos, and Contributors » | Extension Godot **facultative**, installée par l'utilisateur : l'importeur n'appelle que son API (option `terrain/terrain3d`), aucun code ni binaire n'est repris ni distribué | R2 |
+| Pavage hexagonal stochastique (Heitz et Neyret, « High-Performance By-Example Noise using a Histogram-Preserving Blending Operator », HPG 2018 ; Mikkelsen, « Practical Real-Time Hex-Tiling », JCGT 2022) | algorithmes publiés | Réimplémentés dans `shaders/terrain.gdshader`, aucun code repris | R2 |
+
 ## Écartées
 | Projet | Raison |
 |---|---|

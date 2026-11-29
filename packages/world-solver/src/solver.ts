@@ -315,7 +315,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
         const fill = (beforeSites[i] as number) - (preHydrology[i] as number);
         if (fill > 0) sediment[i] = (sediment[i] as number) + fill;
       }
-      return buildTerrainMasks({ heights, routing: hydro.routing, waterMask: hydro.waterMask, sediment, scree: terrain.scree, rock: terrain.rock });
+      return buildTerrainMasks({ heights, routing: hydro.routing, waterMask: hydro.waterMask, sediment, scree: terrain.scree, rock: terrain.rock, area: biomes.drainageArea });
     });
 
     // ---- assemblage

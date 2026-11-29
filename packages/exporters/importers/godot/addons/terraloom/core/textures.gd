@@ -67,19 +67,32 @@ func decode(bytes: PackedByteArray, what: String) -> Image:
 ## Texture prête pour un matériau : mipmaps, puis compression VRAM si demandée (jamais pour
 ## les poids). Une compression impossible (plateforme, format) laisse l'image non compressée.
 func make_texture(img: Image, kind: int) -> Texture2D:
+	return ImageTexture.create_from_image(prepare_image(img, kind))
+
+
+## Image prête pour le GPU (voir `make_texture`) : copie décompressée, convertie, mipmaps, compressée.
+## `format` force le format avant compression (-1 : RGBA8 ou RGB8 selon la source) ; `size` > 0 la
+## redimensionne au carré (les calques d'un Texture2DArray ont tous la même taille et le même format) ;
+## `vram` à false la garde non compressée (cartes de hauteur : 8 bits exacts, petites).
+func prepare_image(img: Image, kind: int, format := -1, size := 0, vram := true) -> Image:
 	var image := img.duplicate() as Image
 	if image.is_compressed():
 		image.decompress()
 	if kind == Kind.WEIGHTS:
 		if image.get_format() != Image.FORMAT_RGBA8:
 			image.convert(Image.FORMAT_RGBA8)
-		return ImageTexture.create_from_image(image)
-	if image.get_format() != Image.FORMAT_RGBA8 and image.get_format() != Image.FORMAT_RGB8:
+		return image
+	if format >= 0:
+		if image.get_format() != format:
+			image.convert(format)
+	elif image.get_format() != Image.FORMAT_RGBA8 and image.get_format() != Image.FORMAT_RGB8:
 		image.convert(Image.FORMAT_RGBA8)
+	if size > 0 and (image.get_width() != size or image.get_height() != size):
+		image.resize(size, size, Image.INTERPOLATE_LANCZOS)
 	image.generate_mipmaps(kind == Kind.NORMAL)
-	if compress:
+	if compress and vram:
 		_compress(image, kind)
-	return ImageTexture.create_from_image(image)
+	return image
 
 
 ## Famille de compression VRAM à utiliser, ou -1 si le moteur de rendu n'en lit aucune.

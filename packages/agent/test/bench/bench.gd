@@ -64,18 +64,24 @@ func _init() -> void:
 	# encore dans l'arbre (transformations globales indisponibles).
 
 
-## Densité de texels : côté des textures du terrain réellement chargées et répétition de chaque couche.
+## Densité de texels : côté des calques du terrain réellement chargés (nœud TerrainLayers, lot R2) et
+## répétition de chaque couche ; 0 pour une carte absente (calque uni de secours).
 func _texel_density() -> Array:
 	var out := []
-	var chunk := _world.get_node("Terrain").get_child(0) as MeshInstance3D
+	var terrain := _world.get_node("Terrain")
+	var chunk := terrain.get_child(0) as MeshInstance3D
 	var mat := chunk.mesh.surface_get_material(0) as ShaderMaterial
 	var tiling: PackedFloat32Array = mat.get_shader_parameter("layer_tiling")
+	var maps: PackedVector4Array = mat.get_meta("terraloom_layer_maps", PackedVector4Array())
+	var node := terrain.get_node("TerrainLayers")
 	var layers: Array = (_plan.lighting.values()[0] as Dictionary).terrain.layers
 	for k in int(mat.get_shader_parameter("layer_count")):
+		var flags: Vector4 = maps[k] if k < maps.size() else Vector4.ZERO
 		var px := {}
-		for map in ["albedo", "normal", "orm"]:
-			var tex: Variant = mat.get_shader_parameter("%s_%d" % [map, k])
-			px[map] = (tex as Texture2D).get_width() if tex is Texture2D else 0
+		var sets := {"albedo": [node.albedo, flags.x], "normal": [node.normal, flags.y], "orm": [node.orm, flags.z]}
+		for map in sets:
+			var images: Array = sets[map][0]
+			px[map] = (images[k] as Image).get_width() if k < images.size() and float(sets[map][1]) > 0.5 else 0
 		out.append({"layer": k, "materialId": String(layers[k].materialId) if k < layers.size() else "", "tilingM": tiling[k], "baseColorPx": px.albedo, "normalPx": px.normal, "ormPx": px.orm})
 	return out
 

@@ -1,0 +1,403 @@
+{
+  "version": 1,
+  "source": "scans de sol du socle (Poly Haven, CC0, 2K) — provisoire, en attendant la planche",
+  "photos": [
+    {
+      "source": "ground.grass.meadow (forrest_ground_01_diff_2k.jpg)",
+      "sha256": "e4d557ff61a0b42712a58e8a2e91c6010738977d4e172b7af47abd7d406ae735",
+      "width": 2048,
+      "height": 2048
+    },
+    {
+      "source": "ground.forest.litter (forest_leaves_02_diffuse_2k.jpg)",
+      "sha256": "9c38b2b151a0415457a6914966422cfca5a546c94674442e5395e0b1e908a196",
+      "width": 2048,
+      "height": 2048
+    },
+    {
+      "source": "ground.rock.granite (mossy_rock_diff_2k.jpg)",
+      "sha256": "98ecbd1d19953433f5909b79958992b1da2b45addbee772d1d4c27287f368499",
+      "width": 2048,
+      "height": 2048
+    },
+    {
+      "source": "ground.dirt.packed (dirt_floor_diff_2k.jpg)",
+      "sha256": "1afaf974bc016e5019f48f6590a53e3e3730f48ae2eb5a1717519ad89038f661",
+      "width": 2048,
+      "height": 2048
+    },
+    {
+      "source": "ground.rock.scree (rock_ground_02_diff_2k.jpg)",
+      "sha256": "c8d35e03a2d2b2dfb39d686e44e45b9ceff3bdc5e9ed9e82393997b1d2a48880",
+      "width": 2048,
+      "height": 2048
+    },
+    {
+      "source": "ground.mud.bank (brown_mud_rocks_01_diff_2k.jpg)",
+      "sha256": "aa4b314c8e488c2d3d0db399e1023420ffb2198293f7ed07441bde7e70c8c57e",
+      "width": 2048,
+      "height": 2048
+    },
+    {
+      "source": "ground.river.pebbles (river_small_rocks_diff_2k.jpg)",
+      "sha256": "656a20860f5960cc0f442dd425bfe4607052ab1749efdde35d60c5df9639beac",
+      "width": 2048,
+      "height": 2048
+    }
+  ],
+  "windowPx": 512,
+  "samples": [
+    {
+      "source": "ground.grass.meadow (forrest_ground_01_diff_2k.jpg)",
+      "window": [
+        0,
+        0,
+        1024
+      ],
+      "peak": 0.0698,
+      "lagPx": [
+        -3,
+        -7
+      ]
+    },
+    {
+      "source": "ground.grass.meadow (forrest_ground_01_diff_2k.jpg)",
+      "window": [
+        1024,
+        0,
+        1024
+      ],
+      "peak": 0.0606,
+      "lagPx": [
+        -1,
+        8
+      ]
+    },
+    {
+      "source": "ground.grass.meadow (forrest_ground_01_diff_2k.jpg)",
+      "window": [
+        0,
+        1024,
+        1024
+      ],
+      "peak": 0.0666,
+      "lagPx": [
+        0,
+        -8
+      ]
+    },
+    {
+      "source": "ground.grass.meadow (forrest_ground_01_diff_2k.jpg)",
+      "window": [
+        1024,
+        1024,
+        1024
+      ],
+      "peak": 0.0713,
+      "lagPx": [
+        1,
+        8
+      ]
+    },
+    {
+      "source": "ground.forest.litter (forest_leaves_02_diffuse_2k.jpg)",
+      "window": [
+        0,
+        0,
+        1024
+      ],
+      "peak": 0.1452,
+      "lagPx": [
+        76,
+        25
+      ]
+    },
+    {
+      "source": "ground.forest.litter (forest_leaves_02_diffuse_2k.jpg)",
+      "window": [
+        1024,
+        0,
+        1024
+      ],
+      "peak": 0.1134,
+      "lagPx": [
+        -43,
+        27
+      ]
+    },
+    {
+      "source": "ground.forest.litter (forest_leaves_02_diffuse_2k.jpg)",
+      "window": [
+        0,
+        1024,
+        1024
+      ],
+      "peak": 0.0745,
+      "lagPx": [
+        -8,
+        13
+      ]
+    },
+    {
+      "source": "ground.forest.litter (forest_leaves_02_diffuse_2k.jpg)",
+      "window": [
+        1024,
+        1024,
+        1024
+      ],
+      "peak": 0.093,
+      "lagPx": [
+        24,
+        17
+      ]
+    },
+    {
+      "source": "ground.rock.granite (mossy_rock_diff_2k.jpg)",
+      "window": [
+        1024,
+        0,
+        1024
+      ],
+      "peak": 0.1081,
+      "lagPx": [
+        0,
+        21
+      ]
+    },
+    {
+      "source": "ground.rock.granite (mossy_rock_diff_2k.jpg)",
+      "window": [
+        0,
+        1024,
+        1024
+      ],
+      "peak": 0.0705,
+      "lagPx": [
+        -1,
+        103
+      ]
+    },
+    {
+      "source": "ground.rock.granite (mossy_rock_diff_2k.jpg)",
+      "window": [
+        1024,
+        1024,
+        1024
+      ],
+      "peak": 0.1587,
+      "lagPx": [
+        32,
+        83
+      ]
+    },
+    {
+      "source": "ground.dirt.packed (dirt_floor_diff_2k.jpg)",
+      "window": [
+        0,
+        0,
+        1024
+      ],
+      "peak": 0.0669,
+      "lagPx": [
+        6,
+        9
+      ]
+    },
+    {
+      "source": "ground.dirt.packed (dirt_floor_diff_2k.jpg)",
+      "window": [
+        1024,
+        0,
+        1024
+      ],
+      "peak": 0.0698,
+      "lagPx": [
+        27,
+        57
+      ]
+    },
+    {
+      "source": "ground.dirt.packed (dirt_floor_diff_2k.jpg)",
+      "window": [
+        0,
+        1024,
+        1024
+      ],
+      "peak": 0.0629,
+      "lagPx": [
+        11,
+        -13
+      ]
+    },
+    {
+      "source": "ground.dirt.packed (dirt_floor_diff_2k.jpg)",
+      "window": [
+        1024,
+        1024,
+        1024
+      ],
+      "peak": 0.0736,
+      "lagPx": [
+        -17,
+        7
+      ]
+    },
+    {
+      "source": "ground.rock.scree (rock_ground_02_diff_2k.jpg)",
+      "window": [
+        0,
+        0,
+        1024
+      ],
+      "peak": 0.0749,
+      "lagPx": [
+        56,
+        -80
+      ]
+    },
+    {
+      "source": "ground.rock.scree (rock_ground_02_diff_2k.jpg)",
+      "window": [
+        1024,
+        0,
+        1024
+      ],
+      "peak": 0.0814,
+      "lagPx": [
+        -6,
+        1
+      ]
+    },
+    {
+      "source": "ground.rock.scree (rock_ground_02_diff_2k.jpg)",
+      "window": [
+        0,
+        1024,
+        1024
+      ],
+      "peak": 0.0492,
+      "lagPx": [
+        -6,
+        1
+      ]
+    },
+    {
+      "source": "ground.rock.scree (rock_ground_02_diff_2k.jpg)",
+      "window": [
+        1024,
+        1024,
+        1024
+      ],
+      "peak": 0.0836,
+      "lagPx": [
+        6,
+        -1
+      ]
+    },
+    {
+      "source": "ground.mud.bank (brown_mud_rocks_01_diff_2k.jpg)",
+      "window": [
+        0,
+        0,
+        1024
+      ],
+      "peak": 0.0849,
+      "lagPx": [
+        -13,
+        7
+      ]
+    },
+    {
+      "source": "ground.mud.bank (brown_mud_rocks_01_diff_2k.jpg)",
+      "window": [
+        1024,
+        0,
+        1024
+      ],
+      "peak": 0.0763,
+      "lagPx": [
+        -25,
+        4
+      ]
+    },
+    {
+      "source": "ground.mud.bank (brown_mud_rocks_01_diff_2k.jpg)",
+      "window": [
+        0,
+        1024,
+        1024
+      ],
+      "peak": 0.0841,
+      "lagPx": [
+        -9,
+        8
+      ]
+    },
+    {
+      "source": "ground.mud.bank (brown_mud_rocks_01_diff_2k.jpg)",
+      "window": [
+        1024,
+        1024,
+        1024
+      ],
+      "peak": 0.0558,
+      "lagPx": [
+        -8,
+        7
+      ]
+    },
+    {
+      "source": "ground.river.pebbles (river_small_rocks_diff_2k.jpg)",
+      "window": [
+        0,
+        0,
+        1024
+      ],
+      "peak": 0.089,
+      "lagPx": [
+        -5,
+        23
+      ]
+    },
+    {
+      "source": "ground.river.pebbles (river_small_rocks_diff_2k.jpg)",
+      "window": [
+        1024,
+        0,
+        1024
+      ],
+      "peak": 0.092,
+      "lagPx": [
+        11,
+        -17
+      ]
+    },
+    {
+      "source": "ground.river.pebbles (river_small_rocks_diff_2k.jpg)",
+      "window": [
+        0,
+        1024,
+        1024
+      ],
+      "peak": 0.0609,
+      "lagPx": [
+        -11,
+        18
+      ]
+    },
+    {
+      "source": "ground.river.pebbles (river_small_rocks_diff_2k.jpg)",
+      "window": [
+        1024,
+        1024,
+        1024
+      ],
+      "peak": 0.089,
+      "lagPx": [
+        26,
+        1
+      ]
+    }
+  ],
+  "threshold": 0.1587
+}

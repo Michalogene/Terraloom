@@ -158,6 +158,10 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
     "bytes": 91447,
     "sha256": "36b96c18126c2f95ee7910fae443ca74b0f11e064bc71f556fd8e5e2560da6e6"
   },
+  "materials/ground.dirt.packed/height.jpg": {
+    "bytes": 4990,
+    "sha256": "313db3dae63a5a513f74db75c08f8d89181e84c1760468d0ca2bc1d950715861"
+  },
   "materials/ground.dirt.packed/normal.jpg": {
     "bytes": 182584,
     "sha256": "543ff30600512f4234230e566a86118e820b3869f914c6c313f75393045e7411"
@@ -169,6 +173,10 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
   "materials/ground.forest.litter/baseColor.jpg": {
     "bytes": 177204,
     "sha256": "24450fdea02a1f25dd3d37f8ad28d4b7a74f65a8224400713fa3f98b17f9bc17"
+  },
+  "materials/ground.forest.litter/height.jpg": {
+    "bytes": 5236,
+    "sha256": "1d8c741671c0c3364875c7949e5cca217dae7e7358ccbd6d8b40682f8025c9c5"
   },
   "materials/ground.forest.litter/normal.jpg": {
     "bytes": 338568,
@@ -182,6 +190,10 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
     "bytes": 159855,
     "sha256": "6228d78a74428cdcbd26558d84382fa39c4395673cdcfe351256e91c5c542b94"
   },
+  "materials/ground.grass.meadow/height.jpg": {
+    "bytes": 5475,
+    "sha256": "20e7fbfd81b2e6bcfd1cdc44e1e06acf76957abbd9b6357bba14bce430d93f05"
+  },
   "materials/ground.grass.meadow/normal.jpg": {
     "bytes": 302864,
     "sha256": "7682526224126233e23afa76eed5146c2932d4cdff6702f489cdbaeac438ed6c"
@@ -190,9 +202,45 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
     "bytes": 194521,
     "sha256": "590e288f8446919be0858bfdd0537cdd0597c6c0b852c10f7dd8ca136228ee78"
   },
+  "materials/ground.mud.bank/baseColor.jpg": {
+    "bytes": 33115,
+    "sha256": "1263cdfa964afe33d0bbadefa243dd8429d565bea15ff3aa689840afcd831135"
+  },
+  "materials/ground.mud.bank/height.jpg": {
+    "bytes": 6029,
+    "sha256": "598624af9f2f167896605e43d271b32de3b4a9239b909ca88b21b80d65112e58"
+  },
+  "materials/ground.mud.bank/normal.jpg": {
+    "bytes": 12123,
+    "sha256": "b9676fa7554cdf2fad727b0af93489dc67454725979877befd1a217b1ab3c1eb"
+  },
+  "materials/ground.mud.bank/orm.jpg": {
+    "bytes": 13297,
+    "sha256": "af76179a72b5c9237b2dffba5a3ad50880033c1fe15f2605cf02dbff1c0a311a"
+  },
+  "materials/ground.river.pebbles/baseColor.jpg": {
+    "bytes": 22693,
+    "sha256": "feb5497e811ba9e69143febb927e62032db7f9d925962a86078126b5de1dafda"
+  },
+  "materials/ground.river.pebbles/height.jpg": {
+    "bytes": 3456,
+    "sha256": "b9496f015783ef3ad8218aeefc51522ce0cee7bc189aaece17202b85756b3e2b"
+  },
+  "materials/ground.river.pebbles/normal.jpg": {
+    "bytes": 13102,
+    "sha256": "eeb40a544282ed3be6f02dfb3308af3c850d9ab58a101afe2d85fe076c753213"
+  },
+  "materials/ground.river.pebbles/orm.jpg": {
+    "bytes": 8515,
+    "sha256": "9ea168e5bcaffa5d09bf92ab3dfd9cf5267f1f17319377078edf16f73768607e"
+  },
   "materials/ground.rock.granite/baseColor.jpg": {
     "bytes": 152831,
     "sha256": "ad081573bc2988f398de236e7f9ef9e0072e653f5533a12dffee2155e80bad0a"
+  },
+  "materials/ground.rock.granite/height.jpg": {
+    "bytes": 4038,
+    "sha256": "e6f40f26129d554d1d763a7585d73861caf9a30780c0b5b51eabf8f3dcf09a00"
   },
   "materials/ground.rock.granite/normal.jpg": {
     "bytes": 146426,
@@ -201,6 +249,22 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
   "materials/ground.rock.granite/orm.jpg": {
     "bytes": 117620,
     "sha256": "eea75f6709efbbd2bcc45dea2013d6e505eb03684b6576d4bac440c7403a449b"
+  },
+  "materials/ground.rock.scree/baseColor.jpg": {
+    "bytes": 29791,
+    "sha256": "a2cee6bf7aaaef8838544e485be3f9c84385c7d1be960ae0639ac32c4fccbd81"
+  },
+  "materials/ground.rock.scree/height.jpg": {
+    "bytes": 6002,
+    "sha256": "6d9361b23753de9c878fcfe06f19ac4acf53263caf3564c1f7c8f5a34a46427f"
+  },
+  "materials/ground.rock.scree/normal.jpg": {
+    "bytes": 7631,
+    "sha256": "517908d93a9b7fb2c8b950e1485e521ba6635f6f1dd8cf8a6bf406e67834a064"
+  },
+  "materials/ground.rock.scree/orm.jpg": {
+    "bytes": 7488,
+    "sha256": "b77c6193d4401310c9973eff612ef2ff89e0a9a1e175ac933f757b8173b7afd0"
   },
   "materials/rock.scan.boulder_01/baseColor.jpg": {
     "bytes": 26806,

@@ -87,14 +87,65 @@ export interface TerrainMaskInput {
   sediment: Float32Array;
   scree: Float32Array;
   rock: Float32Array;
+  /** Aire drainée déjà calculée sur `routing` (étape des biomes), sinon recalculée. */
+  area?: Float64Array | null;
+}
+
+/**
+ * Indices triés par valeur DÉCROISSANTE, ex æquo par indice croissant (même ordre que
+ * `sort((a, b) => v[b] − v[a] || a − b)`), par tri par base stable sur les 64 bits IEEE 754 (8 passes de
+ * 8 bits) : linéaire et déterministe. Clé : bits du flottant rendus monotones (positif : bit de signe
+ * levé ; négatif : tous les bits inversés), puis complémentés pour l'ordre décroissant. −0 compte comme +0.
+ */
+export function descendingOrder(values: Float64Array): Int32Array {
+  const N = values.length;
+  const hi = new Uint32Array(N);
+  const lo = new Uint32Array(N);
+  const view = new DataView(new ArrayBuffer(8));
+  for (let i = 0; i < N; i++) {
+    const v = values[i] as number;
+    view.setFloat64(0, v === 0 ? 0 : v);
+    let h = view.getUint32(0);
+    let l = view.getUint32(4);
+    if (h & 0x80000000) {
+      h = ~h >>> 0;
+      l = ~l >>> 0;
+    } else h = (h | 0x80000000) >>> 0;
+    hi[i] = ~h >>> 0;
+    lo[i] = ~l >>> 0;
+  }
+  let order = new Int32Array(N);
+  for (let i = 0; i < N; i++) order[i] = i;
+  let next = new Int32Array(N);
+  const count = new Int32Array(256);
+  for (let pass = 0; pass < 8; pass++) {
+    const key = pass < 4 ? lo : hi;
+    const shift = (pass & 3) * 8;
+    count.fill(0);
+    for (let i = 0; i < N; i++) count[((key[order[i] as number] as number) >>> shift) & 0xff]++;
+    let sum = 0;
+    for (let b = 0; b < 256; b++) {
+      const c = count[b] as number;
+      count[b] = sum;
+      sum += c;
+    }
+    for (let i = 0; i < N; i++) {
+      const idx = order[i] as number;
+      const b = ((key[idx] as number) >>> shift) & 0xff;
+      next[count[b] as number] = idx;
+      count[b]++;
+    }
+    const t = order;
+    order = next;
+    next = t;
+  }
+  return order;
 }
 
 /** Aire drainée (m²) par écoulement multidirectionnel sur `routing`, sommets traités du plus haut au plus bas. */
 export function multiFlowArea(routing: Float64Array, W: number, H: number, spacing: number): Float64Array {
   const N = W * H;
-  const order = new Int32Array(N);
-  for (let i = 0; i < N; i++) order[i] = i;
-  order.sort((a, b) => (routing[b] as number) - (routing[a] as number) || a - b);
+  const order = descendingOrder(routing);
   const area = new Float64Array(N).fill(spacing * spacing);
   const w = new Float64Array(8);
   for (let k = 0; k < N; k++) {
@@ -163,6 +214,25 @@ export function waterDistance(waterMask: Uint8Array, W: number, H: number, spaci
 const TAN_40 = 0.8390996311772799;
 const TAN_55 = 1.4281480067421144;
 
+/**
+ * Roche à nu (0..1) d'un sommet : roche en place ou paroi raide (40 à 55°), que ni éboulis ni alluvions
+ * ne couvrent (0,25 m de dépôt suffit à la masquer). `gradient` = |∇h|. Partagé par les masques et le
+ * mélange des sols (lot R2).
+ */
+export function rockExposure(gradient: number, rockInPlace: number, sedimentM: number, screeM: number): number {
+  const t = gradient <= TAN_40 ? 0 : gradient >= TAN_55 ? 1 : (gradient - TAN_40) / (TAN_55 - TAN_40);
+  const steep = t * t * (3 - 2 * t);
+  const bare = Math.max(rockInPlace, steep);
+  const cover = Math.min(1, sedimentM / 0.25) + Math.min(1, screeM / 0.25);
+  return bare * (cover >= 1 ? 0 : 1 - cover);
+}
+
+/** Indice topographique d'humidité TWI = ln(a / tan β) d'un sommet, a = aire drainée par mètre de contour. */
+export function topographicWetness(areaM2: number, gradient: number, spacing: number): number {
+  const tanB = gradient > 1e-3 ? gradient : 1e-3;
+  return LN2 * log2Det(areaM2 / spacing / tanB);
+}
+
 export function buildTerrainMasks(input: TerrainMaskInput): TerrainMasks {
   const f = input.heights;
   const W = f.cols;
@@ -171,7 +241,7 @@ export function buildTerrainMasks(input: TerrainMaskInput): TerrainMasks {
   const spacing = f.spacingX;
   const C = TERRAIN_MASK_CHANNELS.length;
   const data = new Uint8Array(N * C);
-  const area = multiFlowArea(input.routing, W, H, spacing);
+  const area = input.area ?? multiFlowArea(input.routing, W, H, spacing);
   const dist = waterDistance(input.waterMask, W, H, spacing);
   const smooth = f.blur(Math.max(1, Math.round(1 / spacing)), 2);
   const g: [number, number] = [0, 0];
@@ -183,16 +253,11 @@ export function buildTerrainMasks(input: TerrainMaskInput): TerrainMasks {
       f.gradientAt(c, r, g);
       const grad = Math.sqrt(g[0] * g[0] + g[1] * g[1]);
       const a = area[i] as number;
-      const tanB = grad > 1e-3 ? grad : 1e-3;
-      const twi = LN2 * log2Det(a / spacing / tanB);
+      const twi = topographicWetness(a, grad, spacing);
       const lap = (at(c - 1, r) + at(c + 1, r) + at(c, r - 1) + at(c, r + 1) - 4 * at(c, r)) / (spacing * spacing);
       const sed = input.sediment[i] as number;
       const scr = input.scree[i] as number;
-      const t = grad <= TAN_40 ? 0 : grad >= TAN_55 ? 1 : (grad - TAN_40) / (TAN_55 - TAN_40);
-      const steep = t * t * (3 - 2 * t);
-      const bare = Math.max(input.rock[i] as number, steep);
-      const cover = Math.min(1, sed / 0.25) + Math.min(1, scr / 0.25);
-      const rock = bare * (cover >= 1 ? 0 : 1 - cover);
+      const rock = rockExposure(grad, input.rock[i] as number, sed, scr);
       const dw = dist[i] as number;
       const bank = dw >= bankFadeM ? 0 : 1 - dw / bankFadeM;
       const o = i * C;

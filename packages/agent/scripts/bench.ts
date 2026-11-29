@@ -9,27 +9,38 @@
  *       [--warmup 120] [--quality 2k] [--godot <exécutable>]
  *   npm --prefix packages run --silent bench -- --pick      (re)choisit les prises de vue : test/bench/shots.json
  *   npm --prefix packages run --silent bench -- --pick-invalid   ne rechoisit que celles que le monde invalide
+ *   npm --prefix packages run --silent bench -- --calibrate-repetition [<dossier>]   cale le seuil de répétition
+ *       (lot R2, D-025) sur les photos JPG ou PNG de <dossier> (planche de l'humain), ou, sans dossier, sur les
+ *       scans de sol du socle (versions 2K, cache de l'agent) : test/bench/repetition-reference.json
  *
  * Godot : `--godot` ou `TERRALOOM_GODOT`. Le build passe par l'agent, comme pour un utilisateur (textures N1
  * et modèles N2 depuis le cache, téléchargés au besoin). Les heures des prises de vue sont des variantes de
  * l'éclairage du blueprint : le reste du monde est vérifié identique (empreinte).
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MapBlueprintSchema, type LightingRig, type MapBlueprint, type WorldSolution } from "@terraloom/contracts";
-import { readWorldPackage } from "@terraloom/exporters";
+import { decodePng, readWorldPackage } from "@terraloom/exporters";
+import jpeg from "jpeg-js";
 import { STARTER_CATALOG } from "@terraloom/starter-catalog";
 import { WORLD_SOLVER_VERSION, createWorldSolver, hashBlueprint } from "@terraloom/world-solver";
-import { createTerraloom } from "../src/index";
+import { ContentCache, createTerraloom, defaultCacheDir } from "../src/index";
 import { frameStats, repetitionPeak, type FrameStats, type RepetitionResult } from "./bench/metrics";
+import { RepetitionReferenceSchema, calibrateRepetition, luminance, type GrayImage, type RepetitionReference } from "./bench/repetition";
 import { BenchShotsSchema, SHOT_PLAN, checkShots, pickShots, resolveShots, worldFingerprint, type BenchShots, type SunHeading } from "./bench/shots";
 
 const BENCH_DIR = fileURLToPath(new URL("../test/bench/", import.meta.url));
 export const BENCH_BLUEPRINT = join(BENCH_DIR, "blueprint.json");
 export const BENCH_SHOTS = join(BENCH_DIR, "shots.json");
+export const BENCH_REPETITION = join(BENCH_DIR, "repetition-reference.json");
+
+export function loadRepetitionReference(): RepetitionReference {
+  return RepetitionReferenceSchema.parse(JSON.parse(readFileSync(BENCH_REPETITION, "utf8")));
+}
 
 export function loadBenchBlueprint(): MapBlueprint {
   return MapBlueprintSchema.parse(JSON.parse(readFileSync(BENCH_BLUEPRINT, "utf8")));
@@ -117,7 +128,16 @@ export interface BenchReport {
   godotErrors: string[];
   texelDensity: Array<GodotResults["texelDensity"][number] & { pxPerM: number }>;
   shots: BenchShotReport[];
-  summary: { worstMeanGpuMs: number; worstP99GpuMs: number; minTexelDensityPxPerM: number; repetitionNear: number | null; repetitionAerial: number | null };
+  summary: {
+    worstMeanGpuMs: number;
+    worstP99GpuMs: number;
+    minTexelDensityPxPerM: number;
+    repetitionNear: number | null;
+    repetitionAerial: number | null;
+    /** Seuil de répétition calé (D-025) et sa source. */
+    repetitionThreshold: number;
+    repetitionSource: string;
+  };
 }
 
 function arg(args: string[], name: string): string | undefined {
@@ -194,14 +214,17 @@ async function measure(args: string[]): Promise<void> {
       }
       return { index: s.index, id: s.id, title: plan.title, gpu: frameStats(s.gpuMs), cpu: frameStats(s.cpuMs), drawCalls: s.drawCalls, primitives: s.primitives, capture: s.capture, repetition };
     }),
-    summary: { worstMeanGpuMs: 0, worstP99GpuMs: 0, minTexelDensityPxPerM: 0, repetitionNear: null, repetitionAerial: null },
+    summary: { worstMeanGpuMs: 0, worstP99GpuMs: 0, minTexelDensityPxPerM: 0, repetitionNear: null, repetitionAerial: null, repetitionThreshold: 0, repetitionSource: "" },
   };
+  const reference = loadRepetitionReference();
   report.summary = {
     worstMeanGpuMs: Math.max(...report.shots.map((s) => s.gpu.meanMs)),
     worstP99GpuMs: Math.max(...report.shots.map((s) => s.gpu.p99Ms)),
     minTexelDensityPxPerM: Math.min(...report.texelDensity.map((t) => t.pxPerM)),
     repetitionNear: report.shots.find((s) => s.id === "sol-rasant-1m")?.repetition?.peak ?? null,
     repetitionAerial: report.shots.find((s) => s.id === "aerienne-300m")?.repetition?.peak ?? null,
+    repetitionThreshold: reference.threshold,
+    repetitionSource: reference.source,
   };
   writeFileSync(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   writeFileSync(join(out, "report.md"), markdown(report));
@@ -229,8 +252,67 @@ export function markdown(r: BenchReport): string {
     "",
     `Pire GPU moyen ${ms(r.summary.worstMeanGpuMs)} ms, pire 99e centile ${ms(r.summary.worstP99GpuMs)} ms, densité minimale ${Math.round(r.summary.minTexelDensityPxPerM)} px/m. Erreurs de Godot : ${r.godotErrors.length}.`,
     "",
+    `Répétition du sol : rasante ${r.summary.repetitionNear?.toFixed(3).replace(".", ",") ?? "—"}, aérienne ${r.summary.repetitionAerial?.toFixed(3).replace(".", ",") ?? "—"} ; seuil ${r.summary.repetitionThreshold.toFixed(3).replace(".", ",")} (${r.summary.repetitionSource}).`,
+    "",
   ];
   return lines.join("\n");
+}
+
+// ---------- seuil de répétition (lot R2, D-025) ----------
+
+const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
+
+/** Photo JPG ou PNG -> luminance linéaire. */
+function decodePhoto(bytes: Uint8Array, name: string): GrayImage {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) {
+    const png = decodePng(bytes);
+    return luminance(png.width, png.height, png.channels, png.data);
+  }
+  const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 2048, maxResolutionInMP: 120 });
+  return luminance(img.width, img.height, 4, img.data);
+}
+
+/**
+ * Cale le seuil de répétition sur des photos réelles et l'écrit dans `test/bench/repetition-reference.json`
+ * (statistiques et SHA-256 seulement : les photos ne sont pas distribuées).
+ */
+async function calibrate(dir: string | null): Promise<void> {
+  const photos: Array<{ source: string; sha256: string; image: GrayImage }> = [];
+  let source: string;
+  if (dir) {
+    source = "planche de photos de l'humain";
+    for (const name of readdirSync(dir).sort()) {
+      if (!/\.(jpe?g|png)$/i.test(name)) continue;
+      const bytes = new Uint8Array(readFileSync(join(dir, name)));
+      photos.push({ source: name, sha256: sha256(bytes), image: decodePhoto(bytes, name) });
+    }
+  } else {
+    // Scans de sol du socle (photos réelles, Poly Haven CC0), versions 2K déjà dans le cache de l'agent.
+    source = "scans de sol du socle (Poly Haven, CC0, 2K) — provisoire, en attendant la planche";
+    const cache = new ContentCache(defaultCacheDir(process.env));
+    for (const m of STARTER_CATALOG.materials) {
+      if (!m.id.startsWith("ground.")) continue;
+      const full = m.files?.baseColor?.full ?? [];
+      const f = full[full.length - 1];
+      if (!f) continue;
+      const bytes = cache.get(f.sha256);
+      if (!bytes) throw new Error(`${m.id} : version ${f.resolutionPx} px absente du cache de l'agent (lancer d'abord le banc, qui la télécharge)`);
+      photos.push({ source: `${m.id} (${f.uri.slice(f.uri.lastIndexOf("/") + 1)})`, sha256: f.sha256, image: decodePhoto(bytes, m.id) });
+    }
+  }
+  if (photos.length === 0) throw new Error("calage : aucune photo JPG ou PNG");
+  const cal = calibrateRepetition(photos);
+  const reference: RepetitionReference = {
+    version: 1,
+    source,
+    photos: photos.map((p) => ({ source: p.source, sha256: p.sha256, width: p.image.width, height: p.image.height })),
+    windowPx: cal.windowPx,
+    samples: cal.samples.map((s) => ({ ...s, peak: Math.round(s.peak * 1e4) / 1e4 })),
+    threshold: Math.round(cal.threshold * 1e4) / 1e4,
+  };
+  writeFileSync(BENCH_REPETITION, `${JSON.stringify(RepetitionReferenceSchema.parse(reference), null, 2)}\n`);
+  console.log(`banc : seuil de répétition ${reference.threshold} (${cal.samples.length} fenêtres de ${cal.windowPx} px, ${photos.length} photos) -> ${BENCH_REPETITION}`);
+  for (const s of reference.samples) console.log(`  ${s.peak.toFixed(3)}  ${s.source} [${s.window.join(", ")}]`);
 }
 
 // ---------- choix des prises de vue ----------
@@ -261,5 +343,9 @@ async function pick(onlyInvalid: boolean): Promise<void> {
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  await (args.includes("--pick") || args.includes("--pick-invalid") ? pick(args.includes("--pick-invalid")) : measure(args));
+  const calibrateAt = args.indexOf("--calibrate-repetition");
+  if (calibrateAt >= 0) {
+    const dir = args[calibrateAt + 1];
+    await calibrate(dir && !dir.startsWith("--") ? resolve(dir) : null);
+  } else await (args.includes("--pick") || args.includes("--pick-invalid") ? pick(args.includes("--pick-invalid")) : measure(args));
 }

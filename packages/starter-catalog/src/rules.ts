@@ -30,7 +30,7 @@ function material(id: string, title: string, pbrClass: string, baseColor: Color,
   };
 }
 
-type MapName = "baseColor" | "normal" | "orm" | "opacity";
+type MapName = "baseColor" | "normal" | "orm" | "opacity" | "height";
 
 /**
  * Matériau texturé par un scan CC0 (ARCHITECTURE.md §2.4) : aperçus N0 livrés avec le socle
@@ -59,6 +59,8 @@ function scanned(m: MaterialDef, maps: Partial<Record<MapName, "jpg" | "png">>, 
 }
 
 const JPG3 = { baseColor: "jpg", normal: "jpg", orm: "jpg" } as const;
+/** Sols du terrain : les trois cartes et la hauteur (`disp` de l'éditeur), lue par le mélange par hauteur [lot R2]. */
+const GROUND_MAPS = { baseColor: "jpg", normal: "jpg", orm: "jpg", height: "jpg" } as const;
 /** Couvert de sol : couleur et ORM en JPG, couverture en PNG gris (aperçu sans perte). */
 const COVER_MAPS = { baseColor: "jpg", opacity: "png", orm: "jpg" } as const;
 const polyhaven = (slug: string): MaterialDef["source"] => ({ provider: "polyhaven", url: `https://polyhaven.com/a/${slug}`, license: "CC0-1.0" });
@@ -66,14 +68,21 @@ const polyhaven = (slug: string): MaterialDef["source"] => ({ provider: "polyhav
 export const STARTER_MATERIALS: MaterialDef[] = [
   // sols : scans Poly Haven (JPG 1K et 2K publiés tels quels, aperçus 512 px dans le socle) ; une répétition = la taille de l'échantillon.
   // « Forest Ground 01 » (Rob Tuytel), 2 m × 2 m : herbe verte, sans tapis de feuilles mortes.
-  scanned(material("ground.grass.meadow", "Herbe de prairie", "ground.grass", [0.2, 0.22, 0.1], 0.8, 0, 2), JPG3, 2048, polyhaven("forrest_ground_01")),
+  scanned(material("ground.grass.meadow", "Herbe de prairie", "ground.grass", [0.2, 0.22, 0.1], 0.8, 0, 2), GROUND_MAPS, 2048, polyhaven("forrest_ground_01")),
   material("ground.grass.dry", "Herbe sèche", "ground.grass", [0.42, 0.37, 0.17], 0.95, 0, 4),
   // « Forest Leaves 02 » (Rob Tuytel), 3 m × 3 m.
-  scanned(material("ground.forest.litter", "Litière forestière", "ground.forest", [0.297, 0.179, 0.057], 0.93, 0, 3), JPG3, 2048, polyhaven("forest_leaves_02")),
+  scanned(material("ground.forest.litter", "Litière forestière", "ground.forest", [0.297, 0.179, 0.057], 0.93, 0, 3), GROUND_MAPS, 2048, polyhaven("forest_leaves_02")),
   // « Mossy Rock » (Rob Tuytel), 3 m × 3 m : roche grise à mousses et lichens.
-  scanned(material("ground.rock.granite", "Roche affleurante", "ground.rock", [0.2, 0.2, 0.15], 0.85, 0, 3), JPG3, 2048, polyhaven("mossy_rock")),
+  scanned(material("ground.rock.granite", "Roche affleurante", "ground.rock", [0.2, 0.2, 0.15], 0.85, 0, 3), GROUND_MAPS, 2048, polyhaven("mossy_rock")),
   // « Dirt Floor » (eye-candy.xyz), 2,07 m × 2,07 m.
-  scanned(material("ground.dirt.packed", "Terre battue", "ground.dirt", [0.474, 0.264, 0.129], 0.92, 0, 2.07), JPG3, 2048, polyhaven("dirt_floor")),
+  scanned(material("ground.dirt.packed", "Terre battue", "ground.dirt", [0.474, 0.264, 0.129], 0.92, 0, 2.07), GROUND_MAPS, 2048, polyhaven("dirt_floor")),
+  // lot R2 : éboulis, berge et lit de ruisseau (Rob Tuytel, Poly Haven).
+  // « Rock Ground 02 », 3 m × 3 m : pierres anguleuses et gravier, sans terre.
+  scanned(material("ground.rock.scree", "Éboulis", "ground.rock", [0.3, 0.28, 0.25], 0.9, 0, 3), GROUND_MAPS, 2048, polyhaven("rock_ground_02")),
+  // « Brown Mud Rocks 01 », 1,3 m × 1,3 m : boue de berge, gravier et pierres, mousses.
+  scanned(material("ground.mud.bank", "Berge boueuse", "ground.dirt", [0.15, 0.12, 0.08], 0.75, 0, 1.3), GROUND_MAPS, 2048, polyhaven("brown_mud_rocks_01")),
+  // « River Small Rocks » (avec Rico Cilliers), 2,9 m × 2,9 m : galets de ruisseau.
+  scanned(material("ground.river.pebbles", "Galets de ruisseau", "ground.rock", [0.25, 0.23, 0.2], 0.7, 0, 2.9), GROUND_MAPS, 2048, polyhaven("river_small_rocks")),
   material("ground.sand.dune", "Sable", "ground.sand", [0.62, 0.49, 0.3], 0.97, 0, 4),
   material("ground.mud.marsh", "Vase", "ground.dirt", [0.14, 0.12, 0.08], 0.7, 0, 3),
   // couvert de sol 3D (lot 3B) : textures de modèles Poly Haven (couleur, couverture « Alpha », ARM), atlas
@@ -131,8 +140,17 @@ export const STARTER_BIOMES: BiomeRule[] = [
     title: "Forêt tempérée",
     description: "Chênaie claire mêlée de bouleaux, sous-bois de noisetiers, de plaine et de colline.",
     climate: { temperatureC: [4, 20], moisture: [0.35, 0.85], altitudeM: [0, 900] },
-    // Litière sous les houppiers (rôle `canopy`, d'après les arbres posés), prairie ailleurs.
-    terrainLayers: [ground("ground.grass.meadow", "base"), ground("ground.forest.litter", "canopy"), ground("ground.rock.granite", "slope", 1, [26, 90]), ground("ground.dirt.packed", "path")],
+    // Litière sous les houppiers (rôle `canopy`, d'après les arbres posés), prairie ailleurs ; roche à nu,
+    // éboulis, berge et lit du ruisseau d'après le relief (lot R2).
+    terrainLayers: [
+      ground("ground.grass.meadow", "base"),
+      ground("ground.forest.litter", "canopy"),
+      ground("ground.mud.bank", "shore", 0.9),
+      ground("ground.rock.granite", "slope", 1, [30, 90]),
+      ground("ground.rock.scree", "scree"),
+      ground("ground.river.pebbles", "bed"),
+      ground("ground.dirt.packed", "path"),
+    ],
     scatterLayers: [
       layer("canopy", ["tree", "broadleaf"], 170, 5, 100, { ...TREES, clustering: 0.55, slopeDeg: [0, 32], moisture: [0.3, 1] }),
       layer("understory", ["bush", "understory"], 80, 2.2, 50, { clustering: 0.7 }),
@@ -153,7 +171,14 @@ export const STARTER_BIOMES: BiomeRule[] = [
     title: "Prairie d'altitude",
     description: "Pelouses rases, pins épars et pierriers au-dessus de la forêt.",
     climate: { temperatureC: [-4, 10], moisture: [0.2, 0.7], altitudeM: [80, 2400] },
-    terrainLayers: [ground("ground.grass.meadow", "base"), ground("ground.rock.granite", "slope", 1.4, [20, 90]), ground("ground.rock.granite", "peak", 1, null, [300, 9000]), ground("ground.dirt.packed", "path")],
+    terrainLayers: [
+      ground("ground.grass.meadow", "base"),
+      ground("ground.rock.granite", "slope", 1.4, [20, 90]),
+      ground("ground.rock.scree", "scree"),
+      ground("ground.river.pebbles", "bed"),
+      ground("ground.rock.granite", "peak", 1, null, [300, 9000]),
+      ground("ground.dirt.packed", "path"),
+    ],
     scatterLayers: [
       layer("sparse-pines", ["tree", "conifer"], 50, 6, 100, { ...TREES, clustering: 0.6, slopeDeg: [0, 40] }),
       layer("scree", ["rock"], 60, 2.5, 80, { ...ROCKS, slopeDeg: [10, 50], clustering: 0.65 }),

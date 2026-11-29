@@ -97,8 +97,8 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "d0b3216077b1ce49b64b6110e1ac18ed192f17e038e371d0e0c6c466f6e0083d",
-        "version": "starter-6",
+        "hash": "b0067b926d7536359255b455284732f411289c433461d624ea5047044637b3f0",
+        "version": "starter-7",
       }
     `);
   });
@@ -142,8 +142,11 @@ describe("fichiers livrés avec le socle", () => {
 
   // ---- lot 3C-1 : niveaux N0 / N2 (ARCHITECTURE.md §2.4)
 
-  it("N2 : release = version du socle ; tout fichier N2 indexé est cité, et inversement", () => {
-    expect(STARTER_N2_RELEASE).toBe(STARTER_VERSION);
+  it("N2 : release d'une version du socle déjà publiée (D-021) ; tout fichier N2 indexé est cité, et inversement", () => {
+    const n = (v: string) => Number(/^starter-(\d+)$/.exec(v)?.[1] ?? Number.NaN);
+    expect(n(STARTER_N2_RELEASE)).toBeLessThanOrEqual(n(STARTER_VERSION));
+    // starter-6 : release publiée par l'humain le 2026-11-29 ; la changer exige de publier la nouvelle.
+    expect(STARTER_N2_RELEASE).toBe("starter-6");
     expect(STARTER_N2_PREFIX).toBe("https://github.com/Michalogene/Terraloom/releases/download/");
     const cited = new Set<string>();
     for (const a of STARTER_CATALOG.assets) for (const f of [...a.lods, a.imposter?.baseColor, a.imposter?.normal]) if (f?.uri.startsWith(STARTER_N2_PREFIX)) cited.add(f.uri.slice(starterN2Uri("").length));
@@ -203,15 +206,15 @@ describe("fichiers livrés avec le socle", () => {
       return out;
     };
     // Le chêne garde son LOD2 en N0 (repli) ; les matériaux des lots 3A et 3B, leurs aperçus de 512 px.
-    // Ces exceptions ne peuvent que diminuer.
+    // Ces exceptions ne peuvent que diminuer. Lot R2 (D-022) : + l'aperçu de hauteur de 128 px des quatre sols.
     const ASSET_LEGACY: Record<string, number> = { "starter.tree.oak": 161_792 };
     const MATERIAL_LEGACY: Record<string, number> = {
-      "ground.forest.litter": 717_103,
-      "ground.grass.meadow": 657_240,
+      "ground.forest.litter": 722_339,
+      "ground.grass.meadow": 662_715,
       "bark.oak.rough": 529_553,
       "foliage.broadleaf.green": 316_494,
-      "ground.rock.granite": 416_877,
-      "ground.dirt.packed": 340_063,
+      "ground.rock.granite": 420_915,
+      "ground.dirt.packed": 345_053,
       "foliage.grass.meadow": 301_908,
       "bark.branch.dry": 230_774,
       "foliage.fern.green": 139_840,
@@ -317,7 +320,10 @@ describe("fichiers livrés avec le socle", () => {
       "ground.dirt.packed",
       "ground.forest.litter",
       "ground.grass.meadow",
+      "ground.mud.bank",
+      "ground.river.pebbles",
       "ground.rock.granite",
+      "ground.rock.scree",
       "rock.scan.boulder_01",
     ]);
     for (const m of textured) {
@@ -332,7 +338,9 @@ describe("fichiers livrés avec le socle", () => {
         continue;
       }
       if (COVER_MATERIALS.includes(m.id) || m.id.includes(".scan.")) continue; // contrôlés à part (couvert de sol, scans de modèles)
-      for (const map of ["baseColor", "normal", "orm"] as const) {
+      // lot R2 : les sols ont aussi leur hauteur (mélange par hauteur), en 1K et 2K chez l'éditeur
+      const maps = m.id.startsWith("ground.") ? (["baseColor", "normal", "orm", "height"] as const) : (["baseColor", "normal", "orm"] as const);
+      for (const map of maps) {
         expect(m.maps[map], `${m.id}/${map}`).not.toBeNull();
         const full = m.files?.[map]?.full ?? [];
         expect(full.map((f) => f.resolutionPx), `${m.id}/${map}`).toEqual([1024, 2048]);
@@ -401,8 +409,8 @@ describe("à froid : le WorldSolver sans réseau ni contribution", () => {
     expect(world.report.invariants.filter((i) => !i.passed)).toEqual([]);
     expect(world.terrain.biomeIds).toContain(id);
     expect(world.report.totalInstances).toBeGreaterThan(200);
-    // Le viewer mélange quatre couches de sol : un biome du socle n'en demande jamais davantage.
-    expect(world.terrain.layers.length).toBeLessThanOrEqual(4);
+    // Huit couches de sol au plus (contrats 2.4.0, lot R2) : la forêt tempérée en demande sept.
+    expect(world.terrain.layers.length).toBeLessThanOrEqual(8);
   }, 60_000);
 });
 

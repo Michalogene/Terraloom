@@ -23,9 +23,14 @@ func _init() -> void:
 				# UV « atlas » : feuillage (découpe alpha, double face) ou scan de modèle (opaque, lot 3C)
 				foliage = foliage or (b.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and b.cull_mode == BaseMaterial3D.CULL_DISABLED and b.albedo_texture != null)
 	var chunk := s.get_node("World/Terrain").get_child(0) as MeshInstance3D
-	var tex: Variant = (chunk.mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter("albedo_0")
-	var width := (tex as Texture2D).get_width() if tex is Texture2D else 0
-	var ground := tex is Texture2D and (tex as Texture2D).get_image() != null and width in [512, 1024, 2048, 4096]
+	# Lot R2 : calques des couches gardés par Terrain/TerrainLayers (Texture2DArray créés au chargement) ;
+	# la couche 0 doit être un vrai scan (drapeau de carte), pas un calque uni de secours.
+	var mat := chunk.mesh.surface_get_material(0) as ShaderMaterial
+	var layers_node := s.get_node_or_null("World/Terrain/TerrainLayers")
+	var maps: PackedVector4Array = mat.get_meta("terraloom_layer_maps", PackedVector4Array())
+	var img: Image = (layers_node.albedo[0] as Image) if layers_node != null and not (layers_node.albedo as Array).is_empty() else null
+	var width := img.get_width() if img != null else 0
+	var ground := img != null and not img.is_empty() and not maps.is_empty() and maps[0].x > 0.5 and width in [512, 1024, 2048, 4096]
 	print("IMPOSTERS=", imposters, " FOLIAGE=", foliage, " GROUND=", ground, " GROUND_PX=", width)
 	s.free()
 	quit(0)

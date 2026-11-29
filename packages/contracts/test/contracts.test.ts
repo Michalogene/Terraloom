@@ -284,8 +284,8 @@ describe("contrats v2 : rendu", () => {
     expect(Object.keys(CATALOG_DATA_SCHEMAS)).not.toContain("blueprint");
   });
 
-  it("format de paquet 2.2 (contrats 2.3.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
-    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.3.0", "2.2"]);
+  it("format de paquet 2.2 (contrats 2.4.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
+    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.4.0", "2.2"]);
     const binding = PackageAssetSchema.shape.materialBindings.element;
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green", uvMode: "atlas" }).success).toBe(true);
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green" }).success).toBe(false);
@@ -420,5 +420,22 @@ describe("contrats 2.3.0 — masques du relief (lot R1)", () => {
     expect(decodeTerrainMask("curvature", 50)).toBeLessThan(0);
     expect(decodeTerrainMask("rock", 255)).toBe(1);
     expect(decodeTerrainMask("bank", 51)).toBeCloseTo(0.2, 9);
+  });
+});
+
+describe("contrats 2.4.0 — sols (lot R2)", () => {
+  const forest = (): BiomeRule => structuredClone(MOCK_CATALOG.biomes[0] as BiomeRule);
+  it("rôles `scree` et `bed` ajoutés ; un biome 2.3 se relit tel quel", () => {
+    expect(BiomeRuleSchema.safeParse(forest()).success).toBe(true);
+    const b = forest();
+    b.terrainLayers = [...b.terrainLayers, { materialId: "ground.rock.granite", role: "scree", slopeDeg: null, altitudeM: null, weight: 1 }, { materialId: "ground.dirt.packed", role: "bed", slopeDeg: null, altitudeM: null, weight: 1 }];
+    expect(BiomeRuleSchema.safeParse(b).success).toBe(true);
+    expect(BiomeRuleSchema.safeParse({ ...b, terrainLayers: [{ ...b.terrainLayers[0], role: "gravel" }] }).success).toBe(false);
+  });
+  it("huit couches de sol au plus par biome (quatre auparavant), comme `Terrain.layers`", () => {
+    const b = forest();
+    const layer = b.terrainLayers[0]!;
+    expect(BiomeRuleSchema.safeParse({ ...b, terrainLayers: Array.from({ length: 8 }, () => layer) }).success).toBe(true);
+    expect(BiomeRuleSchema.safeParse({ ...b, terrainLayers: Array.from({ length: 9 }, () => layer) }).success).toBe(false);
   });
 });
