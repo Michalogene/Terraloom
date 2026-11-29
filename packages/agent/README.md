@@ -110,6 +110,13 @@ de textures en 2K, 12 Mo en 1K, téléchargés une fois. Hors ligne (`TERRALOOM_
 reste : le monde est complet, moins détaillé, et `package.textures` (ainsi qu'un avis) le dit. Chaque requête porte le
 seul en-tête `User-Agent: terraloom-agent`, le même pour tous.
 
+Les modèles lourds (LOD détaillés, imposteurs) et l'atlas de feuilles complet sont des **artefacts N2** (lot 3C) :
+fabriqués par Terraloom, publiés sur GitHub Releases (une release par version du socle, `STARTER_N2_RELEASE`).
+`build` les télécharge depuis les seules releases du dépôt Terraloom, suit la redirection de GitHub vers son
+stockage (`release-assets.githubusercontent.com`, rien d'autre), vérifie taille et SHA-256 et les met en cache.
+Hors ligne ou en cas d'échec, chaque asset garde son dernier niveau livré avec Terraloom (N0, 48 Ko au plus pour
+un scan), renuméroté et visible aussi loin que l'imposteur qu'il remplace : `package.assets` (et un avis) le dit.
+
 ## Garde-fous
 
 - **Confinement** : lecture et écriture limitées au dossier de projet fixé par l'hôte ; liens et jonctions vers l'extérieur refusés.

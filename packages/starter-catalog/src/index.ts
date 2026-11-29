@@ -10,14 +10,30 @@
  */
 import type { AssetManifest, CatalogSnapshot } from "@terraloom/contracts";
 import { STARTER_ASSETS } from "./assets";
-export { STARTER_FILE_SCHEME, STARTER_FILES, isStarterFileUri, starterFile, starterFilePath, starterFileUri, type StarterFile } from "./files";
+export {
+  STARTER_FILE_SCHEME,
+  STARTER_FILES,
+  STARTER_N2_FILES,
+  STARTER_N2_PREFIX,
+  STARTER_N2_RELEASE,
+  STARTER_N2_REPOSITORY,
+  availableChain,
+  isStarterFileUri,
+  isStarterN2Uri,
+  starterFile,
+  starterFilePath,
+  starterFileUri,
+  starterN2Uri,
+  withoutN2,
+  type StarterFile,
+} from "./files";
 import { STARTER_BIOMES, STARTER_LIGHTING_PRESETS, STARTER_MATERIALS, STARTER_STYLE_KITS } from "./rules";
 
 /**
  * Version du socle : entre dans le hash de reproductibilité des maps. À incrémenter à CHAQUE
  * changement de contenu (le test « empreinte » l'exige).
  */
-export const STARTER_VERSION = "starter-5";
+export const STARTER_VERSION = "starter-6";
 
 export const STARTER_CATALOG: CatalogSnapshot = {
   version: STARTER_VERSION,

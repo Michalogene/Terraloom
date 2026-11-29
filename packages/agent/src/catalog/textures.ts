@@ -8,14 +8,16 @@
  * l'écrit à la place de l'aperçu. En cas d'échec (hors ligne, fichier modifié chez l'éditeur…), l'aperçu
  * reste : le monde se construit toujours, et le rapport le dit.
  *
- * Seules les origines d'éditeurs connus sont contactées (`N1_ORIGINS`) ; une URL n'est acceptée que
- * pour l'empreinte que le catalogue lui associe.
+ * Seules les origines d'éditeurs connus sont contactées (`N1_ORIGINS`), et les releases de Terraloom
+ * pour les textures qu'il compose (N2, `isN2Url`) ; une URL n'est acceptée que pour l'empreinte que le
+ * catalogue lui associe.
  */
 import type { MaterialDef, TextureFile, WorldSolution } from "@terraloom/contracts";
 import { TerraloomError } from "../errors";
 import { download, safeUrl, sha256 } from "../io/http";
 import type { ContentCache } from "./cache";
 import { MAX_FILE_BYTES } from "./files";
+import { N2_PUBLISHER, isN2Url, n2Redirect } from "./n2";
 
 /** Éditeurs de sources CC0 dont les fichiers sont téléchargés tels qu'ils les publient. */
 export const N1_ORIGINS: ReadonlySet<string> = new Set(["https://dl.polyhaven.org"]);
@@ -93,7 +95,8 @@ export async function resolveTextures(
         report.fallbacks.push({ materialId: id, map, reason });
         if (maps[map] != null) report.preview++;
       };
-      if (!url || !N1_ORIGINS.has(url.origin)) {
+      const n2 = isN2Url(file.uri);
+      if (!url || !(N1_ORIGINS.has(url.origin) || n2)) {
         fail("catalog.url_invalid");
         continue;
       }
@@ -109,7 +112,7 @@ export async function resolveTextures(
         continue;
       } else {
         try {
-          data = await download(url, { fetchImpl: deps.fetchImpl, maxBytes: Math.min(MAX_FILE_BYTES, file.bytes), timeoutMs: deps.timeoutMs, signal: deps.signal });
+          data = await download(url, { fetchImpl: deps.fetchImpl, maxBytes: Math.min(MAX_FILE_BYTES, file.bytes), timeoutMs: deps.timeoutMs, signal: deps.signal, redirects: n2 ? n2Redirect : undefined });
         } catch (cause) {
           if (deps.signal?.aborted) throw new TerraloomError("aborted", "opération annulée", { cause });
           const code = cause instanceof TerraloomError ? cause.code : "catalog.unreachable";
@@ -126,7 +129,7 @@ export async function resolveTextures(
       }
       maps[map] = file.uri;
       known.set(file.uri, file.sha256);
-      sources.add(PUBLISHERS[url.origin] ?? url.host);
+      sources.add(n2 ? N2_PUBLISHER : (PUBLISHERS[url.origin] ?? url.host));
       report.full++;
     }
     // Le paquet ne transporte que les cartes retenues : `files` s'arrête ici.

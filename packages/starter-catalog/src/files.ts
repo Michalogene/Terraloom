@@ -8,7 +8,8 @@
  * fichier ; il entre dans l'empreinte du catalogue. Ce module ne lit rien : c'est le chargeur de l'agent
  * qui lit le disque et vérifie chaque octet contre l'index, sans réseau.
  */
-import { STARTER_BUILT_ASSETS, STARTER_FILE_INDEX } from "./files.generated";
+import type { AssetManifest, CatalogSnapshot, MaterialDef } from "@terraloom/contracts";
+import { STARTER_BUILT_ASSETS, STARTER_FILE_INDEX, STARTER_N2_INDEX, STARTER_N2_TEXTURES } from "./files.generated";
 
 /** Schéma réservé aux fichiers du socle. Un catalogue publié ne peut pas l'employer (le chargeur les retire). */
 export const STARTER_FILE_SCHEME = "terraloom-starter:";
@@ -21,7 +22,61 @@ export interface StarterFile {
 /** Chemin relatif à `files/` -> taille et empreinte. */
 export const STARTER_FILES: Readonly<Record<string, StarterFile>> = STARTER_FILE_INDEX;
 
-export { STARTER_BUILT_ASSETS };
+export { STARTER_BUILT_ASSETS, STARTER_N2_TEXTURES };
+
+/**
+ * Artefacts N2 (ARCHITECTURE.md §2.4, lot 3C) : ce que Terraloom fabrique (GLB normalisés, imposteurs,
+ * atlas composés), publiés sur GitHub Releases, une release par version du catalogue. Rien n'est dans
+ * Git : le dossier `packages/starter-catalog/n2/`, produit par `scripts/build-files.ts`, est la source
+ * de la release ; l'index ci-dessous (nom -> taille et SHA-256) entre dans l'empreinte du catalogue.
+ */
+export const STARTER_N2_REPOSITORY = "Michalogene/Terraloom";
+/** Préfixe des URL N2 : seules les releases de ce dépôt sont admises par l'agent. */
+export const STARTER_N2_PREFIX = `https://github.com/${STARTER_N2_REPOSITORY}/releases/download/`;
+/** Étiquette de la release des fichiers N2 du socle (= `STARTER_VERSION`, vérifié par un test). */
+export const STARTER_N2_RELEASE = "starter-6";
+
+/** Nom de fichier de la release -> taille et empreinte. */
+export const STARTER_N2_FILES: Readonly<Record<string, StarterFile>> = STARTER_N2_INDEX;
+
+/** URL d'un fichier N2 du socle. */
+export const starterN2Uri = (name: string): string => `${STARTER_N2_PREFIX}${STARTER_N2_RELEASE}/${name}`;
+
+/** L'URI désigne-t-elle un fichier N2 (release de Terraloom) ? Test de préfixe seulement : l'agent contrôle le reste. */
+export const isStarterN2Uri = (uri: string): boolean => uri.startsWith(STARTER_N2_PREFIX);
+
+/**
+ * Chaîne d'un asset réduite aux fichiers disponibles : niveaux gardés dans l'ordre et renumérotés à
+ * partir de 0 (seuils d'écran inchangés), imposteur gardé s'il l'est. Sans son imposteur, le dernier
+ * niveau prend le seuil de l'imposteur : il reste visible aussi loin que lui.
+ */
+export function availableChain(asset: Pick<AssetManifest, "lods" | "imposter">, available: (uri: string) => boolean): Pick<AssetManifest, "lods" | "imposter"> {
+  const lods = asset.lods.filter((l) => available(l.uri)).map((l, i) => ({ ...l, level: i }));
+  const imposter = asset.imposter && available(asset.imposter.baseColor.uri) && (asset.imposter.normal === null || available(asset.imposter.normal.uri)) ? asset.imposter : null;
+  const last = lods[lods.length - 1];
+  if (asset.imposter && imposter === null && last) lods[lods.length - 1] = { ...last, minScreenHeight: asset.imposter.minScreenHeight };
+  return { lods, imposter: lods.length > 0 ? imposter : null };
+}
+
+/**
+ * Le catalogue sans ses fichiers N2 : ce qu'un client sans téléchargement (le Studio, jusqu'à l'étape 6)
+ * peut afficher. Chaque asset garde ses niveaux N0 (repli), chaque matériau ses aperçus N0 et ses seules
+ * versions complètes hors N2.
+ */
+export function withoutN2(catalog: CatalogSnapshot): CatalogSnapshot {
+  const assets = catalog.assets.map((a): AssetManifest => ({ ...a, ...availableChain(a, (uri) => !isStarterN2Uri(uri)) }));
+  const materials = catalog.materials.map((m): MaterialDef => {
+    if (!m.files) return m;
+    const files: NonNullable<MaterialDef["files"]> = {};
+    for (const map of Object.keys(m.files) as Array<keyof NonNullable<MaterialDef["files"]>>) {
+      const full = (m.files[map]?.full ?? []).filter((f) => !isStarterN2Uri(f.uri));
+      if (full.length > 0) files[map] = { full };
+    }
+    const { files: _dropped, ...rest } = m;
+    return Object.keys(files).length > 0 ? { ...rest, files } : rest;
+  });
+  return { ...catalog, assets, materials };
+}
 
 /** URI d'un fichier du socle. */
 export const starterFileUri = (path: string): string => `${STARTER_FILE_SCHEME}${path}`;

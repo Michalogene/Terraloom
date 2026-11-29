@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { STARTER_CATALOG, STARTER_FILES } from "@terraloom/starter-catalog";
+import { STARTER_CATALOG, STARTER_FILES, withoutN2 } from "@terraloom/starter-catalog";
 import { STARTER_FILES_ROUTE, isStarterUri, starterFileUrl, studioFetchBytes } from "./files";
 import { STARTER_FILES_DIR, starterFileParams, starterFileResponse } from "./serve";
 
@@ -11,9 +11,11 @@ const ANY_PATH = Object.keys(STARTER_FILES).sort()[0]!;
 
 describe("fichiers du catalogue de départ servis par le site", () => {
   it("chaque URI du socle a une adresse sous /catalog-files ; une URI inconnue n'en a pas", () => {
+    // Catalogue servi par le site : sans les fichiers N2 (releases GitHub), voir `loader.ts`.
+    const served = withoutN2(STARTER_CATALOG);
     const uris = [
-      ...STARTER_CATALOG.assets.flatMap((a) => a.lods.map((l) => l.uri)),
-      ...STARTER_CATALOG.materials.flatMap((m) => Object.values(m.maps).filter((u): u is string => u !== null)),
+      ...served.assets.flatMap((a) => a.lods.map((l) => l.uri)),
+      ...served.materials.flatMap((m) => Object.values(m.maps).filter((u): u is string => u !== null)),
     ];
     expect(uris.length).toBeGreaterThan(0);
     for (const uri of uris) {

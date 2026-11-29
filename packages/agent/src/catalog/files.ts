@@ -14,6 +14,7 @@ import { isStarterFileUri } from "@terraloom/starter-catalog";
 import { TerraloomError } from "../errors";
 import { download, safeUrl, sha256 } from "../io/http";
 import type { ContentCache } from "./cache";
+import { isN2Url, n2Redirect } from "./n2";
 import { readStarterFile } from "./starter-files";
 
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -47,8 +48,8 @@ export function createFileFetcher(
     for (const l of a.lods) remember(l.uri, l.sha256);
     for (const map of [a.imposter?.baseColor, a.imposter?.normal]) if (map) remember(map.uri, map.sha256);
   }
-  // Versions complètes des textures retenues (`resolveTextures`) : ces URL exactes, et elles seules,
-  // sont admises hors de l'origine du catalogue, pour l'empreinte annoncée.
+  // Versions complètes des textures retenues (`resolveTextures`) et fichiers N2 des assets (`resolveAssets`) :
+  // ces URL exactes, et elles seules, sont admises hors de l'origine du catalogue, pour l'empreinte annoncée.
   const textures = options.textures ?? new Map<string, string>();
   for (const [uri, hash] of textures) known.set(uri, hash);
   const fetchBytes: FetchBytes = async (raw, signal) => {
@@ -63,7 +64,7 @@ export function createFileFetcher(
     if (!url || !(origins.has(url.origin) || textures.has(raw))) throw new TerraloomError("catalog.url_invalid", "fichier du catalogue hébergé hors de l'origine autorisée");
     const expected = known.get(raw) ?? null;
     const cached = expected ? options.cache.get(expected) : null;
-    const data = cached ?? (await download(url, { fetchImpl: options.fetchImpl, maxBytes: MAX_FILE_BYTES, timeoutMs: options.timeoutMs, signal }));
+    const data = cached ?? (await download(url, { fetchImpl: options.fetchImpl, maxBytes: MAX_FILE_BYTES, timeoutMs: options.timeoutMs, signal, redirects: isN2Url(raw) ? n2Redirect : undefined }));
     const actual = sha256(data);
     const fragment = /\.([0-9a-f]{16})\.[a-z0-9]{1,8}$/.exec(url.pathname)?.[1] ?? null;
     if ((expected && actual !== expected) || (fragment && !actual.startsWith(fragment)))

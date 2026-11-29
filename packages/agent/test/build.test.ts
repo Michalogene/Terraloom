@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ASSET_STANDARD, type AssetManifest } from "@terraloom/contracts";
 import { readWorldPackage } from "@terraloom/exporters";
-import { STARTER_CATALOG } from "@terraloom/starter-catalog";
+import { STARTER_CATALOG, STARTER_N2_PREFIX } from "@terraloom/starter-catalog";
 import { sha256Hex } from "@terraloom/world-solver";
 import { pluginState } from "../src/godot/project";
 import { LOCK_FILE } from "../src/index";
@@ -217,14 +217,18 @@ describe("build — fichiers livrés avec le catalogue de départ", () => {
 
   it("embarque les GLB et textures du socle, vérifiés, sans aucun réseau", async () => {
     const dir = tempDir();
-    const r = success<BuildData & { package: { catalogFiles: { builtin: number } } }>(await build(dir, { create: true }));
+    const r = success<BuildData & { package: { catalogFiles: { builtin: number }; assets: { fallbacks: Array<{ assetId: string; reason: string }> } } }>(await build(dir, { create: true }));
     expect(r.data.package.catalogFiles).toMatchObject({ unverified: 0, fromCache: 0 });
     expect(r.data.package.catalogFiles.builtin).toBeGreaterThan(0);
     expect(r.data.package.catalogFiles.builtin).toBe(r.data.package.catalogFiles.verified);
     const pack = readWorldPackage(new Uint8Array(readFileSync(join(dir, "terraloom/worlds/petit-val.tlw"))));
     const oak = pack.manifest.assets.find((a) => a.id === "starter.tree.oak");
-    expect(oak?.lods.map((l) => l.uri)).toEqual(["assets/starter.tree.oak/lod0.glb", "assets/starter.tree.oak/lod1.glb", "assets/starter.tree.oak/lod2.glb"]);
-    expect(oak?.imposter?.baseColor.uri).toBe("assets/starter.tree.oak/imposter_baseColor.png");
+    // Sans réseau, les niveaux N2 (GitHub Releases) manquent : le chêne garde son LOD2 livré avec
+    // Terraloom (N0), renuméroté LOD0 et visible aussi loin que l'imposteur qu'il remplace (lot 3C-1).
+    expect(oak?.lods.map((l) => [l.uri, l.minScreenHeight])).toEqual([["assets/starter.tree.oak/lod0.glb", 0]]);
+    expect(oak?.imposter ?? null).toBeNull();
+    expect(r.data.package.assets.fallbacks).toContainEqual({ assetId: "starter.tree.oak", reason: "catalog.unreachable" });
+    expect(r.notices.join(" ")).toContain("version légère livrée avec Terraloom");
     expect(oak?.materialBindings).toEqual([
       { slot: "bark.rough", materialId: "bark.oak.rough", uvMode: "metric" },
       { slot: "foliage.broadleaf", materialId: "foliage.broadleaf.green", uvMode: "atlas" },
@@ -232,8 +236,8 @@ describe("build — fichiers livrés avec le catalogue de départ", () => {
     const meadow = pack.manifest.materials.find((m) => m.id === "ground.grass.meadow");
     // Sans réseau : les aperçus N0 du socle (lot 3A, JPEG).
     expect(meadow?.maps).toMatchObject({ baseColor: "materials/ground.grass.meadow/baseColor.jpg", orm: "materials/ground.grass.meadow/orm.jpg" });
-    for (const path of ["assets/starter.tree.oak/lod0.glb", "materials/ground.grass.meadow/normal.jpg"])
-      expect(sha256Hex(pack.files.get(path)!)).toBe(sha256Hex(new Uint8Array(readFileSync(join(REPO_FILES, path)))));
+    for (const [path, repo] of [["assets/starter.tree.oak/lod0.glb", "assets/starter.tree.oak/lod2.glb"], ["materials/ground.grass.meadow/normal.jpg", "materials/ground.grass.meadow/normal.jpg"]] as const)
+      expect(sha256Hex(pack.files.get(path)!)).toBe(sha256Hex(new Uint8Array(readFileSync(join(REPO_FILES, repo)))));
   });
 
   it("refuse un fichier du socle modifié ou absent, et n'écrit rien", async () => {
@@ -254,16 +258,25 @@ const GODOT = process.env.TERRALOOM_GODOT?.trim();
 describe.skipIf(!GODOT)("build — import réel dans Godot", () => {
   it("le projet créé s'importe, et la scène d'ouverture instancie le monde", { timeout: 240_000 }, async () => {
     const dir = tempDir("godot");
-    success(await build(dir, { create: true }));
+    // Fichiers N2 (lot 3C-1) servis comme par GitHub Releases quand ils sont construits (dossier hors de Git) ;
+    // le reste du réseau est coupé (textures N1 : aperçus N0).
+    const n2Dir = join(import.meta.dirname, "../../starter-catalog/n2");
+    const haveN2 = existsSync(n2Dir);
+    const n2Fetch: typeof fetch = (input) => {
+      const url = String(input);
+      if (!url.startsWith(STARTER_N2_PREFIX)) return Promise.reject(new Error(`hors ligne : ${url}`));
+      return Promise.resolve(new Response(new Uint8Array(readFileSync(join(n2Dir, url.slice(url.lastIndexOf("/") + 1))))));
+    };
+    success(await build(dir, { create: true }, haveN2 ? { fetchImpl: n2Fetch } : {}));
     const run = (args: string[]) => spawnSync(GODOT as string, ["--headless", "--path", dir, ...args], { encoding: "utf8", timeout: 200_000 });
     const imported = run(["--import"]);
     expect(`${imported.stdout}${imported.stderr}`).toContain("importé en");
     writeFileSync(join(dir, "check.gd"), readFileSync(join(import.meta.dirname, "godot-check.gd")));
     const checked = run(["-s", "res://check.gd"]);
     expect(checked.stdout).toMatch(/TERRAIN=true CAMERA=true LOTS=[1-9]/);
-    // Fichiers du socle rendus : imposteur du chêne, feuillage en découpe alpha double face, sol
-    // texturé, même après un import sans interface (textures 2D, enregistrables).
-    expect(checked.stdout).toMatch(/IMPOSTERS=[1-9]\d* FOLIAGE=true GROUND=true/);
+    // Fichiers du socle rendus : imposteur du chêne (N2 ; sans eux, repli N0 sans imposteur), feuillage en
+    // découpe alpha double face, sol texturé, même après un import sans interface (textures 2D, enregistrables).
+    expect(checked.stdout).toMatch(haveN2 ? /IMPOSTERS=[1-9]\d* FOLIAGE=true GROUND=true/ : /IMPOSTERS=0 FOLIAGE=true GROUND=true/);
     rmSync(join(dir, ".godot"), { recursive: true, force: true });
   });
 });

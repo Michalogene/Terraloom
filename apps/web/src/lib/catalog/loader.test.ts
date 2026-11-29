@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CatalogSnapshotSchema, type CatalogSnapshot } from "@terraloom/contracts";
 import { MOCK_CATALOG } from "@terraloom/contracts/mocks";
-import { STARTER_CATALOG, STARTER_VERSION } from "@terraloom/starter-catalog";
+import { STARTER_CATALOG, STARTER_VERSION, withoutN2 } from "@terraloom/starter-catalog";
 import { loadCatalog, parseCatalogLeniently, resetCatalogCache, resolveCatalogUrl } from "./loader";
 
 const URL_LATEST = "https://cdn.example/data/catalog/latest.json";
@@ -40,7 +40,7 @@ describe("chargeur du catalogue", () => {
     const { fetchImpl, seen } = cdn({});
     const r = await loadCatalog({ env: {}, fetchImpl });
     expect(r).toMatchObject({ origin: "starter", notice: null, exact: true });
-    expect(r.catalog).toBe(STARTER_CATALOG);
+    expect(r.catalog).toEqual(withoutN2(STARTER_CATALOG));
     expect(seen).toEqual([]);
   });
 
@@ -70,7 +70,7 @@ describe("chargeur du catalogue", () => {
     ["liste au lieu d'un objet", []],
   ])("%s : catalogue de départ et message, jamais d'exception", async (_label, body) => {
     const r = await loadCatalog({ env, fetchImpl: cdn({ [URL_LATEST]: body }).fetchImpl });
-    expect(r.catalog).toBe(STARTER_CATALOG);
+    expect(r.catalog).toEqual(withoutN2(STARTER_CATALOG));
     expect(r.notice).toMatch(/injoignable/);
   });
 
@@ -103,7 +103,7 @@ describe("chargeur du catalogue", () => {
       const { fetchImpl } = cdn({ [URL_LATEST]: newer, [versioned]: published });
       const starter = await loadCatalog({ env, fetchImpl, version: STARTER_VERSION });
       expect(starter).toMatchObject({ exact: true, notice: null });
-      expect(starter.catalog).toBe(STARTER_CATALOG);
+      expect(starter.catalog).toEqual(withoutN2(STARTER_CATALOG));
       const alone = await loadCatalog({ env, fetchImpl, version: "a1b2c3" });
       expect(alone).toMatchObject({ exact: true, notice: null });
       expect(alone.catalog.version).toBe("a1b2c3");

@@ -14,8 +14,19 @@
  *   --tree              l'arbre par le pipeline du blender-sdk en Python pur (LOD stricts, imposteur
  *                       échantillonnant l'atlas de feuilles et l'écorce) ;
  *   --cover             les maillages du couvert de sol (`cover-meshes.ts`, géométrie générée) ;
- *   toujours            réécrit `src/files.generated.ts` : taille et SHA-256 de chaque fichier, et les
+ *   --models <dossier>  les SCANS de modèles (lot 3C, `MODEL_SCANS`) : glTF 1K de Poly Haven téléchargés dans
+ *                       <dossier> (hors du dépôt) et épinglés (URL, taille, SHA-256 dans `src/models.generated.ts` ;
+ *                       un fichier changé chez l'éditeur arrête le script), normalisés par Blender 4.5 LTS
+ *                       (`TERRALOOM_BLENDER`, module `ingest.py` du blender-sdk) ; textures du scan en N1 chez
+ *                       l'éditeur (JPG 1K et 2K) avec des aperçus N0 de 256 px ;
+ *   --n2                range en N2 ce que le socle embarquait faute de mieux (LOD0, LOD1 et imposteur du chêne,
+ *                       atlas de rameau 1K) et laisse en N0 un aperçu de 512 px de l'atlas ;
+ *   toujours            réécrit `src/files.generated.ts` : taille et SHA-256 de chaque fichier N0 (`files/`) et
+ *                       N2 (`n2/`, ignoré par Git : c'est la source de la release `STARTER_N2_RELEASE`), et les
  *                       parties des manifestes produites par le pipeline (`files/assets/<id>/asset.json`).
+ *
+ * Niveaux d'un asset construit (ARCHITECTURE.md §2.4) : ses LOD lourds et son imposteur en N2, son DERNIER
+ * niveau maillé en N0 (repli hors ligne, `N0_MAX_BYTES` au plus pour un scan).
  *
  * Les fichiers commités font foi : les reconstruire ailleurs (autre Python, autre zlib, autre encodeur
  * JPEG) peut changer leurs octets, donc l'empreinte du catalogue et `STARTER_VERSION`. `verify` ne lance
@@ -23,12 +34,14 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ASSET_STANDARD, AssetManifestSchema, type AssetManifest, type TextureFile } from "@terraloom/contracts";
+import { ASSET_STANDARD, AssetManifestSchema, type AssetManifest, type LodLevel, type TextureFile } from "@terraloom/contracts";
 import { decodePng, encodePng } from "@terraloom/exporters";
+import { STARTER_N2_PREFIX, STARTER_N2_RELEASE } from "../src/files";
+import { STARTER_MODEL_SOURCES } from "../src/models.generated";
 import { COVER_ASSETS, encodeGlb } from "./cover-meshes";
 import { decodeJpeg, downsample, encodeJpeg, meanLinear, readZip, type MapKind, type Raster } from "./images";
 import { composeLeafAtlas } from "./leaf-atlas";
@@ -37,7 +50,13 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const FILES = join(ROOT, "files");
 const GENERATED = join(ROOT, "src/files.generated.ts");
 const SOURCES_GENERATED = join(ROOT, "src/sources.generated.ts");
+const MODELS_GENERATED = join(ROOT, "src/models.generated.ts");
+/** Fichiers N2 : source de la release, hors de Git (`.gitignore` du paquet). */
+const N2 = join(ROOT, "n2");
 const SDK_PYTHON = resolve(ROOT, "../blender-sdk/python");
+const INGEST_PY = join(SDK_PYTHON, "terraloom_blender/ingest.py");
+/** Plafond du repli N0 d'un scan (dernier niveau maillé), contrôlé aussi par les tests du socle. */
+const N0_MAX_BYTES = 48 * 1024;
 const SCHEME = "terraloom-starter:";
 /** Identifiant envoyé aux éditeurs (Poly Haven demande un User-Agent propre au logiciel). */
 const USER_AGENT = "terraloom-starter-build";
@@ -51,6 +70,8 @@ interface BuiltSpec {
   recipe: NonNullable<AssetManifest["recipe"]>;
   /** Textures de matériaux échantillonnées par l'imposteur : classe PBR de l'emplacement -> fichier de `files/`. */
   textures: Record<string, string>;
+  /** Niveau gardé en N0 (repli hors ligne) ; les autres niveaux et l'imposteur vont en N2. */
+  n0Level: number;
 }
 
 const BUILT: BuiltSpec[] = [
@@ -60,8 +81,45 @@ const BUILT: BuiltSpec[] = [
     category: "vegetation_tree",
     recipe: { recipeVersion: 1, generatorId: "veg.tree_broadleaf", generatorVersion: 1, seed: 7, params: { heightM: 12, crownRadiusM: 4.5, trunkRadiusM: 0.35, branchLevels: 3, leafDensity: 1 } },
     textures: { "foliage.broadleaf": "materials/foliage.broadleaf.green/baseColor.png", "bark.rough": "materials/bark.oak.rough/baseColor.jpg" },
+    n0Level: 2,
   },
 ];
+
+/** Nom d'un fichier N2 d'asset dans la release (une release n'a pas de dossiers). */
+const n2Name = (assetId: string, file: string): string => `${assetId}.${file}`;
+
+/** Textures composées par Terraloom publiées en N2 (version complète) ; l'aperçu reste en N0. */
+const N2_TEXTURES: Array<{ materialId: string; map: "baseColor" | "normal" | "orm"; name: string; resolutionPx: number; n0: string }> = [
+  { materialId: "foliage.broadleaf.green", map: "baseColor", name: "foliage.broadleaf.green.baseColor.png", resolutionPx: 1024, n0: "materials/foliage.broadleaf.green/baseColor.png" },
+  { materialId: "foliage.broadleaf.green", map: "normal", name: "foliage.broadleaf.green.normal.jpg", resolutionPx: 1024, n0: "materials/foliage.broadleaf.green/normal.jpg" },
+  { materialId: "foliage.broadleaf.green", map: "orm", name: "foliage.broadleaf.green.orm.jpg", resolutionPx: 1024, n0: "materials/foliage.broadleaf.green/orm.jpg" },
+];
+
+/**
+ * Scans de modèles (lot 3C) : glTF Poly Haven (CC0) normalisés par `ingest.py`. Un emplacement par scan,
+ * UV d'origine (« atlas »), matériau dédié dont les textures restent celles de l'éditeur (N1).
+ */
+interface ModelScan {
+  assetId: string;
+  slug: string;
+  /** Objets retenus dans le glTF (un fichier Poly Haven peut en porter plusieurs variantes). */
+  objects: string[] | null;
+  category: AssetManifest["category"];
+  slot: string;
+  kind: "solid" | "foliage";
+  materialId: string;
+  maps: Partial<Record<MapName, string>>;
+}
+const MODEL_SCANS: ModelScan[] = [
+  { assetId: "starter.rock.boulder", slug: "boulder_01", objects: null, category: "rock", slot: "rock.boulder", kind: "solid", materialId: "rock.scan.boulder_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
+  { assetId: "starter.deadwood.stump", slug: "tree_stump_01", objects: null, category: "prop", slot: "bark.stump", kind: "solid", materialId: "bark.scan.tree_stump_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
+  { assetId: "starter.deadwood.trunk", slug: "dead_tree_trunk", objects: null, category: "prop", slot: "bark.deadwood", kind: "solid", materialId: "bark.scan.dead_tree_trunk", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
+  { assetId: "starter.bush.shrub_02", slug: "shrub_02", objects: ["shrub_02_a"], category: "vegetation_bush", slot: "foliage.shrub", kind: "foliage", materialId: "foliage.scan.shrub_02", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm", opacity: "alpha" } },
+];
+/** Aperçus N0 des textures de modèles : la couleur et la couverture en 256 px, les normales et l'ORM en 128 px
+ * (plafond de 96 Ko par matériau, testé), JPG de qualité `MODEL_PREVIEW_QUALITY`. */
+const MODEL_PREVIEW_PX: Record<MapName, number> = { baseColor: 256, opacity: 256, normal: 128, orm: 128 };
+const MODEL_PREVIEW_QUALITY = 85;
 
 // ---------- utilitaires ----------
 
@@ -271,8 +329,12 @@ function buildTrees(): void {
       python(["-m", "terraloom_blender.runtime", "--dry-run", join(work, "recipe.json"), join(work, "out"), "--asset", join(work, "asset.json"), "--no-thumbnails", "--textures", textures]);
       const target = join(FILES, "assets", spec.id);
       rmSync(target, { recursive: true, force: true });
+      clearN2(spec.id);
       for (const name of readdirSync(join(work, "out")).sort()) {
-        if (/^lod\d\.glb$|^imposter_(?:baseColor|normal)\.png$/.test(name)) write(join(target, name), readFileSync(join(work, "out", name)));
+        if (!/^lod\d\.glb$|^imposter_(?:baseColor|normal)\.png$/.test(name)) continue;
+        const data = readFileSync(join(work, "out", name));
+        if (name === `lod${spec.n0Level}.glb`) write(join(target, name), data);
+        else write(join(N2, n2Name(spec.id, name)), data);
       }
       write(join(target, "asset.json"), readFileSync(join(work, "out/manifest.json")));
       const report = JSON.parse(readFileSync(join(work, "out/build.json"), "utf8")) as { pipeline: { lods: Array<{ triangles: number }> } };
@@ -281,6 +343,201 @@ function buildTrees(): void {
       rmSync(work, { recursive: true, force: true });
     }
   }
+}
+
+/** Retire les fichiers N2 d'un asset (avant de les reconstruire). */
+function clearN2(assetId: string): void {
+  if (!existsSync(N2)) return;
+  for (const name of readdirSync(N2)) if (name.startsWith(`${assetId}.`)) rmSync(join(N2, name));
+}
+
+// ---------- N2 : ce que le socle embarquait faute de mieux ----------
+
+/**
+ * Range en N2 les fichiers lourds déjà construits (sans les reconstruire : leurs octets font foi) :
+ * niveaux non N0 et imposteur des arbres, atlas de rameau 1K (l'aperçu de 512 px reste en N0).
+ */
+function migrateToN2(): void {
+  mkdirSync(N2, { recursive: true });
+  for (const spec of BUILT) {
+    const dir = join(FILES, "assets", spec.id);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).sort()) {
+      if (!/^lod\d\.glb$|^imposter_(?:baseColor|normal)\.png$/.test(name) || name === `lod${spec.n0Level}.glb`) continue;
+      renameSync(join(dir, name), join(N2, n2Name(spec.id, name)));
+      console.log(`N2 : ${spec.id}/${name}`);
+    }
+  }
+  for (const t of N2_TEXTURES) {
+    const source = join(FILES, t.n0);
+    if (!existsSync(source)) continue;
+    const bytes = new Uint8Array(readFileSync(source));
+    const png = t.name.endsWith(".png");
+    const full: Raster = png
+      ? (() => {
+          const d = decodePng(bytes);
+          return { width: d.width, height: d.height, channels: d.channels as Raster["channels"], data: d.data };
+        })()
+      : decodeJpeg(bytes, 3);
+    if (full.width !== t.resolutionPx) continue; // déjà ramené à l'aperçu
+    renameSync(source, join(N2, t.name));
+    const preview = downsample(full, full.width / PREVIEW_PX, MAP_KIND[t.map]);
+    write(source, png ? encodePng(asPng(preview), { level: 9 }) : encodeJpeg(preview, PREVIEW_QUALITY));
+    console.log(`N2 : ${t.name} ; aperçu N0 de ${PREVIEW_PX} px`);
+  }
+}
+
+// ---------- scans de modèles (lot 3C) ----------
+
+interface SourceFile {
+  uri: string;
+  sha256: string;
+  bytes: number;
+}
+
+/** Chemin relatif sûr d'un fichier annexe d'un glTF (tampon, image). */
+const SAFE_REL = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\.(?:bin|jpg|png)$/;
+
+interface IngestReport {
+  metricsHash: string;
+  bounds: { min: [number, number, number]; max: [number, number, number] };
+  lods: Array<{ level: number; file: string; triangles: number; bytes: number; sha256: string }>;
+  n0Level: number;
+  imposter: null | { views: number; columns: number; framePx: number; sizeM: [number, number] };
+  collision: { type: string };
+  source: { triangles: number };
+}
+
+async function buildModels(dir: string): Promise<void> {
+  const blender = process.env.TERRALOOM_BLENDER?.trim();
+  if (!blender) throw new Error("--models : TERRALOOM_BLENDER doit désigner l'exécutable de Blender 4.5 LTS");
+  const sources: Record<string, { slug: string; files: SourceFile[] }> = {};
+  const index: Record<string, Partial<Record<MapName, TextureFile[]>>> = {};
+  const means: Record<string, [number, number, number]> = {};
+  for (const scan of MODEL_SCANS) {
+    const local = join(dir, "models", scan.slug);
+    // 1. le glTF 1K et ses annexes, épinglés
+    const base = `https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${scan.slug}/`;
+    const gltfName = `${scan.slug}_1k.gltf`;
+    const gltf = await fetchOnce(local, gltfName, base + gltfName);
+    const doc = JSON.parse(new TextDecoder().decode(gltf)) as { buffers?: Array<{ uri?: string }>; images?: Array<{ uri?: string }> };
+    const files: SourceFile[] = [{ uri: base + gltfName, sha256: sha256(gltf), bytes: gltf.byteLength }];
+    const rels = [...(doc.buffers ?? []), ...(doc.images ?? [])].map((x) => x.uri).filter((u): u is string => typeof u === "string");
+    for (const rel of rels) {
+      if (!SAFE_REL.test(rel) || rel.split("/").includes("..")) throw new Error(`${gltfName} : annexe refusée « ${rel} »`);
+      const data = await fetchOnce(local, rel, base + rel);
+      files.push({ uri: base + rel, sha256: sha256(data), bytes: data.byteLength });
+    }
+    const pinned = Object.hasOwn(STARTER_MODEL_SOURCES, scan.assetId) ? STARTER_MODEL_SOURCES[scan.assetId] : undefined;
+    for (const f of files) {
+      const before = pinned?.files.find((x) => x.uri === f.uri);
+      if (before && (before.sha256 !== f.sha256 || before.bytes !== f.bytes))
+        throw new Error(`${f.uri} : le fichier a changé chez l'éditeur (épinglé ${before.sha256}, reçu ${f.sha256})`);
+    }
+    sources[scan.assetId] = { slug: scan.slug, files };
+
+    // 2. textures du scan : N1 chez l'éditeur, aperçus N0 de 256 px
+    const out = join(FILES, "materials", scan.materialId);
+    rmSync(out, { recursive: true, force: true });
+    const entry: Partial<Record<MapName, TextureFile[]>> = {};
+    index[scan.materialId] = entry;
+    const previews: Partial<Record<MapName, Raster>> = {};
+    let opacityPath: string | null = null;
+    for (const map of Object.keys(scan.maps) as MapName[]) {
+      const suffix = scan.maps[map] as string;
+      const versions: TextureFile[] = [];
+      let full: Uint8Array | null = null;
+      for (const px of RESOLUTIONS) {
+        const url = polyhavenModelUrl(scan.slug, suffix, "jpg", px);
+        const name = url.slice(url.lastIndexOf("/") + 1);
+        const data = await fetchOnce(local, name, url);
+        versions.push({ uri: url, sha256: sha256(data), bytes: data.byteLength, resolutionPx: px });
+        if (px === 2048) full = data;
+        if (px === 1024 && map === "opacity") opacityPath = join(local, name);
+      }
+      entry[map] = versions;
+      if (full === null) throw new Error(`${scan.slug} ${map} : version 2K absente`);
+      const decoded = decodeScan(full, "jpg", map === "opacity" ? 1 : 3);
+      if (decoded.width !== 2048 || decoded.height !== 2048) throw new Error(`${scan.slug} ${map} : 2048 × 2048 attendu`);
+      const preview = downsample(decoded, decoded.width / MODEL_PREVIEW_PX[map], MAP_KIND[map]);
+      previews[map] = preview;
+      if (map === "opacity") write(join(out, "opacity.png"), encodePng(asPng(preview), { level: 9 }));
+      else write(join(out, `${map}.jpg`), encodeJpeg(preview, MODEL_PREVIEW_QUALITY));
+    }
+    const color = previews.baseColor!;
+    const opacity = previews.opacity;
+    const rgba = new Uint8Array(color.width * color.height * 4);
+    for (let i = 0; i < color.width * color.height; i++) {
+      rgba[i * 4] = color.data[i * 3] as number;
+      rgba[i * 4 + 1] = color.data[i * 3 + 1] as number;
+      rgba[i * 4 + 2] = color.data[i * 3 + 2] as number;
+      rgba[i * 4 + 3] = opacity ? (opacity.data[i] as number) : 255;
+    }
+    means[scan.materialId] = meanLinear({ width: color.width, height: color.height, channels: 4, data: rgba });
+
+    // 3. normalisation par Blender
+    const work = mkdtempSync(join(tmpdir(), "terraloom-ingest-"));
+    try {
+      const diffRel = rels.find((r) => /_diff_1k\.(?:jpg|png)$/.test(r));
+      const spec = {
+        assetId: scan.assetId,
+        category: scan.category,
+        source: join(local, gltfName),
+        objects: scan.objects,
+        slots: [{ slot: scan.slot, kind: scan.kind, baseColor: diffRel ? join(local, diffRel) : null, opacity: opacityPath }],
+        materialSlots: {},
+        n0MaxBytes: N0_MAX_BYTES,
+      };
+      writeFileSync(join(work, "spec.json"), JSON.stringify(spec));
+      const r = spawnSync(blender, ["--background", "--factory-startup", "--python", INGEST_PY, "--", join(work, "spec.json"), join(work, "out")], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`ingest ${scan.assetId} : code ${r.status}\n${r.stdout.slice(-3000)}${r.stderr.slice(-3000)}`);
+      const report = JSON.parse(readFileSync(join(work, "out/ingest.json"), "utf8")) as IngestReport;
+      const target = join(FILES, "assets", scan.assetId);
+      rmSync(target, { recursive: true, force: true });
+      clearN2(scan.assetId);
+      for (const l of report.lods) {
+        const data = readFileSync(join(work, "out", l.file));
+        if (l.level === report.n0Level) write(join(target, l.file), data);
+        else write(join(N2, n2Name(scan.assetId, l.file)), data);
+      }
+      if (report.imposter) for (const name of ["imposter_baseColor.png", "imposter_normal.png"]) write(join(N2, n2Name(scan.assetId, name)), readFileSync(join(work, "out", name)));
+      write(
+        join(target, "asset.json"),
+        JSON.stringify({
+          bounds: report.bounds,
+          lods: report.lods.map((l) => ({ level: l.level, triangles: l.triangles })),
+          n0Level: report.n0Level,
+          imposter: report.imposter,
+          metricsHash: report.metricsHash,
+          collision: report.collision.type,
+          source: { slug: scan.slug, triangles: report.source.triangles },
+        }),
+      );
+      console.log(`scan : ${scan.assetId} (${scan.slug}) ${report.source.triangles} -> ${report.lods.map((l) => l.triangles).join(" -> ")} triangles, N0 = LOD${report.n0Level}`);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+  const json = (v: unknown): string => JSON.stringify(v, null, 2);
+  const round = (c: [number, number, number]) => c.map((v) => Math.round(v * 1000) / 1000);
+  write(
+    MODELS_GENERATED,
+    `/**
+ * GÉNÉRÉ par \`npm --prefix packages run starter:files -- --models <dossier>\` (starter-catalog/scripts/build-files.ts).
+ * Ne pas modifier à la main : relancer le script.
+ */
+import type { TextureFile } from "@terraloom/contracts";
+
+/** Sources épinglées des scans de modèles (glTF 1K et ses annexes, tels que l'éditeur les publie). */
+export const STARTER_MODEL_SOURCES: Readonly<Record<string, { slug: string; files: ReadonlyArray<{ uri: string; sha256: string; bytes: number }> }>> = ${json(sources)};
+
+/** Versions complètes (N1) des textures des scans de modèles : matériau -> carte -> versions. */
+export const STARTER_MODEL_SCAN_FILES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm" | "opacity", readonly TextureFile[]>>>>> = ${json(index)};
+
+/** Couleur moyenne linéaire de chaque aperçu de couleur (couleur de secours du matériau). */
+export const STARTER_MODEL_SCAN_MEANS: Readonly<Record<string, readonly [number, number, number]>> = ${json(Object.fromEntries(Object.entries(means).map(([k, v]) => [k, round(v)])))};
+`,
+  );
 }
 
 // ---------- couvert de sol ----------
@@ -313,6 +570,8 @@ function walk(dir: string): string[] {
 
 const SAFE_PATH = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\.(?:glb|png|jpg)$/;
 
+const SAFE_N2 = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:glb|png|jpg)$/;
+
 function writeIndex(): void {
   const index: Record<string, { bytes: number; sha256: string }> = {};
   const paths = existsSync(FILES) ? walk(FILES).map((p) => relative(FILES, p).split("\\").join("/")).sort() : [];
@@ -322,32 +581,74 @@ function writeIndex(): void {
     const data = new Uint8Array(readFileSync(join(FILES, path)));
     index[path] = { bytes: data.byteLength, sha256: sha256(data) };
   }
+  const n2: Record<string, { bytes: number; sha256: string }> = {};
+  for (const name of existsSync(N2) ? readdirSync(N2).sort() : []) {
+    if (!SAFE_N2.test(name)) throw new Error(`nom de fichier refusé dans n2/ : ${name}`);
+    const data = new Uint8Array(readFileSync(join(N2, name)));
+    n2[name] = { bytes: data.byteLength, sha256: sha256(data) };
+  }
   const uri = (path: string): string => {
     if (!(path in index)) throw new Error(`fichier absent de l'index : ${path}`);
     return `${SCHEME}${path}`;
+  };
+  const n2Uri = (name: string): string => `${STARTER_N2_PREFIX}${STARTER_N2_RELEASE}/${name}`;
+  /** Fichier d'un asset : en N0 s'il est dans `files/`, sinon en N2 (il doit alors être dans `n2/`). */
+  const located = (assetId: string, file: string): { uri: string; bytes: number; sha256: string } => {
+    const path = `assets/${assetId}/${file}`;
+    if (path in index) return { uri: uri(path), ...index[path]! };
+    const name = n2Name(assetId, file);
+    if (!(name in n2)) throw new Error(`${assetId}/${file} : ni dans files/ ni dans n2/ (lancer --n2, --tree ou --models)`);
+    return { uri: n2Uri(name), ...n2[name]! };
   };
   const built: Record<string, Pick<AssetManifest, "bounds" | "lods" | "imposter" | "recipe">> = {};
   for (const spec of BUILT) {
     const source = join(FILES, "assets", spec.id, "asset.json");
     if (!existsSync(source)) continue;
     const m = AssetManifestSchema.parse(JSON.parse(readFileSync(source, "utf8")));
-    const file = (name: string) => `assets/${spec.id}/${name}`;
     built[spec.id] = {
       bounds: m.bounds,
-      lods: m.lods.map((l) => {
-        const path = file(`lod${l.level}.glb`);
-        return { ...l, uri: uri(path), bytes: index[path]!.bytes, sha256: index[path]!.sha256 };
-      }),
+      lods: m.lods.map((l) => ({ ...l, ...located(spec.id, `lod${l.level}.glb`) })),
       imposter:
         m.imposter === null
           ? null
           : {
               ...m.imposter,
-              baseColor: { uri: uri(file("imposter_baseColor.png")), ...index[file("imposter_baseColor.png")]! },
-              normal: m.imposter.normal === null ? null : { uri: uri(file("imposter_normal.png")), ...index[file("imposter_normal.png")]! },
+              baseColor: located(spec.id, "imposter_baseColor.png"),
+              normal: m.imposter.normal === null ? null : located(spec.id, "imposter_normal.png"),
             },
       recipe: m.recipe,
     };
+  }
+  for (const scan of MODEL_SCANS) {
+    const source = join(FILES, "assets", scan.assetId, "asset.json");
+    if (!existsSync(source)) continue;
+    const m = JSON.parse(readFileSync(source, "utf8")) as { bounds: AssetManifest["bounds"]; lods: Array<{ level: number; triangles: number }>; imposter: IngestReport["imposter"] };
+    built[scan.assetId] = {
+      bounds: m.bounds,
+      lods: m.lods.map(
+        (l): LodLevel => ({ level: l.level, triangles: l.triangles, minScreenHeight: ASSET_STANDARD.lodScreenHeights[l.level] as number, ...located(scan.assetId, `lod${l.level}.glb`) }),
+      ),
+      imposter:
+        m.imposter === null
+          ? null
+          : {
+              kind: "billboard",
+              views: m.imposter.views,
+              columns: m.imposter.columns,
+              framePx: m.imposter.framePx,
+              sizeM: m.imposter.sizeM,
+              minScreenHeight: 0,
+              baseColor: located(scan.assetId, "imposter_baseColor.png"),
+              normal: located(scan.assetId, "imposter_normal.png"),
+            },
+      recipe: null,
+    };
+  }
+  const n2Textures: Record<string, Partial<Record<"baseColor" | "normal" | "orm", TextureFile[]>>> = {};
+  for (const t of N2_TEXTURES) {
+    const f = n2[t.name];
+    if (!f) continue;
+    (n2Textures[t.materialId] ??= {})[t.map] = [{ uri: n2Uri(t.name), sha256: f.sha256, bytes: f.bytes, resolutionPx: t.resolutionPx }];
   }
   for (const spec of COVER_ASSETS) {
     const source = join(FILES, "assets", spec.id, "asset.json");
@@ -366,17 +667,24 @@ function writeIndex(): void {
  * GÉNÉRÉ par \`npm --prefix packages run starter:files\` (starter-catalog/scripts/build-files.ts).
  * Ne pas modifier à la main : relancer le script.
  */
-import type { AssetManifest } from "@terraloom/contracts";
+import type { AssetManifest, TextureFile } from "@terraloom/contracts";
 
 /** Chemin relatif à \`files/\` -> taille et SHA-256. */
 export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256: string }>> = ${json(index)};
 
+/** Fichiers N2 (\`n2/\`, release \`${STARTER_N2_RELEASE}\`) : nom -> taille et SHA-256. */
+export const STARTER_N2_INDEX: Readonly<Record<string, { bytes: number; sha256: string }>> = ${json(n2)};
+
 /** Parties d'un manifeste d'asset produites par le pipeline du blender-sdk, par identifiant d'asset. */
 export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "bounds" | "lods" | "imposter" | "recipe">>> = ${json(built)};
+
+/** Versions complètes (N2) de textures composées par Terraloom : matériau -> carte -> versions. */
+export const STARTER_N2_TEXTURES: Readonly<Record<string, Readonly<Partial<Record<"baseColor" | "normal" | "orm", readonly TextureFile[]>>>>> = ${json(n2Textures)};
 `;
   writeFileSync(GENERATED, text);
   const total = Object.values(index).reduce((s, f) => s + f.bytes, 0);
-  console.log(`index : ${paths.filter((p) => !p.endsWith("asset.json")).length} fichiers, ${(total / 1e6).toFixed(2)} Mo`);
+  const totalN2 = Object.values(n2).reduce((s, f) => s + f.bytes, 0);
+  console.log(`index : N0 ${paths.filter((p) => !p.endsWith("asset.json")).length} fichiers, ${(total / 1e6).toFixed(2)} Mo ; N2 ${Object.keys(n2).length} fichiers, ${(totalN2 / 1e6).toFixed(2)} Mo`);
 }
 
 // ---------- programme ----------
@@ -390,4 +698,11 @@ if (sourcesAt >= 0) {
 }
 if (args.includes("--tree")) buildTrees();
 if (args.includes("--cover")) buildCover();
+if (args.includes("--n2")) migrateToN2();
+const modelsAt = args.indexOf("--models");
+if (modelsAt >= 0) {
+  const dir = args[modelsAt + 1];
+  if (!dir) throw new Error("--models attend un dossier");
+  await buildModels(resolve(dir));
+}
 writeIndex();

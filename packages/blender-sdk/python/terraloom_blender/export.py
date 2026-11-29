@@ -138,14 +138,20 @@ def write_asset_glb(
     materials: Sequence[str],
     sockets: Sequence[Dict[str, Any]],
     extras: Dict[str, Any],
+    uv_modes: Optional[Sequence[str]] = None,
 ) -> Tuple[bytes, Dict[str, int]]:
-    """GLB d'un niveau de détail. Renvoie (octets, bilan : sommets et triangles exportés)."""
+    """GLB d'un niveau de détail. Renvoie (octets, bilan : sommets et triangles exportés).
+
+    ``uv_modes`` (un par emplacement) remplace le mode d'UV déduit de la classe PBR : un scan importé
+    (``ingest``) garde ses UV d'origine, en atlas, quelle que soit sa famille. La découpe alpha reste
+    réservée au feuillage."""
     key_index: Dict[Tuple[int, Tuple[float, ...]], int] = {}
     positions: List[float] = []
     normal_data: List[float] = []
     uv_data: List[float] = []
     per_slot: List[List[int]] = [[] for _ in materials]
-    atlas = [uv_mode(m) == "atlas" for m in materials]
+    masked = [uv_mode(m) == "atlas" for m in materials]
+    atlas = [mode == "atlas" for mode in uv_modes] if uv_modes is not None else masked
     for t, tri in enumerate(mesh.tris):
         flip = atlas[mesh.mats[t]]
         for k in range(3):
@@ -184,10 +190,10 @@ def write_asset_glb(
                 "metallicFactor": 1.0 if pbr_family(name) in ("metal", "iron", "gold") else 0.0,
                 "roughnessFactor": 0.4 if pbr_family(name) in ("metal", "iron", "gold", "glass") else 0.85,
             },
-            "doubleSided": bool(open_slots[slot] or atlas[slot]),
+            "doubleSided": bool(open_slots[slot] or masked[slot]),
             "extras": {"terraloom": {"pbrClass": name, "uvMode": "atlas" if atlas[slot] else "metric"}},
         }
-        if atlas[slot]:
+        if masked[slot]:
             entry["alphaMode"] = "MASK"
             entry["alphaCutoff"] = STANDARD["alphaCutoffDefault"]
         gl_materials.append(entry)

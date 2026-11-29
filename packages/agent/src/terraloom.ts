@@ -185,6 +185,8 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
       if (packed.textures.preview > 0)
         notices.push(`${packed.textures.preview} texture(s) restée(s) en aperçu (${[...new Set(packed.textures.fallbacks.map((f) => f.reason))].join(", ")}) : le monde est complet mais moins détaillé ; reconstruire une fois en ligne pour les versions complètes.`);
       if (packed.textures.sources.length > 0) notices.push(`Textures complètes : ${packed.textures.sources.join(", ")}, sous licence CC0.`);
+      if (packed.assets.reduced > 0)
+        notices.push(`${packed.assets.reduced} modèle(s) réduit(s) à leur version légère livrée avec Terraloom (${[...new Set(packed.assets.fallbacks.map((f) => f.reason))].join(", ")}) : reconstruire une fois en ligne pour les modèles complets (GitHub Releases, mis en cache).`);
       const kept = of("keep").filter((p) => !p.endsWith(".gdignore"));
       if (kept.length > 0) notices.push(`Conservé(s) tel(s) quel(s) : ${kept.join(", ")}. La caméra peut ne plus correspondre au nouveau monde ; pour le régénérer, avec l'accord de l'utilisateur, nommer ce chemin dans overwrite.`);
       if (!plan.pluginEnabled) notices.push("Le greffon n'est pas activé dans project.godot : avec l'accord de l'utilisateur, relancer avec enablePlugin, ou l'activer dans Projet > Paramètres du projet > Plugins. Sans lui, Godot n'importe pas le .tlw.");
@@ -193,7 +195,7 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
           godotProject: input.godotDir,
           scene: `res://${plan.paths.scene}`,
           world: `res://${plan.paths.tlw}`,
-          package: { bytes: packed.tlw.byteLength, files: packed.files, catalogFiles: packed.stats, textures: packed.textures },
+          package: { bytes: packed.tlw.byteLength, files: packed.files, catalogFiles: packed.stats, textures: packed.textures, assets: packed.assets },
           written: { created: of("create"), replaced: of("replace"), unchanged: of("identical").length, kept: of("keep"), lockCreated },
           pluginEnabled: plan.pluginEnabled,
           ...godotCommands(env, target.root.dir, plan.paths.scene),

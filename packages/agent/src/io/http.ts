@@ -1,6 +1,7 @@
 /**
- * Téléchargement borné : https (ou http vers la machine locale), sans redirection, taille et durée
- * limitées, sans cookie ni identifiant, sans aucune information sur l'utilisateur ou le projet.
+ * Téléchargement borné : https (ou http vers la machine locale), taille et durée limitées, sans cookie
+ * ni identifiant, sans aucune information sur l'utilisateur ou le projet. Aucune redirection n'est
+ * suivie, sauf vers les cibles qu'admet `redirects` (fichiers N2 : stockage de GitHub Releases).
  */
 import { createHash } from "node:crypto";
 import { TerraloomError } from "../errors";
@@ -13,7 +14,12 @@ export interface DownloadOptions {
   maxBytes: number;
   timeoutMs: number;
   signal?: AbortSignal | undefined;
+  /** Cibles de redirection admises (au plus `MAX_REDIRECTS`) ; sans lui, une redirection est une erreur. */
+  redirects?: ((target: URL) => boolean) | undefined;
 }
+
+const MAX_REDIRECTS = 4;
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /**
@@ -42,7 +48,16 @@ export async function download(url: URL, options: DownloadOptions): Promise<Uint
   const name = `${url.host}${url.pathname}`;
   const tooLarge = () => new TerraloomError("catalog.too_large", `${name} dépasse ${options.maxBytes} octets`);
   try {
-    const response = await options.fetchImpl(url, { signal, redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", headers: { "User-Agent": USER_AGENT } });
+    let current = url;
+    let response = await options.fetchImpl(current, { signal, redirect: options.redirects ? "manual" : "error", credentials: "omit", referrerPolicy: "no-referrer", headers: { "User-Agent": USER_AGENT } });
+    for (let hop = 0; options.redirects && REDIRECT_STATUS.has(response.status); hop++) {
+      await response.body?.cancel();
+      const location = response.headers.get("location");
+      const next = location === null || hop >= MAX_REDIRECTS ? null : safeUrl(new URL(location, current).href);
+      if (next === null || !options.redirects(next)) throw new TerraloomError("catalog.unreachable", `${name} : redirection refusée${next ? ` vers ${next.host}` : ""}`);
+      current = next;
+      response = await options.fetchImpl(current, { signal, redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", headers: { "User-Agent": USER_AGENT } });
+    }
     if (!response.ok) throw new TerraloomError("catalog.unreachable", `${name} : réponse HTTP ${response.status}`);
     if (Number(response.headers.get("content-length") ?? "0") > options.maxBytes) {
       await response.body?.cancel();
