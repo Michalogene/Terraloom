@@ -105,6 +105,6 @@ Importeur Godot : lit et contrôle les deux images (option `terrain/masques`), e
 
 ## 8. Banc réel et captures
 
-Banc Godot 4.7.2 sur la machine de référence, monde `46e30cb1194c` (solveur 0.4.0), 0 erreur : pire GPU moyen 22,2 ms (24,7 en P1), pire 99e centile 22,8 ms (26,6), 4 prises de vue sur 8 au-dessus de 16,6 ms (5 en P1). Captures réduites des prises 5 à 8 dans `captures/`, aux mêmes cadrages que `docs/p1/captures/`.
+Banc Godot 4.7.2 sur la machine de référence, monde `46e30cb1194c` (solveur 0.4.0), 0 erreur : pire GPU moyen 22,2 ms (24,7 en P1), pire 99e centile 22,8 ms (26,6), 4 prises de vue sur 8 au-dessus de 16,6 ms (5 en P1). Captures réduites des prises 5 à 8 dans `captures/`, aux mêmes cadrages que `docs/p1/captures/` ; validées par l'humain le 2026-11-29.
 
 Lecture : l'aérienne (8) et la crête-vallée (7) montrent un réseau ramifié et méandré au lieu des tranchées rectilignes de P1 ; la berge (6) montre un ruisseau étroit et sinueux au lieu d'une large mare. La pente d'éboulis (5) change peu à l'œil : les éboulis existent dans le relief et dans le masque `scree`, mais aucun rendu ne les montre encore (mélange des sols au lot R2, rochers au lot S1).

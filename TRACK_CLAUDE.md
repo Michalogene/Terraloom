@@ -10,14 +10,13 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
 
 - **Régime** : session d'architecte permanente, ouverte par l'humain le 2026-11-29 (§9.3). Gemini est à l'arrêt.
 - **Périmètre ouvert** : `packages/**` (contrats selon §9 ; un changement rétrocompatible se fait sans consulter l'humain, un changement cassant lui revient), `ARCHITECTURE.md`, `CLAUDE.md`, `TRACK_CLAUDE.md`, `docs/**`. Interdits : `apps/**`, `supabase/**`, push, écriture sur `main`.
-- **Lot en cours** : R1 — Relief, `[⏳ EN COURS]`, **code terminé, en attente de la validation visuelle des captures 5 à 8**. Branche `feat/r1-relief`, partie de `feat/p1-banc` (P0 et P1 non fusionnés) ; commit local, rien de poussé.
+- **Dernier lot** : R1 — Relief, `[x] TERMINÉ` (captures 5 à 8 validées par l'humain le 2026-11-29). Commits locaux sur `feat/r1-relief`, partie de `feat/p1-banc` (P0 et P1 non fusionnés) ; rien n'est poussé. **Lot suivant** : R2.
 - **Dernier `verify:claude`** (2026-11-29, R1) : `RÉSULTAT : OK` — 44 fichiers, 1 078 tests réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17.
 - **Fait en R1** : critères de relief calés sur 14 tuiles swissALTI3D (non distribuées) et vérifiés à chaque verify ; érosion (puissance du courant, chute de pierres, glissement), rivières lissées et méandrées à l'échelle du ruisseau, masques du relief dans le `.tlw` (contrats 2.3.0, format 2.2), solveur 0.4.0. Détail : `docs/r1/calage-relief.md` ; décisions D-010 à D-019.
 - **Captures** : `docs/r1/captures/` (5 à 8, mêmes cadrages qu'en P1 : comparer à `docs/p1/captures/`). La planche de photos réelles n'a pas été fournie (le prompt portait encore « <dossier> »).
 - **Prochain pas exact** :
-  1. Si l'humain valide 5 à 8 : passer R1 à `[x] TERMINÉ`, ligne de journal, commit, puis ouvrir R2 sur `feat/r2-sols`, partie de `feat/r1-relief`.
-  2. S'il refuse : corriger selon ses remarques. La 5 ne montre pas encore d'éboulis visibles : le masque `scree` existe mais n'est pas rendu (objet de R2 et S1) ; un mélange roche/éboulis piloté par les masques peut être avancé s'il le demande.
-  3. R2 commence par le mélange des sols piloté par les masques (`terraloom_masks` est déjà exposé sur le nœud `Terrain`).
+  1. Ouvrir R2 sur `feat/r2-sols`, partie de `feat/r1-relief` (sauf fusion entre-temps sur `main`).
+  2. R2 commence par le mélange des sols piloté par les masques du relief (`terraloom_masks` est déjà exposé sur le nœud `Terrain` ; éboulis et roche encore invisibles sur la prise 5), puis cale le seuil de répétition (§0.1) sur la planche de photos si elle est fournie.
 - **Banc** : `npm --prefix packages run --silent bench -- --out <dossier>` (≈ 4 min, fenêtre Godot réelle, ne rien lancer d'autre) ; `-- --pick-invalid` ne rechoisit que les prises invalidées ; critères de relief sans Godot : `npm --prefix packages run --silent relief` ; calage : `relief -- --calibrate C:\Users\miche\Tools\terraloom-mnt`.
 - **Outils** :
   - `TERRALOOM_BLENDER` = `C:\Users\miche\Tools\blender\blender-4.5.17-windows-x64\blender.exe` (jamais 5.2) ;
@@ -25,7 +24,6 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
   - MNT de calage : `C:\Users\miche\Tools\terraloom-mnt` (hors dépôt) ; sources des pilotes : `C:\Users\miche\Tools\terraloom-sources` ;
   - éditions par script Python : écrire en binaire (`open(p, "wb")`), sinon Windows met des fins de ligne CRLF (arrivé en R1, corrigé).
 - **En attente de l'humain** :
-  - validation des captures 5 à 8 de R1 ;
   - planche de photos réelles (une ou plusieurs par prise de vue) ;
   - push et PR de `feat/p0-cadre`, `feat/p1-banc` puis `feat/r1-relief`. Aucune release : `starter-6` reste valable.
 - **Bloquants** : aucun.
@@ -75,10 +73,10 @@ Prérequis : P0.
 - Fait (branche `feat/p1-banc`) : monde et `shots.json` verrouillés, `checkShots` à chaque verify ; `npm --prefix packages run bench` (Godot réel) ; mesures de départ au tableau, deux passes concordantes ; rebasage 4.5.17 sans changement d'octets, donc pas de `starter-7` ; D-006 (textures par densité) ; `godot-check.gd` corrigé. Détail : `docs/p1/banc-de-reference.md`.
 - Cadrages des huit captures validés par l'humain le 2026-11-29. La planche de photos de référence est encore à fournir : elle servira dès les premières captures à comparer (R1, prises de vue 5 à 8).
 
-### R1 — Relief `[⏳ EN COURS]`
+### R1 — Relief `[x] TERMINÉ`
 Prérequis : P1. Érosion hydraulique et thermique, drainage, rives, éboulis ; masques dans le `.tlw` (format de paquet 2.2). Critères de relief du §0.1.
 - Fait (branche `feat/r1-relief`) : mesures de relief au banc (`agent/scripts/bench/relief.ts`, lecteur GeoTIFF `dem.ts`), calées sur 14 tuiles swissALTI3D (`relief-reference.json`, D-010) et vérifiées à chaque verify ; puissance du courant, chute de pierres et glissement (`world-solver/src/stages/erosion.ts`, D-011, D-014) ; hydrologie sans tranchées D8, rivières méandrées et à l'échelle (D-012, D-015) ; masques du relief (`stages/masks.ts`, contrats 2.3.0, format 2.2, exporteur, lecteur, importeur Godot, D-013) ; corrections révélées : `segmentsIntersect`, tronçons courts, place radiale et raccord des rues (D-016), indices de site (D-018) ; prises 1, 3, 4 rechoisies (D-017) ; budget de temps (D-019). Détail : `docs/r1/calage-relief.md`.
-- Reste : validation des captures 5 à 8 par l'humain.
+- Captures 5 à 8 validées par l'humain le 2026-11-29.
 
 ### R2 — Sols `[ ] À FAIRE`
 Prérequis : R1. Mélange par hauteur piloté par les masques, macro-variation, anti-répétition stochastique, plus de quatre couches, humidité ; Terrain3D en option de l'importeur.
@@ -160,3 +158,4 @@ _Une ligne par session : date · lot · résultat de `verify:claude` · notes. L
 | 2026-11-29 | P1 — Banc et rebasage (session d'architecte permanente) | OK — `verify:claude` 42 fichiers, 1 059 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/p1-banc`. Banc : `agent/test/bench/` (blueprint, `shots.json`, `bench.gd`), `agent/scripts/bench.ts` et `bench/` (métriques, prises de vue), `bench.test.ts` ; deux passes complètes concordantes (GPU moyen ± 4 %, primitives et répétition identiques) ; mesures de départ au tableau. Rebasage : deux passes Blender 4.5.17 identiques entre elles et à 5.2.3, donc pas de `starter-7` ; version consignée et vérifiée dans `build-files.ts`. Agent : textures N1 par densité de texels (D-006). `godot-check.gd` : N0 512 ou N1 de 1K à 4K. Non vérifié : `godot-check.gd` avec un sol N1 réel (le test d'import coupe le réseau des textures, il voit donc le N0) ; validation visuelle des captures ; `verify:gemini:full` (hors périmètre, `apps/**` intact). |
 | 2026-11-29 | Clôture P1 | — (documentation seulement ; dernier verify : celui de P1) | Cadrages des huit prises de vue validés par l'humain ; P1 passé à `[x] TERMINÉ`. La planche de référence reste attendue. |
 | 2026-11-29 | R1 — Relief (session d'architecte permanente) | OK — `verify:claude` 44 fichiers, 1 078 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/r1-relief`. Critères de relief calés (D-010) et au seuil ; érosion, hydrologie, masques `.tlw` 2.2 (contrats 2.3.0, solveur 0.4.0) ; banc réel : pire GPU moyen 22,2 ms, 99e centile 22,8 ms, 0 erreur Godot ; captures 5 à 8 dans `docs/r1/captures/`. Non vérifié : validation visuelle (attendue) ; `verify:gemini:full` (hors périmètre, `apps/**` intact, changement de contrat additif) ; importeurs Unity et Unreal jamais exécutés dans leur moteur (format 2.2 accepté par leurs constantes, tests statiques verts). |
+| 2026-11-29 | Clôture R1 | — (documentation seulement ; dernier verify : celui de R1) | Captures 5 à 8 validées par l'humain ; R1 passé à `[x] TERMINÉ`. La planche de référence reste attendue. |
