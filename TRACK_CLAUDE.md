@@ -10,13 +10,12 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
 
 - **Régime** : session d'architecte permanente, ouverte par l'humain le 2026-11-29 (§9.3). Gemini est à l'arrêt.
 - **Périmètre ouvert** : `packages/**` (contrats selon §9 ; un changement rétrocompatible se fait sans consulter l'humain, un changement cassant lui revient), `ARCHITECTURE.md`, `CLAUDE.md`, `TRACK_CLAUDE.md`, `docs/**`. Interdits : `apps/**`, `supabase/**`, push, écriture sur `main`.
-- **Lot en cours** : E1 — Écologie, `[⏳ EN COURS]`, **code fini, en attente de la validation des captures 1 à 3** par l'humain (`docs/e1/captures/` ; la 4 est rechoisie, la 6 sert de témoin). Commit local sur `feat/e1-ecologie`, partie de `feat/r2-sols` (P0 à R2 non fusionnés) ; rien n'est poussé.
+- **Dernier lot** : E1 — Écologie, `[x] TERMINÉ` (captures 1 à 3 validées par l'humain le 2026-12-02). Commits locaux sur `feat/e1-ecologie`, partie de `feat/r2-sols` (P0 à R2 non fusionnés) ; rien n'est poussé.
 - **Dernier `verify:claude`** (2026-12-02, E1) : `RÉSULTAT : OK` — 47 fichiers, 1 103 tests réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17.
 - **Fait en E1** : contrats 2.5.0 additifs (`ScatterLayer.ecology` : strate, niche humidité/pente/lumière/altitude, tolérance à l'ombre, dispersion ; `BiomeRule.stand` : trouées), scellés ; solveur 0.6.0 (`stages/ecology.ts`, strates résolues ensemble dans `scatter.ts`, clairières du blueprint enfin respectées) ; socle `starter-8` (forêt tempérée : chêne, bouleau, noisetier, buisson d'ombre, par tags) ; critères d'écologie au banc (`agent/scripts/bench/ecology*.ts`, `npm --prefix packages run ecology [-- --map <png>]`), vérifiés à chaque verify ; prises 1 à 4 rechoisies, 1 et 3 désormais distinctes (≥ 80 m). Détail : `docs/e1/ecologie.md`, D-027 à D-031.
 - **Prochain pas exact** :
-  1. Si l'humain valide les captures 1 à 3 : passer E1 à `[x] TERMINÉ`, ligne de journal, commit `docs(e1): clôture…`.
-  2. S'il les refuse : corriger selon ses remarques (paramètres de niche dans `starter-catalog/src/rules.ts`, constantes de `stages/ecology.ts` et `scatter.ts`), `ecology` puis `bench -- --pick-only 1,2,3` et `bench -- --out`.
-  3. Lot suivant : S1 (minéral et bois mort) ou S2 (végétation basse), tous deux débloqués par E1 ; S1 d'abord (§10).
+  1. **Arbitrage attendu de l'humain** : ajout à la feuille de route (§10) des lots que le cap exige et qui n'y sont pas encore (parois rocheuses en géométrie, sol rapproché en relief réel, lumière et ciel, météo) ; voir la réponse du 2026-12-02. Ne pas modifier §10 avant sa réponse.
+  2. Puis le lot suivant de la feuille de route retenue (S1 par défaut).
 - **Banc** : `npm --prefix packages run --silent bench -- --out <dossier>` (≈ 3 min, fenêtre Godot réelle, ne rien lancer d'autre ; un passage aberrant arrive, le relancer) ; `-- --pick-invalid` ; `-- --pick-only 1,2,3` ; `-- --calibrate-repetition [<dossier>]` ; critères sans Godot : `relief`, `ecology`.
 - **Outils** :
   - `TERRALOOM_BLENDER` = `C:\Users\miche\Tools\blender\blender-4.5.17-windows-x64\blender.exe` (jamais 5.2) ;
@@ -25,7 +24,7 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
   - éditions par script Python : lire en binaire, normaliser CRLF -> LF, écrire en binaire ; sous Git Bash, écrire les scripts longs dans un fichier (les heredocs à guillemets et caractères spéciaux échouent) ;
   - un changement de contrat se scelle avant `verify` : `npm run contracts:seal -- --architect`.
 - **En attente de l'humain** :
-  - **validation des captures 1 à 3 d'E1** (et un coup d'œil à la 4, rechoisie) ;
+  - **décision sur les lots photoréalistes à ajouter** (§10) ;
   - planche de photos réelles (répétition du sol, D-025) ; un relevé de tiges réel libre recalerait les seuils d'écologie (D-027) ;
   - push et PR de `feat/p0-cadre`, `feat/p1-banc`, `feat/r1-relief`, `feat/r2-sols` puis `feat/e1-ecologie`. Aucune release : `starter-6` reste la release N2.
 - **Bloquants** : aucun.
@@ -86,10 +85,10 @@ Prérequis : R1. Mélange par hauteur piloté par les masques, macro-variation, 
 - Critères de sols au seuil (provisoire) : rasante 0,061, aérienne 0,140, seuil 0,159 ; texels ≥ 683 px/m.
 - Captures 4 et 6 validées par l'humain le 2026-11-29.
 
-### E1 — Écologie `[⏳ EN COURS]`
+### E1 — Écologie `[x] TERMINÉ`
 Prérequis : R1. Niches, compétition, dispersion, agrégats, lisières et clairières.
 - Fait (branche `feat/e1-ecologie`) : critères d'écologie mesurés sur le monde exporté (`agent/scripts/bench/ecology.ts`, `ecology-criteria.ts`, D-027), vérifiés à chaque verify ; contrats 2.5.0 (`ScatterLayer.ecology`, `BiomeRule.stand`, D-028) ; milieu, peuplement, lumière (`world-solver/src/stages/ecology.ts`, D-029) ; recrutement par dispersion et compétition asymétrique par strate (`stages/scatter.ts`, D-028) ; socle `starter-8`, espèces par tags (D-031) ; prises 1 à 4 rechoisies, 1 et 3 distinctes (D-030). Détail : `docs/e1/ecologie.md`.
-- Critères d'écologie au seuil (provisoire) ; captures 1 à 3 en attente de validation.
+- Critères d'écologie au seuil (provisoire). Captures 1 à 3 validées par l'humain le 2026-12-02, sous réserve que les lots suivants mènent au photoréalisme (sol, lumière, météo, végétation, parois) : voir le Relais.
 
 ### S1 — Minéral et bois mort `[ ] À FAIRE`
 Prérequis : R1 et E1. Rochers et éboulis liés à l'érosion thermique, couche de bois mort, LOD par meshoptimizer.
@@ -184,3 +183,4 @@ _Une ligne par session : date · lot · résultat de `verify:claude` · notes. L
 | 2026-11-29 | R2 — Sols (session d’architecte permanente) | OK — `verify:claude` 45 fichiers, 1 089 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/r2-sols`. Contrats 2.4.0 (scellés), solveur 0.5.0, socle `starter-7` (téléchargements autorisés par l'humain : 3 scans Poly Haven, hauteurs des 4 sols, Terrain3D 1.1.0), importeur Godot 0.5.0 ; banc réel : répétition rasante 0,061 et aérienne 0,140 (seuil provisoire 0,159), pire GPU moyen 23,1 ms, 99e centile 24,5 ms, texels 683 px/m, 0 erreur Godot ; captures 4, 5, 6, 8 dans `docs/r2/captures/`. Non vérifié : validation visuelle (attendue) ; `verify:gemini:full` et `verify:db` (hors périmètre, `apps/**` et `supabase/**` intacts, changement de contrat additif) ; Terrain3D sur le monde du banc ; importeurs Unity et Unreal jamais exécutés dans leur moteur (format inchangé, tests statiques verts). |
 | 2026-11-29 | Clôture R2 | — (documentation seulement ; dernier verify : celui de R2) | Captures 4 et 6 validées par l'humain ; R2 passé à `[x] TERMINÉ`. Seuil de répétition toujours provisoire (planche attendue). |
 | 2026-12-02 | E1 — Écologie (session d'architecte permanente) | OK — `verify:claude` 47 fichiers, 1 103 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/e1-ecologie`. Contrats 2.5.0 additifs (scellés ; tâche gelée `biome.author` inchangée), solveur 0.6.0, socle `starter-8` ; critères d'écologie au seuil (provisoire, D-027) et vérifiés à chaque verify ; banc réel (deux passages à ± 1 %) : pire GPU moyen 24,2 ms (5 sur 8 au-dessus de 16,6), 99e centile 24,9 ms, répétition 0,056 / 0,124, 0 erreur Godot ; prises 1 à 4 rechoisies, captures 1, 2, 3, 4, 6 et carte des espèces dans `docs/e1/`. Non vérifié : validation visuelle (attendue) ; `verify:gemini:full` et `verify:db` (hors périmètre, `apps/**` et `supabase/**` intacts, changement de contrat additif) ; importeurs Unity et Unreal jamais exécutés dans leur moteur (format de paquet inchangé). |
+| 2026-12-02 | Clôture E1 | — (documentation seulement ; dernier verify : celui d'E1) | Captures 1 à 3 validées par l'humain, sous réserve que la suite vise le photoréalisme complet (sol, lumière, météo, végétation variée, parois). Écarts de la feuille de route au cap signalés à l'humain. |
