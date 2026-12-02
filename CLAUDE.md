@@ -88,4 +88,5 @@ Ne lis pas l'archive `docs/journal/` sans raison précise.
 - termine ta réponse par un **bloc de relais** :
   1. **Continuité** : continuer dans ce fil ou ouvrir un nouveau fil ;
   2. **Niveau de réflexion Opus 5.5** : Bas, Moyen ou Élevé, le plus économe qui garde une qualité maximale sur la conception, la recherche et le débogage ;
-  3. **Prompt exact**, prêt à coller, pour lancer l'étape suivante en autonomie.
+  3. **Prompt exact**, prêt à coller, pour lancer l'étape suivante en autonomie ;
+  4. **Images de référence à joindre** au prompt : sujet, cadrage, nombre, et nature. Par défaut, ce sont des photos du monde réel, qui servent de barre du photoréalisme. Des rendus 3D ne servent qu'à la direction artistique. Écrire « aucune » si l'étape n'en demande pas. Les photos non libres restent hors du dépôt.

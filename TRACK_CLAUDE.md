@@ -14,8 +14,8 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
 - **Dernier `verify:claude`** (2026-12-02, E1) : `RÉSULTAT : OK` — 47 fichiers, 1 103 tests réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17.
 - **Fait en E1** : contrats 2.5.0 additifs (`ScatterLayer.ecology` : strate, niche humidité/pente/lumière/altitude, tolérance à l'ombre, dispersion ; `BiomeRule.stand` : trouées), scellés ; solveur 0.6.0 (`stages/ecology.ts`, strates résolues ensemble dans `scatter.ts`, clairières du blueprint enfin respectées) ; socle `starter-8` (forêt tempérée : chêne, bouleau, noisetier, buisson d'ombre, par tags) ; critères d'écologie au banc (`agent/scripts/bench/ecology*.ts`, `npm --prefix packages run ecology [-- --map <png>]`), vérifiés à chaque verify ; prises 1 à 4 rechoisies, 1 et 3 désormais distinctes (≥ 80 m). Détail : `docs/e1/ecologie.md`, D-027 à D-031.
 - **Prochain pas exact** :
-  1. **Arbitrage attendu de l'humain** : ajout à la feuille de route (§10) des lots que le cap exige et qui n'y sont pas encore (parois rocheuses en géométrie, sol rapproché en relief réel, lumière et ciel, météo) ; voir la réponse du 2026-12-02. Ne pas modifier §10 avant sa réponse.
-  2. Puis le lot suivant de la feuille de route retenue (S1 par défaut).
+  1. Lot suivant : S1 (minéral et bois mort), sur `feat/s1-mineral` partie de `feat/e1-ecologie`. Feuille de route (D-032) : S1 → R3 → R4 → S2 → T1 → L1 → M1 → V.
+  2. Chaque prompt de relais dit à l'humain quelles images de référence joindre (type, réelles ou 3D, cadrage) ; les photos non libres restent hors du dépôt.
 - **Banc** : `npm --prefix packages run --silent bench -- --out <dossier>` (≈ 3 min, fenêtre Godot réelle, ne rien lancer d'autre ; un passage aberrant arrive, le relancer) ; `-- --pick-invalid` ; `-- --pick-only 1,2,3` ; `-- --calibrate-repetition [<dossier>]` ; critères sans Godot : `relief`, `ecology`.
 - **Outils** :
   - `TERRALOOM_BLENDER` = `C:\Users\miche\Tools\blender\blender-4.5.17-windows-x64\blender.exe` (jamais 5.2) ;
@@ -24,7 +24,7 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
   - éditions par script Python : lire en binaire, normaliser CRLF -> LF, écrire en binaire ; sous Git Bash, écrire les scripts longs dans un fichier (les heredocs à guillemets et caractères spéciaux échouent) ;
   - un changement de contrat se scelle avant `verify` : `npm run contracts:seal -- --architect`.
 - **En attente de l'humain** :
-  - **décision sur les lots photoréalistes à ajouter** (§10) ;
+  - images de référence demandées dans le prompt de chaque lot (S1 : rochers, éboulis et bois mort réels) ;
   - planche de photos réelles (répétition du sol, D-025) ; un relevé de tiges réel libre recalerait les seuils d'écologie (D-027) ;
   - push et PR de `feat/p0-cadre`, `feat/p1-banc`, `feat/r1-relief`, `feat/r2-sols` puis `feat/e1-ecologie`. Aucune release : `starter-6` reste la release N2.
 - **Bloquants** : aucun.
@@ -93,14 +93,26 @@ Prérequis : R1. Niches, compétition, dispersion, agrégats, lisières et clair
 ### S1 — Minéral et bois mort `[ ] À FAIRE`
 Prérequis : R1 et E1. Rochers et éboulis liés à l'érosion thermique, couche de bois mort, LOD par meshoptimizer.
 
+### R3 — Parois `[ ] À FAIRE`
+Prérequis : S1 (chaîne des rochers scannés et LOD). Parois et falaises en géométrie réelle (blocs scannés assemblés le long des masques `rock` et `scree`, surplombs, fissures), raccord au terrain, pierriers au pied. Captures 5 et 7.
+
+### R4 — Sol en relief `[ ] À FAIRE`
+Prérequis : R2 et S1. Relief réel du sol à courte distance (déplacement ou parallaxe), micro-détails posés, raccords sol-objets. Captures 4 et 6.
+
 ### S2 — Végétation basse `[ ] À FAIRE`
 Prérequis : E1. Buissons, fougères et plantes basses selon l'humidité et la lumière.
 
 ### T1 — Arbres `[ ] À FAIRE`
 Prérequis : E1. Générateur v2, atlas de grappes cuit, ombrage du houppier, LOD0 ≈ 40–50 k, imposteur octaédrique, fondu par instance, vent. Voir `docs/p0/essai-plafond-arbres.md`.
 
+### L1 — Lumière et ciel `[ ] À FAIRE`
+Prérequis : T1. Éclairage indirect en sous-bois, nuages volumétriques, rayons de soleil, ombres de contact, exposition calée sur photos ; arbitrage d'un mode « qualité photo » à 30 images/s (à soumettre à l'humain). Captures 1, 2, 3 et 7.
+
+### M1 — Météo `[ ] À FAIRE`
+Prérequis : L1. Pluie, surfaces mouillées, flaques, brume de vallée, vent cohérent, nuages qui évoluent ; données dans le `.tlw`. Captures par temps clair, couvert, pluie et brume.
+
 ### V — Hameau et validation finale `[ ] À FAIRE`
-Prérequis : R2, S1, S2 et T1. Hameau texturé ; les huit prises de vue sont validées et les performances au seuil.
+Prérequis : R2, S1, R3, R4, S2, T1, L1 et M1. Hameau texturé ; les huit prises de vue sont validées et les performances au seuil.
 
 ## Tableau des critères (§0.1)
 
@@ -164,6 +176,8 @@ _Format : D-nnn · date · décision · raison · alternatives écartées · ré
 - **D-030** · 2026-12-02 · Prises de vue 1 à 4 rechoisies (`bench -- --pick-only`, nouveau) ; la lisière (3) doit être à ≥ 80 m de l'œil de la clairière (1), contrôlé par `checkShots` (fin de D-017). La 4 (validée en R2) est rechoisie par la même règle parce qu'un buisson occupait son premier plan ; sa répétition reste 0,056. · Le monde change avec l'écologie ; la clairière tombe désormais dans la clairière du blueprint. · Écarté : garder la 4 en déplaçant la végétation (le banc ne doit pas dicter le monde). · Réversible.
 - **D-031** · 2026-12-02 · Socle `starter-8` : la forêt tempérée a quatre espèces sélectionnées par tags (`tree+oak`, `tree+birch`, `bush+hazel`, `bush+shade` ; tags `hazel` et `shade` ajoutés), trouées 12 % de 9 à 26 m ; taille d'un individu ¼ aptitude + ¾ hasard. Les autres biomes ne changent pas. · Par tags, un asset publié de la même espèce rejoint la couche au lieu d'être bloqué par le socle (`mergeWithStarter`) ; une forte part d'aptitude dans la taille uniformisait les arbres. · Écarté : pin sylvestre dans la forêt tempérée (forme provisoire en cône) ; plus de bouleau par la densité seule (il reste à 7 % : confiné aux lisières, trouées et rives, cohérent avec la niche). · Réversible.
 
+- **D-032** · 2026-12-02 · Quatre lots ajoutés à la feuille de route, à la demande de l'humain qui vise un photoréalisme complet : R3 Parois (géométrie rocheuse réelle), R4 Sol en relief (relief et raccords à courte distance), L1 Lumière et ciel, M1 Météo. Ordre : S1 → R3 → R4 → S2 → T1 → L1 → M1 → V. Chaque prompt de lot indique à l'humain les images de référence à joindre (réelles de préférence ; références 3D seulement pour la direction artistique). · La feuille de route ne couvrait ni les parois en géométrie (une falaise restait une texture sur une pente), ni le relief du sol de près, ni l'éclairage indirect et les nuages, ni la météo. · Écarté : les fondre dans S1, S2 ou T1 (lots trop gros, captures impossibles à valider séparément). · Réversible (ordre seulement).
+
 ## Demandes de changement de contrat
 
 Aucune en attente. Les demandes appliquées (contrats 1.1.0) sont dans l'archive. En régime d'architecte, un changement rétrocompatible suit directement la procédure « Changer un contrat » d'`ARCHITECTURE.md` §9 ; un changement cassant est d'abord écrit ici et soumis à l'humain.
@@ -184,3 +198,4 @@ _Une ligne par session : date · lot · résultat de `verify:claude` · notes. L
 | 2026-11-29 | Clôture R2 | — (documentation seulement ; dernier verify : celui de R2) | Captures 4 et 6 validées par l'humain ; R2 passé à `[x] TERMINÉ`. Seuil de répétition toujours provisoire (planche attendue). |
 | 2026-12-02 | E1 — Écologie (session d'architecte permanente) | OK — `verify:claude` 47 fichiers, 1 103 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/e1-ecologie`. Contrats 2.5.0 additifs (scellés ; tâche gelée `biome.author` inchangée), solveur 0.6.0, socle `starter-8` ; critères d'écologie au seuil (provisoire, D-027) et vérifiés à chaque verify ; banc réel (deux passages à ± 1 %) : pire GPU moyen 24,2 ms (5 sur 8 au-dessus de 16,6), 99e centile 24,9 ms, répétition 0,056 / 0,124, 0 erreur Godot ; prises 1 à 4 rechoisies, captures 1, 2, 3, 4, 6 et carte des espèces dans `docs/e1/`. Non vérifié : validation visuelle (attendue) ; `verify:gemini:full` et `verify:db` (hors périmètre, `apps/**` et `supabase/**` intacts, changement de contrat additif) ; importeurs Unity et Unreal jamais exécutés dans leur moteur (format de paquet inchangé). |
 | 2026-12-02 | Clôture E1 | — (documentation seulement ; dernier verify : celui d'E1) | Captures 1 à 3 validées par l'humain, sous réserve que la suite vise le photoréalisme complet (sol, lumière, météo, végétation variée, parois). Écarts de la feuille de route au cap signalés à l'humain. |
+| 2026-12-02 | Feuille de route (D-032) | — (documentation seulement) | Lots R3 Parois, R4 Sol en relief, L1 Lumière et ciel, M1 Météo ajoutés à la demande de l'humain ; ordre S1 → R3 → R4 → S2 → T1 → L1 → M1 → V. |
