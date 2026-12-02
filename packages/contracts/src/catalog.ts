@@ -507,6 +507,52 @@ export const TerrainLayerRuleSchema = z.object({
 export type TerrainLayerRule = z.infer<typeof TerrainLayerRuleSchema>;
 
 /**
+ * Réponse d'une espèce à un facteur du milieu [contrats 2.5.0] : aptitude 1 à l'`optimum`, décroissante en
+ * cloche, nulle à ± `tolerance` (même unité que le facteur).
+ */
+export const NicheAxisSchema = z.object({
+  optimum: z.number(),
+  tolerance: z.number().positive(),
+});
+export type NicheAxis = z.infer<typeof NicheAxisSchema>;
+
+/**
+ * Strates écologiques [contrats 2.5.0] : les couches d'une même strate d'un biome sont résolues ENSEMBLE
+ * (recrutement, compétition entre espèces) ; la canopée ombre la strate arbustive.
+ */
+export const ECOLOGY_STRATA = ["canopy", "shrub"] as const;
+export const EcologyStratumSchema = z.enum(ECOLOGY_STRATA);
+export type EcologyStratum = z.infer<typeof EcologyStratumSchema>;
+
+/**
+ * Écologie d'une espèce (une couche de dispersion = une espèce) [contrats 2.5.0, facultatif]. Présente, elle
+ * remplace le bruit de bosquets (`clustering`) : les agrégats naissent de la dispersion des graines, la
+ * structure fine de la compétition, la répartition de la niche. Les bandes dures (`slopeDeg`, `altitudeM`,
+ * `moisture`) restent des limites absolues.
+ */
+export const ScatterEcologySchema = z.object({
+  stratum: EcologyStratumSchema,
+  /** Niche : un axe null est indifférent. */
+  niche: z.object({
+    /** Humidité du sol 0..1 (climat local, distance à l'eau et indice topographique d'humidité). */
+    moisture: NicheAxisSchema.nullable(),
+    slopeDeg: NicheAxisSchema.nullable(),
+    /** Lumière au sol 0..1 (exposition du versant × ouverture du couvert). */
+    light: NicheAxisSchema.nullable(),
+    /** Altitude relative 0 (fond) .. 1 (sommet), mêlant la carte entière et le modelé local. */
+    altitude: NicheAxisSchema.nullable(),
+  }),
+  /** Tolérance à l'ombre 0..1 : un individu tolérant s'installe plus près d'un voisin plus vigoureux. */
+  shadeTolerance: Unit01Schema,
+  /** Dispersion des graines : distance moyenne au semencier (m) et part dispersée au loin (au hasard). */
+  dispersal: z.object({
+    meanM: z.number().positive().max(500),
+    longShare: Unit01Schema,
+  }),
+});
+export type ScatterEcology = z.infer<typeof ScatterEcologySchema>;
+
+/**
  * Couche de dispersion écologique. Le solveur évalue la densité sur les champs du terrain
  * puis tire les positions par bruit bleu (disque de Poisson) : aucune coordonnée n'est écrite à la main.
  */
@@ -531,6 +577,8 @@ export const ScatterLayerSchema = z.object({
     buildingsM: z.number().min(0),
     waterM: z.number().min(0),
   }),
+  /** Niche, strate et dispersion de l'espèce [contrats 2.5.0, facultatif]. Absente : tirage par bosquets. */
+  ecology: ScatterEcologySchema.optional(),
 });
 export type ScatterLayer = z.infer<typeof ScatterLayerSchema>;
 
@@ -547,6 +595,16 @@ export const BiomeRuleSchema = z.object({
   /** Huit couches au plus [contrats 2.4.0 ; quatre auparavant], autant que `Terrain.layers`. */
   terrainLayers: z.array(TerrainLayerRuleSchema).min(1).max(8),
   scatterLayers: z.array(ScatterLayerSchema),
+  /**
+   * Structure du peuplement [contrats 2.5.0, facultatif] : trouées et clairières naturelles de la canopée
+   * (chablis, sols superficiels), part de la surface et rayons. Absente : aucune trouée tirée.
+   */
+  stand: z
+    .object({
+      gapShare: z.number().min(0).max(0.8),
+      gapRadiusM: RangeSchema,
+    })
+    .optional(),
   /** Couvert de sol 3D, un canal au plus par couche. Absent : aucun couvert. [contrats 2.2.0, facultatif] */
   coverLayers: z
     .array(CoverLayerSchema)

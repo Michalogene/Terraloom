@@ -38,6 +38,7 @@ import {
   validateBlueprintReferences,
   worldToChunk,
   BiomeRuleSchema,
+  ScatterLayerSchema,
   COVER_CHANNELS,
   CoverLayerSchema,
   TerrainSchema,
@@ -284,8 +285,8 @@ describe("contrats v2 : rendu", () => {
     expect(Object.keys(CATALOG_DATA_SCHEMAS)).not.toContain("blueprint");
   });
 
-  it("format de paquet 2.2 (contrats 2.4.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
-    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.4.0", "2.2"]);
+  it("format de paquet 2.2 (contrats 2.5.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
+    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.5.0", "2.2"]);
     const binding = PackageAssetSchema.shape.materialBindings.element;
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green", uvMode: "atlas" }).success).toBe(true);
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green" }).success).toBe(false);
@@ -437,5 +438,30 @@ describe("contrats 2.4.0 — sols (lot R2)", () => {
     const layer = b.terrainLayers[0]!;
     expect(BiomeRuleSchema.safeParse({ ...b, terrainLayers: Array.from({ length: 8 }, () => layer) }).success).toBe(true);
     expect(BiomeRuleSchema.safeParse({ ...b, terrainLayers: Array.from({ length: 9 }, () => layer) }).success).toBe(false);
+  });
+});
+
+describe("contrats 2.5.0 — écologie (lot E1)", () => {
+  const forest = (): BiomeRule => structuredClone(MOCK_CATALOG.biomes[0] as BiomeRule);
+  const ecology = {
+    stratum: "canopy" as const,
+    niche: { moisture: { optimum: 0.6, tolerance: 0.4 }, slopeDeg: null, light: { optimum: 0.4, tolerance: 0.5 }, altitude: null },
+    shadeTolerance: 0.5,
+    dispersal: { meanM: 15, longShare: 0.05 },
+  };
+  it("niche, strate et dispersion facultatives par couche ; un biome 2.4 se relit tel quel", () => {
+    const b = forest();
+    expect(BiomeRuleSchema.safeParse(b).success).toBe(true);
+    const layer = b.scatterLayers[0]!;
+    expect(ScatterLayerSchema.safeParse({ ...layer, ecology }).success).toBe(true);
+    expect(ScatterLayerSchema.safeParse({ ...layer, ecology: { ...ecology, stratum: "herb" } }).success).toBe(false);
+    expect(ScatterLayerSchema.safeParse({ ...layer, ecology: { ...ecology, niche: { ...ecology.niche, light: { optimum: 0.4, tolerance: 0 } } } }).success).toBe(false);
+    expect(ScatterLayerSchema.safeParse({ ...layer, ecology: { ...ecology, dispersal: { meanM: 15, longShare: 1.5 } } }).success).toBe(false);
+  });
+  it("trouées du peuplement facultatives par biome", () => {
+    const b = forest();
+    expect(BiomeRuleSchema.safeParse({ ...b, stand: { gapShare: 0.12, gapRadiusM: [8, 30] } }).success).toBe(true);
+    expect(BiomeRuleSchema.safeParse({ ...b, stand: { gapShare: 0.95, gapRadiusM: [8, 30] } }).success).toBe(false);
+    expect(BiomeRuleSchema.safeParse({ ...b, stand: { gapShare: 0.1, gapRadiusM: [30, 8] } }).success).toBe(false);
   });
 });

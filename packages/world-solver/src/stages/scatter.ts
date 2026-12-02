@@ -40,6 +40,7 @@ import {
   type InstanceLayer,
   type MapBlueprint,
   type Quat,
+  type ScatterEcology,
   type ScatterLayer,
   type Season,
   type Vec2,
@@ -52,6 +53,8 @@ import { OCCUPANCY_LAYERS, OccupancyIndex } from "../core/occupancy";
 import { quatFromYaw, type Yaw } from "../urban/building-grammar";
 import { frameRectShape, tanDeg } from "../urban/parcels";
 import type { BiomeStageResult } from "./biomes";
+import { canopyShade, roadDistance } from "./cover";
+import { buildEcologyEnvironment, envResolution, gauss, shrubLight, standFactor, suitability, type EcologyEnvironment } from "./ecology";
 import { WATER_LAND, type HydrologyResult } from "./hydrology";
 import { clamp, smoothstep, type SolverWarning } from "./terrain";
 import type { UrbanStageResult } from "./urban";
@@ -79,6 +82,18 @@ export const BUDGET_FILL = 0.92;
 const SHORE_MARGIN_M = 0.1;
 /** Résolution de la grille d'estimation des effectifs. */
 const ESTIMATE_RES = 128;
+
+/** Recrutement écologique [lot E1] : candidats (semis) par individu attendu, semis par semencier. */
+export const RECRUIT_OVERSUPPLY = 3;
+export const SEEDS_PER_PARENT = 6;
+/** Rapprochement permis à un individu tolérant à l'ombre (part du rayon d'exclusion, × shadeTolerance). */
+export const SHADE_APPROACH = 0.3;
+/** Lisière le long des chaussées : peuplement nul à la première distance, plein à la seconde (m). */
+const ROAD_EDGE_M: readonly [number, number] = [3, 12];
+/** Gain de croissance par unité de lumière au-dessus de ½, pour une espèce intolérante à l'ombre. */
+export const LIGHT_GROWTH = 1.5;
+/** Part de l'aptitude dans la taille d'un individu (le reste : hasard). */
+const SIZE_FROM_SUITABILITY = 0.25;
 
 /** Regroupement : demi-largeur de la transition du bruit de bosquets. */
 const GROVE_EDGE = 0.22;
@@ -157,6 +172,8 @@ export interface ScatterStageResult {
   budgetScale: number;
   /** Emprises inscrites dans l'index d'occupation (pour rejouer l'étape). */
   occupancyIds: number[];
+  /** Milieu des couches écologiques [lot E1], ou null s'il n'y en a pas. */
+  ecology: EcologyEnvironment | null;
   warnings: SolverWarning[];
 }
 
@@ -165,6 +182,8 @@ export interface ScatterStageOptions {
   budget?: number;
   /** Côté des tuiles de tirage (m). Défaut : max(32, sizeM / 256). */
   tileSizeM?: number;
+  /** Clairières du blueprint (centre monde, rayon m) : la canopée des couches écologiques s'en écarte [lot E1]. */
+  clearings?: readonly { center: Vec2; radiusM: number }[];
 }
 
 // =====================================================================================
@@ -293,6 +312,8 @@ interface PreparedLayer {
   biome: number;
   biomeId: string;
   spec: ScatterLayer;
+  /** Écologie de l'espèce [lot E1], ou null (tirage par bosquets). */
+  eco: ScatterEcology | null;
   assets: LayerAsset[];
   /** Densité à pleine aptitude (individus/m²). */
   rho0: number;
@@ -410,6 +431,7 @@ export function solveScatter(
         biome: b,
         biomeId: pb.rule.id,
         spec,
+        eco: spec.ecology ?? null,
         assets: layerAssets,
         rho0: spec.densityPerHa / 10000,
         weight: weightFields[b] as Field2D,
@@ -462,6 +484,37 @@ export function solveScatter(
     return f * townFactor(x, z);
   };
 
+  // ---- milieu et densité des couches écologiques [lot E1]
+  /** Lisières humaines : le peuplement s'ouvre le long des chaussées et autour des agglomérations. */
+  function humanOpenings(): Float32Array {
+    const en = envResolution(S);
+    const cell = S / en;
+    const roads = roadDistance(urban.network, urban.segmentInfo.map((s) => s.halfWidthM), S, en);
+    const out = new Float32Array(en * en);
+    for (let r = 0; r < en; r++) {
+      const z = -half + (r + 0.5) * cell;
+      for (let c = 0; c < en; c++) {
+        const x = -half + (c + 0.5) * cell;
+        const i = r * en + c;
+        out[i] = smoothstep(ROAD_EDGE_M[0], ROAD_EDGE_M[1], roads[i] as number) * (townFactor(x, z) < 1 ? SETTLEMENT_DENSITY : 1);
+      }
+    }
+    return out;
+  }
+  const env: EcologyEnvironment | null = prepared.some((L) => L.eco)
+    ? buildEcologyEnvironment({ blueprint, heights, biomes, clearings: options.clearings ?? [], openings: humanOpenings(), seed: deriveSeed(seed, "ecology") })
+    : null;
+  /** Densité d'une espèce (individus/m²) : couche × peuplement × aptitude de niche sous la lumière donnée. */
+  const ecoDensity = (L: PreparedLayer, x: number, z: number, light: Field2D): number => {
+    const e = L.eco as ScatterEcology;
+    const ev = env as EcologyEnvironment;
+    const b = baseDensity(L, x, z);
+    if (!(b > 0)) return 0;
+    const st = standFactor(e, ev, x, z);
+    if (!(st > 0)) return 0;
+    return b * st * suitability(e, ev, light, x, z);
+  };
+
   // ---- estimation des effectifs et échelle de budget
   {
     const step = S / ESTIMATE_RES;
@@ -477,7 +530,8 @@ export function solveScatter(
           const vi = Math.round(heights.gridZ(z)) * W + Math.round(heights.gridX(x));
           if (hydro.waterMask[vi] !== WATER_LAND) continue;
           if (sea !== null && heights.sample(x, z) < sea + SHORE_MARGIN_M) continue;
-          sum += Math.min(baseDensity(L, x, z) * clusterFactor(L, x, z), rhoSat);
+          const rho = L.eco ? ecoDensity(L, x, z, (env as EcologyEnvironment).canopyLight) : baseDensity(L, x, z) * clusterFactor(L, x, z);
+          sum += Math.min(rho, rhoSat);
         }
       }
       L.report.expected = sum * step * step;
@@ -575,7 +629,250 @@ export function solveScatter(
     [0.7071067811865476, -0.7071067811865476],
   ] as const;
 
+  /**
+   * Pose d'un individu retenu : lacet, bord de carte, évitements, budget, index d'occupation, orientation et
+   * teinte. `rng` sert au lacet puis à la teinte (même ordre de tirage qu'avant le lot E1).
+   */
+  const commit = (L: PreparedLayer, li: number, rng: () => number, la: LayerAsset, x: number, z: number, scale: number, gx: number, gz: number): boolean => {
+    const rep = L.report;
+    const sp = L.spec;
+    const yaw = drawYaw(la.asset, rng);
+    const f = la.asset.placement.footprint;
+    const reach = la.radius * scale;
+    if (Math.abs(x) > half - reach - 0.5 || Math.abs(z) > half - reach - 0.5) {
+      rep.rejects.mask++;
+      return false;
+    }
+    const shape: Shape2D =
+      f.shape === "circle"
+        ? disk(x, z, f.radiusM * scale)
+        : frameRectShape(x, z, yaw, -f.halfExtentsM[0] * scale, f.halfExtentsM[0] * scale, -f.halfExtentsM[1] * scale, f.halfExtentsM[1] * scale);
+    const ground = heights.sample(x, z);
+    if (!clearOfMasks(masks, shape, sp, x, z, reach, sea, heights, ground, ring)) {
+      rep.rejects.mask++;
+      return false;
+    }
+    if (instances.length >= budget) {
+      rep.rejects.budget++;
+      if (!budgetWarned) warnings.push({ stage: "scatter", code: "budget-reached", message: `budget de dispersion épuisé (${budget} instances) pendant la couche "${L.biomeId}/${sp.id}"` });
+      budgetWarned = true;
+      return false;
+    }
+    const occ = occupancy.tryInsert(shape, { avoid: OCCUPANCY_LAYERS.road | OCCUPANCY_LAYERS.water | OCCUPANCY_LAYERS.reserved });
+    if (occ === null) {
+      rep.rejects.occupied++;
+      return false;
+    }
+    // pose
+    const qYaw = quatFromYaw(yaw);
+    let rotation = qYaw;
+    const align = la.asset.placement.alignToSlope;
+    if (align > 0) {
+      const nl = Math.sqrt(gx * gx + 1 + gz * gz);
+      let ux = (-gx / nl) * align;
+      let uy = 1 - align + (1 / nl) * align;
+      let uz = (-gz / nl) * align;
+      const ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
+      ux /= ul;
+      uy /= ul;
+      uz /= ul;
+      rotation = qmul(quatFromUp(ux, uy, uz), qYaw);
+    }
+    const tint = la.tintable ? drawTint(rng, la, season) : null;
+    instances.push({
+      assetId: la.asset.id,
+      layer: instanceLayerOf(la.asset),
+      position: [x, ground - la.asset.placement.sinkDepthM * scale, z],
+      rotation,
+      scale,
+      tint,
+      scatterLayer: li,
+      occupancy: occ,
+      groundM: ground,
+    });
+    occupancyIds.push(occ);
+    rep.placed++;
+    return true;
+  };
+
+  /** Asset tiré parmi ceux qui tolèrent la pente (gradient g), ou null. */
+  const pickAsset = (L: PreparedLayer, g: number, ua: number): LayerAsset | null => {
+    let eligible = 0;
+    for (const a of L.assets) if (g <= a.tanMaxSlope) eligible++;
+    if (eligible === 0) return null;
+    let pick = Math.min(eligible - 1, Math.floor(ua * eligible));
+    for (const a of L.assets) {
+      if (g > a.tanMaxSlope) continue;
+      if (pick-- === 0) return a;
+    }
+    return L.assets[0] as LayerAsset;
+  };
+
+  /** Noyau dur par grille de hachage (recherche 3 × 3) : rayon de chaque individu, rapprochement facultatif. */
+  const hardCore = (cell: number) => {
+    const gcells = Math.max(1, Math.ceil(S / cell));
+    const grid: (number[] | undefined)[] = new Array(gcells * gcells);
+    const px: number[] = [];
+    const pz: number[] = [];
+    const pr: number[] = [];
+    const cellOf = (v: number) => clamp(Math.floor((v + half) / cell), 0, gcells - 1);
+    return {
+      tooClose(x: number, z: number, r: number, approach = 1): boolean {
+        const c0 = cellOf(x - cell);
+        const c1 = cellOf(x + cell);
+        const r0 = cellOf(z - cell);
+        const r1 = cellOf(z + cell);
+        for (let gr = r0; gr <= r1; gr++)
+          for (let gc = c0; gc <= c1; gc++) {
+            const bucket = grid[gr * gcells + gc];
+            if (!bucket) continue;
+            for (const k of bucket) {
+              const dx = (px[k] as number) - x;
+              const dz = (pz[k] as number) - z;
+              const rr = Math.max(r, pr[k] as number) * approach;
+              if (dx * dx + dz * dz < rr * rr) return true;
+            }
+          }
+        return false;
+      },
+      add(x: number, z: number, r: number): void {
+        const idx = px.length;
+        px.push(x);
+        pz.push(z);
+        pr.push(r);
+        const key = cellOf(z) * gcells + cellOf(x);
+        const bucket = grid[key];
+        if (bucket) bucket.push(idx);
+        else grid[key] = [idx];
+      },
+    };
+  };
+
+  // ---- strates écologiques : toutes les espèces d'une strate d'un biome ensemble [lot E1]
+  const assetById = new Map<string, AssetManifest>();
+  for (const a of catalog.assets) assetById.set(a.id, a);
+  const doneGroups = new Set<string>();
+  interface Seedling {
+    m: number;
+    x: number;
+    z: number;
+    vigor: number;
+    suit: number;
+    ua: number;
+    us: number;
+  }
+  const runEcologyGroup = (members: { L: PreparedLayer; i: number }[]): void => {
+    const ev = env as EcologyEnvironment;
+    const first = members[0] as { L: PreparedLayer; i: number };
+    const stratum = (first.L.eco as ScatterEcology).stratum;
+    // lumière : ouverture du peuplement pour la canopée, ombre des arbres posés pour la strate arbustive
+    const light =
+      stratum === "canopy"
+        ? ev.canopyLight
+        : shrubLight(
+            ev,
+            canopyShade(
+              instances.filter((t) => assetById.get(t.assetId)?.category === "vegetation_tree"),
+              assetById,
+              S,
+              ev.n,
+            ),
+          );
+    const live = members.filter((m) => m.L.assets.length > 0 && m.L.report.expected > 0);
+    if (live.length === 0) return;
+    // recrutement : semenciers proportionnels à la densité, semis dispersés autour (gaussienne de distance
+    // moyenne `dispersal.meanM`), établis selon le milieu d'arrivée ; une part dispersée au loin
+    const seedlings: Seedling[] = [];
+    const step = S / ESTIMATE_RES;
+    live.forEach(({ L, i: li }, m) => {
+      const e = L.eco as ScatterEcology;
+      const rng = createRng(deriveSeed(seed, `recruit/${L.biomeId}/${L.spec.id}/${li}`));
+      const sigma = e.dispersal.meanM / 1.2533141373155003; // moyenne de Rayleigh σ√(π/2)
+      const share = e.dispersal.longShare;
+      const push = (x: number, z: number) => {
+        const suit = suitability(e, ev, light, x, z);
+        // croissance : en pleine lumière, les espèces intolérantes à l'ombre (pionnières) poussent plus vite
+        const growth = 1 + (1 - e.shadeTolerance) * (light.sample(x, z) - 0.5) * LIGHT_GROWTH;
+        seedlings.push({ m, x, z, suit, vigor: suit * growth * (0.6 + 0.4 * rng()), ua: rng(), us: rng() });
+      };
+      for (let j = 0; j < ESTIMATE_RES; j++) {
+        const z0 = -half + j * step;
+        for (let i = 0; i < ESTIMATE_RES; i++) {
+          const x0 = -half + i * step;
+          const rho = ecoDensity(L, x0 + step / 2, z0 + step / 2, light) * budgetScale;
+          if (!(rho > 0)) continue;
+          const mu = RECRUIT_OVERSUPPLY * rho * step * step;
+          const parents = Math.floor((mu * (1 - share)) / SEEDS_PER_PARENT + rng());
+          for (let p = 0; p < parents; p++) {
+            const px = x0 + rng() * step;
+            const pz = z0 + rng() * step;
+            for (let o = 0; o < SEEDS_PER_PARENT; o++) {
+              const x = px + sigma * gauss(rng);
+              const z = pz + sigma * gauss(rng);
+              const u = rng();
+              if (Math.abs(x) >= half || Math.abs(z) >= half) continue;
+              const ro = ecoDensity(L, x, z, light) * budgetScale;
+              // établissement : probabilité min(1, ρ(arrivée) / ρ(semencier))
+              if (!(ro > 0) || u * rho >= ro) {
+                L.report.rejects.density++;
+                continue;
+              }
+              push(x, z);
+            }
+          }
+          const far = Math.floor(mu * share + rng());
+          for (let q = 0; q < far; q++) push(x0 + rng() * step, z0 + rng() * step);
+        }
+      }
+    });
+    // compétition asymétrique : les plus vigoureux s'installent d'abord (Matérn III ordonné par vigueur) ;
+    // tri stable, donc ordre d'origine à vigueur égale
+    seedlings.sort((a, b) => b.vigor - a.vigor);
+    let cell = 0;
+    for (const { L } of live) cell = Math.max(cell, L.rCap);
+    const core = hardCore(cell);
+    const rngPose = createRng(deriveSeed(seed, `pose/${first.L.biomeId}/${stratum}`));
+    for (const sd of seedlings) {
+      const { L, i: li } = live[sd.m] as { L: PreparedLayer; i: number };
+      const e = L.eco as ScatterEcology;
+      const rep = L.report;
+      rep.candidates++;
+      let rhoTot = 0;
+      for (const o of live) rhoTot += ecoDensity(o.L, sd.x, sd.z, light) * budgetScale;
+      if (!(rhoTot > 0)) {
+        rep.rejects.density++;
+        continue;
+      }
+      const [gx, gz] = heights.gradient(sd.x, sd.z);
+      const la = pickAsset(L, Math.sqrt(gx * gx + gz * gz), sd.ua);
+      if (!la) {
+        rep.rejects.slope++;
+        continue;
+      }
+      const [s0, s1] = la.asset.placement.scaleRange;
+      const scale = s0 + (s1 - s0) * clamp((1 - SIZE_FROM_SUITABILITY) * sd.us + SIZE_FROM_SUITABILITY * sd.suit, 0, 1);
+      const rIndividual = (L.spec.minSpacingM * scale) / la.midScale;
+      const r = clamp(Math.sqrt(BLUE_NOISE_KAPPA / rhoTot), rIndividual, Math.max(rIndividual, L.rCap));
+      if (core.tooClose(sd.x, sd.z, r, 1 - SHADE_APPROACH * e.shadeTolerance)) {
+        rep.rejects.spacing++;
+        continue;
+      }
+      if (commit(L, li, rngPose, la, sd.x, sd.z, scale, gx, gz)) core.add(sd.x, sd.z, r);
+    }
+    for (const { L } of live)
+      if (L.report.placed === 0 && L.report.target >= 1)
+        warnings.push({ stage: "scatter", code: "layer-empty", message: `couche "${L.biomeId}/${L.spec.id}" : aucun individu posé (${Math.round(L.report.target)} attendus)` });
+  };
+
   for (const { L, i: li } of order) {
+    if (L.eco) {
+      const stratum = L.eco.stratum;
+      const key = `${L.biome}/${stratum}`;
+      if (doneGroups.has(key)) continue;
+      doneGroups.add(key);
+      runEcologyGroup(order.filter((o) => o.L.eco !== null && o.L.biome === L.biome && o.L.eco.stratum === stratum));
+      continue;
+    }
     if (L.assets.length === 0 || L.report.expected <= 0) continue;
     const rep = L.report;
     const rng = createRng(deriveSeed(seed, `draw/${L.biomeId}/${L.spec.id}/${li}`));
@@ -584,31 +881,7 @@ export function solveScatter(
     const tm = tileMax[L.biome] as Float32Array;
     const lambdaSat = negLog1m(MAX_COVERAGE) / (Math.PI * L.rMin * L.rMin);
     // noyau dur de la couche : grille de hachage de pas rCap (recherche 3 × 3)
-    const cell = L.rCap;
-    const gcells = Math.max(1, Math.ceil(S / cell));
-    const grid: (number[] | undefined)[] = new Array(gcells * gcells);
-    const px: number[] = [];
-    const pz: number[] = [];
-    const pr: number[] = [];
-    const cellOf = (v: number) => clamp(Math.floor((v + half) / cell), 0, gcells - 1);
-    const tooClose = (x: number, z: number, r: number): boolean => {
-      const c0 = cellOf(x - cell);
-      const c1 = cellOf(x + cell);
-      const r0 = cellOf(z - cell);
-      const r1 = cellOf(z + cell);
-      for (let gr = r0; gr <= r1; gr++)
-        for (let gc = c0; gc <= c1; gc++) {
-          const bucket = grid[gr * gcells + gc];
-          if (!bucket) continue;
-          for (const k of bucket) {
-            const dx = (px[k] as number) - x;
-            const dz = (pz[k] as number) - z;
-            const rr = Math.max(r, pr[k] as number);
-            if (dx * dx + dz * dz < rr * rr) return true;
-          }
-        }
-      return false;
-    };
+    const core = hardCore(L.rCap);
 
     for (let tr = 0; tr < tiles; tr++) {
       for (let tc = 0; tc < tiles; tc++) {
@@ -637,23 +910,12 @@ export function solveScatter(
           // Tolérance de l'asset jugée sur la pente exacte au point (différences centrées, comme
           // `sampleTerrainSlopeDeg`), comparée en tangente.
           const [gx, gz] = heights.gradient(x, z);
-          const g = Math.sqrt(gx * gx + gz * gz);
-          let eligible = 0;
-          for (const a of L.assets) if (g <= a.tanMaxSlope) eligible++;
           const ua = rng();
           const us = rng();
-          if (eligible === 0) {
+          const la = pickAsset(L, Math.sqrt(gx * gx + gz * gz), ua);
+          if (!la) {
             rep.rejects.slope++;
             continue;
-          }
-          let pick = Math.min(eligible - 1, Math.floor(ua * eligible));
-          let la = L.assets[0] as LayerAsset;
-          for (const a of L.assets) {
-            if (g > a.tanMaxSlope) continue;
-            if (pick-- === 0) {
-              la = a;
-              break;
-            }
           }
           const [s0, s1] = la.asset.placement.scaleRange;
           const scale = s0 + (s1 - s0) * us;
@@ -663,76 +925,11 @@ export function solveScatter(
             rep.rejects.density++;
             continue;
           }
-          if (tooClose(x, z, r)) {
+          if (core.tooClose(x, z, r)) {
             rep.rejects.spacing++;
             continue;
           }
-          // emprise
-          const yaw = drawYaw(la.asset, rng);
-          const f = la.asset.placement.footprint;
-          const reach = la.radius * scale;
-          if (Math.abs(x) > half - reach - 0.5 || Math.abs(z) > half - reach - 0.5) {
-            rep.rejects.mask++;
-            continue;
-          }
-          const shape: Shape2D =
-            f.shape === "circle"
-              ? disk(x, z, f.radiusM * scale)
-              : frameRectShape(x, z, yaw, -f.halfExtentsM[0] * scale, f.halfExtentsM[0] * scale, -f.halfExtentsM[1] * scale, f.halfExtentsM[1] * scale);
-          const ground = heights.sample(x, z);
-          if (!clearOfMasks(masks, shape, sp, x, z, reach, sea, heights, ground, ring)) {
-            rep.rejects.mask++;
-            continue;
-          }
-          if (instances.length >= budget) {
-            rep.rejects.budget++;
-            if (!budgetWarned)
-              warnings.push({ stage: "scatter", code: "budget-reached", message: `budget de dispersion épuisé (${budget} instances) pendant la couche "${L.biomeId}/${sp.id}"` });
-            budgetWarned = true;
-            continue;
-          }
-          const occ = occupancy.tryInsert(shape, { avoid: OCCUPANCY_LAYERS.road | OCCUPANCY_LAYERS.water | OCCUPANCY_LAYERS.reserved });
-          if (occ === null) {
-            rep.rejects.occupied++;
-            continue;
-          }
-          // pose
-          const qYaw = quatFromYaw(yaw);
-          let rotation = qYaw;
-          const align = la.asset.placement.alignToSlope;
-          if (align > 0) {
-            const nl = Math.sqrt(gx * gx + 1 + gz * gz);
-            let ux = (-gx / nl) * align;
-            let uy = 1 - align + (1 / nl) * align;
-            let uz = (-gz / nl) * align;
-            const ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
-            ux /= ul;
-            uy /= ul;
-            uz /= ul;
-            rotation = qmul(quatFromUp(ux, uy, uz), qYaw);
-          }
-          const tint = la.tintable ? drawTint(rng, la, season) : null;
-          instances.push({
-            assetId: la.asset.id,
-            layer: instanceLayerOf(la.asset),
-            position: [x, ground - la.asset.placement.sinkDepthM * scale, z],
-            rotation,
-            scale,
-            tint,
-            scatterLayer: li,
-            occupancy: occ,
-            groundM: ground,
-          });
-          occupancyIds.push(occ);
-          const idx = px.length;
-          px.push(x);
-          pz.push(z);
-          pr.push(r);
-          const key = cellOf(z) * gcells + cellOf(x);
-          const bucket = grid[key];
-          if (bucket) bucket.push(idx);
-          else grid[key] = [idx];
-          rep.placed++;
+          if (commit(L, li, rng, la, x, z, scale, gx, gz)) core.add(x, z, r);
         }
       }
     }
@@ -740,7 +937,7 @@ export function solveScatter(
       warnings.push({ stage: "scatter", code: "layer-empty", message: `couche "${L.biomeId}/${sp.id}" : aucun individu posé (${Math.round(rep.target)} attendus)` });
   }
 
-  return { instances, layers: prepared.map((L) => L.report), budget, budgetScale, occupancyIds, warnings };
+  return { instances, layers: prepared.map((L) => L.report), budget, budgetScale, occupancyIds, ecology: env, warnings };
 }
 
 /** Lacet d'un individu : tiré uniformément (vecteur unitaire par rejet), aligné sur `yawSnapDeg`, ou nul. */

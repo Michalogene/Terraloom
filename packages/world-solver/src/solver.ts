@@ -183,6 +183,9 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
     const beforeSites = heights.data.slice();
     let beforeUrban = heights.data;
 
+    // clairières du blueprint (reliefs en coordonnées monde) : la canopée écologique s'en écarte [lot E1]
+    const clearings = terrain.features.filter((f) => f.kind === "clearing").map((f) => ({ center: f.center, radiusM: f.radiusM }));
+
     // ---- étapes 4 à 9, avec rejeux
     const seeds: Record<ReplayStage, number> = { sites: bp.seed, urban: bp.seed, scatter: bp.seed };
     const withSeed = (stage: ReplayStage): MapBlueprint => (seeds[stage] === bp.seed ? bp : { ...bp, seed: seeds[stage] });
@@ -216,7 +219,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
         // rejeu de la dispersion seule : on retire ses emprises de l'index
         for (const id of scatter.occupancyIds) urban.occupancy.remove(id);
       }
-      scatter = await step("scatter", "Végétation et rochers…", () => solveScatter(withSeed("scatter"), catalog, hydro, biomes, urban));
+      scatter = await step("scatter", "Végétation et rochers…", () => solveScatter(withSeed("scatter"), catalog, hydro, biomes, urban, { clearings }));
 
       // instances : Y recalé sur le terrain final pour tout ce qui est posé à son pivot
       instances = [];

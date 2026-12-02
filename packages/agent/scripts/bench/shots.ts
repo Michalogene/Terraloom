@@ -52,6 +52,8 @@ export const BENCH_FOV_DEG = 55;
 export const NEAR_PATCH_M = 8;
 export const AERIAL_PATCH_M = 230;
 const EYE_M = 1.7;
+/** Distance minimale entre les yeux de la clairière (1) et de la lisière (3) : deux lieux distincts (D-017, lot E1). */
+export const DISTINCT_EYES_M = 80;
 
 // ---------- lecture du monde ----------
 
@@ -248,6 +250,7 @@ export function pickShots(world: WorldSolution, sun: Readonly<Record<number, Sun
   const edges: Array<Pt & { d: Pt }> = [];
   for (const p of grid(s.half, 8)) {
     if (!s.wild(p.x, p.z) || s.slope(p.x, p.z) > 12 || s.trees.nearest(p.x, p.z, 20) < 12) continue;
+    if (Math.hypot(p.x - c.x, p.z - c.z) < DISTINCT_EYES_M) continue;
     for (const d of DIRS) if (s.trees.count(p.x + d.x * 25, p.z + d.z * 25, 10) >= 5) edges.push({ ...p, d });
   }
   const e = best(edges, (p) => -(p.d.x * h3.x + p.d.z * h3.z) + 0.001 * s.trees.count(p.x + p.d.x * 25, p.z + p.d.z * 25, 10)) ?? fail("lisière");
@@ -330,10 +333,13 @@ export function checkShots(world: WorldSolution, shots: BenchShots): string[] {
         expect(shot, s.trees.count(e.x, e.z, 20) >= 8, "moins de 8 arbres à 20 m : pas un sous-bois");
         expect(shot, s.trees.nearest(e.x, e.z, 10) >= 1.5, "œil dans un tronc");
         break;
-      case "lisiere-matin":
+      case "lisiere-matin": {
         expect(shot, s.trees.nearest(e.x, e.z, 20) >= 10, "l'œil est sous les arbres");
+        const c = shots.shots.find((o) => o.id === "clairiere-midi");
+        if (c) expect(shot, Math.hypot(e.x - c.eye.x, e.z - c.eye.z) >= DISTINCT_EYES_M, `à moins de ${DISTINCT_EYES_M} m de l'œil de la clairière`);
         expect(shot, s.trees.count(t.x, t.z, 12) >= 4, "pas de mur d'arbres devant");
         break;
+      }
       case "sol-rasant-1m":
         expect(shot, e.aboveGroundM <= 1.2 && s.meanSlope(e.x, e.z, 4) <= 10, "pas une vue rasante d'un sol plat");
         expect(shot, s.all.nearest(t.x, t.z, 4) >= 2, "un objet au premier plan");

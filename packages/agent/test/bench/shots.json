@@ -9,14 +9,14 @@
       "timeOfDay": 12.5,
       "fovDeg": 55,
       "eye": {
-        "x": 352,
-        "z": -440,
+        "x": -248,
+        "z": 272,
         "aboveGroundM": 1.7
       },
       "target": {
-        "x": 380.2,
-        "z": -450.25,
-        "aboveGroundM": 4.75
+        "x": -226.46,
+        "z": 292.88,
+        "aboveGroundM": 3.76
       },
       "repetition": null
     },
@@ -27,14 +27,14 @@
       "timeOfDay": 17.5,
       "fovDeg": 55,
       "eye": {
-        "x": 16,
-        "z": 346,
+        "x": 130,
+        "z": -32,
         "aboveGroundM": 1.7
       },
       "target": {
-        "x": -8.5,
-        "z": 341.05,
-        "aboveGroundM": 3.59
+        "x": 105.5,
+        "z": -36.95,
+        "aboveGroundM": 3.92
       },
       "repetition": null
     },
@@ -45,14 +45,14 @@
       "timeOfDay": 8,
       "fovDeg": 55,
       "eye": {
-        "x": 352,
-        "z": -440,
+        "x": -168,
+        "z": 48,
         "aboveGroundM": 1.7
       },
       "target": {
-        "x": 327,
-        "z": -440,
-        "aboveGroundM": 3.34
+        "x": -193,
+        "z": 48,
+        "aboveGroundM": 5.14
       },
       "repetition": null
     },
@@ -63,13 +63,13 @@
       "timeOfDay": 12.5,
       "fovDeg": 55,
       "eye": {
-        "x": -200,
-        "z": -464,
+        "x": 124,
+        "z": -398,
         "aboveGroundM": 1
       },
       "target": {
-        "x": -200,
-        "z": -467,
+        "x": 124,
+        "z": -401,
         "aboveGroundM": 0
       },
       "repetition": {

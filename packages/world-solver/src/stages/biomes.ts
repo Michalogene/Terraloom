@@ -156,6 +156,10 @@ export interface BiomeStageResult {
   waterDistance: Field2D;
   /** Aire drainée sur `hydro.routing` (null si aucun sol humide) : reprise par les masques du relief. */
   drainageArea: Float64Array | null;
+  /** Indice topographique d'humidité aux sommets (null sans aire drainée) [lot E1]. */
+  twi: Field2D | null;
+  /** Roche à nu 0..1 aux sommets, comme le masque `rock` [lot E1]. */
+  rock: Field2D;
   warnings: SolverWarning[];
 }
 
@@ -505,7 +509,9 @@ export function solveBiomes(
 
   // ---- champs climatiques aux sommets
   const roleUsed = (roles: readonly TerrainLayerRule["role"][]) => prepared.some((rules) => rules.some((p) => roles.includes(p.rule.role)));
-  const fields = climateFields(blueprint, terrain, hydro, seed, roleUsed(["wet"]));
+  // TWI aussi pour la niche d'humidité des espèces [lot E1]
+  const ecologyMoisture = requested.some((e) => e.rule.scatterLayers.some((l) => l.ecology?.niche.moisture));
+  const fields = climateFields(blueprint, terrain, hydro, seed, roleUsed(["wet"]) || ecologyMoisture);
   const needEdge = roleUsed(["slope", "scree", "shore", "bed", "wet"]);
   const heights = hydro.heights;
 
@@ -767,6 +773,8 @@ export function solveBiomes(
     moisture: fields.moisture,
     waterDistance: fields.waterDistance,
     drainageArea: fields.area,
+    twi: fields.area ? fields.twi : null,
+    rock: fields.rock,
     warnings,
   };
 }

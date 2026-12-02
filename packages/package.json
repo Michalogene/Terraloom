@@ -20,6 +20,7 @@
     "starter:files": "tsx starter-catalog/scripts/build-files.ts",
     "bench": "tsx agent/scripts/bench.ts",
     "relief": "tsx agent/scripts/relief.ts",
+    "ecology": "tsx agent/scripts/ecology.ts",
     "cli": "tsx contributor-cli/src/main.ts",
     "publisher": "tsx contributor-cli/src/publisher/main.ts"
   },

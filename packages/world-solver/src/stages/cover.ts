@@ -127,7 +127,7 @@ export function canopyShade(instances: readonly PlacedInstance[], assets: Readon
 }
 
 /** Distance (m) de chaque texel à la chaussée la plus proche (0 sur la chaussée). */
-function roadDistance(network: RoadNetwork, halfWidths: readonly number[], sizeM: number, n: number): Float32Array {
+export function roadDistance(network: RoadNetwork, halfWidths: readonly number[], sizeM: number, n: number): Float32Array {
   const texel = sizeM / n;
   const half = sizeM / 2;
   const source = new Uint8Array(n * n);

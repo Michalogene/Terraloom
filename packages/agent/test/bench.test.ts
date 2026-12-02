@@ -11,6 +11,8 @@ import { fft2d, frameStats, percentile, repetitionPeak, texelsPerMeter } from ".
 import { SHOT_PLAN, checkShots, resolveShots, worldFingerprint } from "../scripts/bench/shots";
 import { RELIEF_REFERENCE, checkRelief } from "../scripts/bench/relief-criteria";
 import { reliefStats } from "../scripts/bench/relief";
+import { ecologyStats } from "../scripts/bench/ecology";
+import { checkEcology } from "../scripts/bench/ecology-criteria";
 import { terrainGrid } from "../scripts/relief";
 
 describe("banc — mesures", () => {
@@ -105,6 +107,9 @@ describe("banc — monde et prises de vue verrouillés", () => {
     // critères de relief (§0.1, lot R1) : au seuil calé sur les MNT réels
     const relief = checkRelief(reliefStats(terrainGrid(world)), RELIEF_REFERENCE);
     expect(relief.passed, JSON.stringify({ w1: relief.slopeW1Deg, th: relief.thresholds.slopeW1MaxDeg })).toEqual({ slope: true, drainage: true, nyquist: true, axis: true });
+    // critères d'écologie (§0.1, lot E1) : structure spatiale par espèce, clairières, espèce ↔ milieu
+    const eco = checkEcology(ecologyStats(world), STARTER_CATALOG);
+    expect(eco.passed, JSON.stringify({ species: eco.species, canopy: eco.canopy, order: eco.orderViolations })).toBe(true);
     const morning = await solver.solve(atTime(bp, 8), STARTER_CATALOG);
     expect(worldFingerprint(morning)).toBe(worldFingerprint(world));
     expect(morning.lighting.sun.elevationDeg).toBeLessThan(world.lighting.sun.elevationDeg);

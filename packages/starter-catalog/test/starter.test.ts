@@ -97,8 +97,8 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "b0067b926d7536359255b455284732f411289c433461d624ea5047044637b3f0",
-        "version": "starter-7",
+        "hash": "7a6debc7aaeb0fffa3846ab62450fb11d15b50b959d7c4ac8a295023465ea4cb",
+        "version": "starter-8",
       }
     `);
   });

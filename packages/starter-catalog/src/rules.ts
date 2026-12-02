@@ -2,7 +2,7 @@
  * Matériaux, biomes, kit architectural et ambiances de départ. Les identifiants de biomes et de styles
  * sont ceux de la taxonomie (supabase/schema.sql §12) ; une entrée publiée du même identifiant l'emporte.
  */
-import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterLayer, StyleKit, TerrainLayerRule, TextureFile } from "@terraloom/contracts";
+import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterEcology, ScatterLayer, StyleKit, TerrainLayerRule, TextureFile } from "@terraloom/contracts";
 import { STARTER_N2_TEXTURES, starterFileUri } from "./files";
 import { STARTER_MODEL_SCAN_FILES, STARTER_MODEL_SCAN_MEANS } from "./models.generated";
 import { STARTER_SCAN_FILES, STARTER_SCAN_MEANS } from "./sources.generated";
@@ -128,6 +128,14 @@ function layer(id: string, assetTags: string[], densityPerHa: number, minSpacing
 }
 const TREES = { avoid: { roadsM: 4, buildingsM: 6, waterM: 3 } };
 
+/**
+ * Couche d'une espèce (lot E1) : ses assets par tags (un asset publié de la même espèce la rejoint), sa niche,
+ * sa strate et sa dispersion ; pas de bruit de bosquets.
+ */
+function species(id: string, assetTags: string[], densityPerHa: number, minSpacingM: number, priority: number, o: Partial<ScatterLayer>, ecology: ScatterEcology): ScatterLayer {
+  return layer(id, assetTags, densityPerHa, minSpacingM, priority, { clustering: 0, ...o, ecology });
+}
+
 /** Couche de couvert de sol (lot 3B) : densité en individus par m², sols, bandes de pente, d'humidité et d'ombre. */
 function cover(channel: CoverLayer["channel"], assetIds: string[], densityPerM2: number, groundRoles: CoverLayer["groundRoles"], o: Partial<CoverLayer> = {}): CoverLayer {
   return { channel, assetIds, densityPerM2, groundRoles, slopeDeg: [0, 35], moisture: null, canopy: [0, 1], avoid: { roadsM: 0.5, waterM: 0.6 }, ...o };
@@ -151,11 +159,40 @@ export const STARTER_BIOMES: BiomeRule[] = [
       ground("ground.river.pebbles", "bed"),
       ground("ground.dirt.packed", "path"),
     ],
+    // Une couche par espèce, avec sa niche (lot E1) : la canopée (chêne, bouleau) puis la strate arbustive
+    // (noisetier, buisson d'ombre) sont résolues ensemble, par dispersion des graines et compétition.
+    // Chêne : sols frais et profonds, bas et milieu de versant, tolère le couvert fermé. Bouleau : pionnier
+    // de lumière (lisières, trouées, rives), sols humides ou pauvres, graines portées par le vent.
+    // Noisetier : lisières et sous-bois clairs. Buisson d'ombre : sous-bois fermé et frais.
     scatterLayers: [
-      layer("canopy", ["tree", "broadleaf"], 170, 5, 100, { ...TREES, clustering: 0.55, slopeDeg: [0, 32], moisture: [0.3, 1] }),
-      layer("understory", ["bush", "understory"], 80, 2.2, 50, { clustering: 0.7 }),
+      species("oak", ["tree", "oak"], 150, 5, 100, { ...TREES, slopeDeg: [0, 32] }, {
+        stratum: "canopy",
+        niche: { moisture: { optimum: 0.55, tolerance: 0.5 }, slopeDeg: { optimum: 6, tolerance: 32 }, light: { optimum: 0.3, tolerance: 0.75 }, altitude: { optimum: 0.35, tolerance: 0.75 } },
+        shadeTolerance: 0.45,
+        dispersal: { meanM: 14, longShare: 0.04 },
+      }),
+      species("birch", ["tree", "birch"], 120, 4.5, 99, { ...TREES, slopeDeg: [0, 34] }, {
+        stratum: "canopy",
+        niche: { moisture: { optimum: 0.75, tolerance: 0.6 }, slopeDeg: { optimum: 10, tolerance: 34 }, light: { optimum: 0.65, tolerance: 0.6 }, altitude: null },
+        shadeTolerance: 0.1,
+        dispersal: { meanM: 35, longShare: 0.15 },
+      }),
+      species("hazel", ["bush", "hazel"], 60, 2.2, 50, {}, {
+        stratum: "shrub",
+        niche: { moisture: { optimum: 0.55, tolerance: 0.5 }, slopeDeg: { optimum: 8, tolerance: 34 }, light: { optimum: 0.6, tolerance: 0.45 }, altitude: null },
+        shadeTolerance: 0.5,
+        dispersal: { meanM: 8, longShare: 0.05 },
+      }),
+      species("shade-shrub", ["bush", "shade"], 55, 2, 49, {}, {
+        stratum: "shrub",
+        niche: { moisture: { optimum: 0.6, tolerance: 0.5 }, slopeDeg: { optimum: 10, tolerance: 34 }, light: { optimum: 0.2, tolerance: 0.4 }, altitude: null },
+        shadeTolerance: 0.85,
+        dispersal: { meanM: 6, longShare: 0.04 },
+      }),
       layer("stones", ["rock"], 20, 3, 80, { ...ROCKS, clustering: 0.4 }),
     ],
+    // Trouées de chablis (lot E1) : ≈ 12 % de la surface, 9 à 26 m de rayon.
+    stand: { gapShare: 0.12, gapRadiusM: [9, 26] },
     // Couvert de sol 3D : herbe au soleil, fougères en lisière et sous-bois, brindilles et mousse à l'ombre.
     // Sous les houppiers, fougères + mousse + brindilles ≈ 7 individus/m², comme l'herbe de la prairie.
     coverLayers: [

@@ -9,6 +9,7 @@
  *       [--warmup 120] [--quality 2k] [--godot <exécutable>]
  *   npm --prefix packages run --silent bench -- --pick      (re)choisit les prises de vue : test/bench/shots.json
  *   npm --prefix packages run --silent bench -- --pick-invalid   ne rechoisit que celles que le monde invalide
+ *   npm --prefix packages run --silent bench -- --pick-only 1,2,3  ne rechoisit que ces prises de vue
  *   npm --prefix packages run --silent bench -- --calibrate-repetition [<dossier>]   cale le seuil de répétition
  *       (lot R2, D-025) sur les photos JPG ou PNG de <dossier> (planche de l'humain), ou, sans dossier, sur les
  *       scans de sol du socle (versions 2K, cache de l'agent) : test/bench/repetition-reference.json
@@ -321,7 +322,7 @@ async function calibrate(dir: string | null): Promise<void> {
  * `--pick` rechoisit les huit prises de vue ; `--pick-invalid` ne rechoisit que celles que le monde actuel
  * invalide et garde les autres telles quelles (cadrages déjà validés, comparaison avant/après directe).
  */
-async function pick(onlyInvalid: boolean): Promise<void> {
+async function pick(onlyInvalid: boolean, only: readonly number[] | null = null): Promise<void> {
   const bp = loadBenchBlueprint();
   const lit = await solveBench(bp);
   const sun: Record<number, SunHeading> = {};
@@ -333,6 +334,10 @@ async function pick(onlyInvalid: boolean): Promise<void> {
     const bad = new Set(checkShots(lit.world, old).map((m) => Number(m.split(".")[0])));
     shots = { ...old, shots: old.shots.map((s) => (bad.has(s.index) ? (fresh.shots.find((f) => f.index === s.index) as typeof s) : s)) };
     console.log(`banc : prises de vue rechoisies : ${[...bad].sort((a, b) => a - b).join(", ") || "aucune"}`);
+  } else if (only) {
+    const old = loadBenchShots();
+    shots = { ...old, shots: old.shots.map((s) => (only.includes(s.index) ? (fresh.shots.find((f) => f.index === s.index) as typeof s) : s)) };
+    console.log(`banc : prises de vue rechoisies : ${only.join(", ")}`);
   }
   const issues = checkShots(lit.world, shots);
   if (issues.length > 0) throw new Error(`banc : choix incohérent avec les contrôles :\n${issues.join("\n")}`);
@@ -347,5 +352,9 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   if (calibrateAt >= 0) {
     const dir = args[calibrateAt + 1];
     await calibrate(dir && !dir.startsWith("--") ? resolve(dir) : null);
+  } else if (args.includes("--pick-only")) {
+    const list = (args[args.indexOf("--pick-only") + 1] ?? "").split(",").map(Number).filter((v) => Number.isInteger(v) && v >= 1 && v <= 8);
+    if (list.length === 0) throw new Error("--pick-only : liste d'index attendue (ex. 1,2,3)");
+    await pick(false, list);
   } else await (args.includes("--pick") || args.includes("--pick-invalid") ? pick(args.includes("--pick-invalid")) : measure(args));
 }
