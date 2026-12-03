@@ -59,6 +59,6 @@ export { solveSites, type SitesResult } from "./stages/sites";
 export { checkRoadGrade, checkRoadsConnected, solveRoads, type RoadStageResult } from "./stages/roads";
 export { solveUrban, type UrbanStageResult } from "./stages/urban";
 export { buildInstanceBatches, chunkSizeFor, solveScatter, type PlacedInstance, type ScatterStageResult } from "./stages/scatter";
-export { canopyShade, solveCover, type CoverStageInput, type CoverStageResult } from "./stages/cover";
+export { canopyShade, debrisFootprint, DEBRIS_CLEARANCE_M, solveCover, type CoverStageInput, type CoverStageResult } from "./stages/cover";
 export { airMass, cctToLinearRgb, solarPosition, solveLighting, type LightingStageResult, type SolarPosition } from "./stages/lighting";
 export { checkInstancesOnGround, checkNoOverlap, checkSpawnReachable, validateWorld, type InvariantResult, type ValidationResult } from "./stages/validate";

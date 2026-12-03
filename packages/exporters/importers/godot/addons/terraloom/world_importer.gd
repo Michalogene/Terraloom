@@ -52,6 +52,7 @@ const OPTIONS := {
 	"instances/collisions": [true, PROPERTY_HINT_NONE, ""],
 	"lod/champ_vision_deg": [75.0, PROPERTY_HINT_RANGE, "10,150,0.1"],
 	"lod/cellule_m": [0.0, PROPERTY_HINT_RANGE, "0,1024,1,or_greater"],
+	"lod/cellule_auto": [true, PROPERTY_HINT_NONE, ""],
 	"lod/masquer_au_dela_du_dernier": [true, PROPERTY_HINT_NONE, ""],
 	"lod/marge_m": [0.0, PROPERTY_HINT_RANGE, "0,100,0.1"],
 	"materiaux/compression_vram": [true, PROPERTY_HINT_NONE, ""],

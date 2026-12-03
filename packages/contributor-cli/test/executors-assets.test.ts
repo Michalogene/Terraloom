@@ -175,9 +175,9 @@ describe("asset.create", () => {
 
   it("brief : plus de classes PBR que d'emplacements, catégorie au budget plus strict que le brief", async () => {
     const many = { ...BENCH, brief: { ...(BENCH.brief as object), materialClasses: ["wood.planks", "a.b", "a.c", "a.d", "a.e"], triangleBudget: 90_000 } };
-    const { ai, run } = rig("asset.create", [reply(), reply()], (_r, n) => ({ ...goodBench, triangles: n === 1 ? 7000 : 10 }));
+    const { ai, run } = rig("asset.create", [reply(), reply()], (_r, n) => ({ ...goodBench, triangles: n === 1 ? 13000 : 10 }));
     submitted(await run(many));
-    expect(ai.prompt(1)).toMatch(/7000 triangles construits, 6000 au plus/);
+    expect(ai.prompt(1)).toMatch(/13000 triangles construits, 12000 au plus/);
     expect(ai.prompt(1)).not.toMatch(/absente de l'asset/);
   });
 

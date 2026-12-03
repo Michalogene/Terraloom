@@ -238,7 +238,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
       for (const b of urban.buildings) ground.push({ kind: "pad", corners: b.corners, levelM: b.groundM, maxBurialM: PAD_STEP_MAX_M, stage: "urban" });
       for (const si of scatter.instances) {
         instances.push(si);
-        const sink = (assets.get(si.assetId)?.placement.sinkDepthM ?? 0) * si.scale;
+        const sink = si.sinkM;
         ground.push({ kind: "pivot", x: Math.fround(si.position[0]), y: Math.fround(si.position[1]), z: Math.fround(si.position[2]), sinkM: sink, stage: "scatter" });
       }
 

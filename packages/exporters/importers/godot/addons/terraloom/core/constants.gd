@@ -7,9 +7,10 @@ const IMPORTER_NAME := "terraloom-godot-importer"
 const IMPORTER_VERSION := "0.5.0"
 
 const FORMAT := "terraloom.world"
-const FORMAT_VERSION := "2.2"
-## Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol ; 2.2 : masques du relief).
-const READABLE_FORMAT_VERSIONS: Array[String] = ["2.0", "2.1", "2.2"]
+const FORMAT_VERSION := "2.3"
+## Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol ; 2.2 : masques du relief ;
+## 2.3 : état de surface par instance).
+const READABLE_FORMAT_VERSIONS: Array[String] = ["2.0", "2.1", "2.2", "2.3"]
 const MANIFEST_NAME := "world.json"
 ## Version majeure des contrats acceptée (CONTRACTS_VERSION "2.x.y").
 const CONTRACTS_MAJOR := 2

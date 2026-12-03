@@ -1042,7 +1042,7 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
 
     it("paquet 2.1 : carte du couvert, couches et placement des assets relus tels qu'écrits", () => {
       const m = coverWorld.manifest;
-      expect(m.formatVersion).toBe("2.2");
+      expect(m.formatVersion).toBe(WORLD_PACKAGE_FORMAT_VERSION);
       expect(m.terrain.cover?.uri).toBe("terrain/cover_0.png");
       expect(m.terrain.cover?.layers.map((l) => [l.channel, l.assets.map((a) => a.id)])).toEqual([
         ["grass", [CALIBRATION_COVER.grass.assetId]],

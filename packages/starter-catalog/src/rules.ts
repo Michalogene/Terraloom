@@ -2,7 +2,7 @@
  * Matériaux, biomes, kit architectural et ambiances de départ. Les identifiants de biomes et de styles
  * sont ceux de la taxonomie (supabase/schema.sql §12) ; une entrée publiée du même identifiant l'emporte.
  */
-import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterEcology, ScatterLayer, StyleKit, TerrainLayerRule, TextureFile } from "@terraloom/contracts";
+import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterDebris, ScatterEcology, ScatterLayer, StyleKit, TerrainLayerRule, TextureFile } from "@terraloom/contracts";
 import { STARTER_N2_TEXTURES, starterFileUri } from "./files";
 import { STARTER_MODEL_SCAN_FILES, STARTER_MODEL_SCAN_MEANS } from "./models.generated";
 import { STARTER_SCAN_FILES, STARTER_SCAN_MEANS } from "./sources.generated";
@@ -116,6 +116,16 @@ export const STARTER_MATERIALS: MaterialDef[] = [
   scanned(material("bark.scan.tree_stump_01", "Souche (scan)", "bark.stump", [0.2, 0.16, 0.12], 0.9, 0, 1), JPG3, 2048, polyhaven("tree_stump_01")),
   scanned(material("bark.scan.dead_tree_trunk", "Tronc mort (scan)", "bark.deadwood", [0.2, 0.17, 0.14], 0.9, 0, 1), JPG3, 2048, polyhaven("dead_tree_trunk")),
   { ...scanned(material("foliage.scan.shrub_02", "Buisson (scan)", "foliage.shrub", [0.12, 0.15, 0.06], 0.75, 0, 1), { baseColor: "jpg", normal: "jpg", orm: "jpg", opacity: "png" }, 2048, polyhaven("shrub_02")), translucency: 0.35 },
+  // lot S1 : rochers et bois mort scannés (Poly Haven, CC0), textures de chaque planche en N1 chez l'éditeur.
+  scanned(material("rock.scan.rock_moss_set_01", "Rochers moussus (scan)", "rock.mossy", [0.2, 0.2, 0.15], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_moss_set_01")),
+  scanned(material("rock.scan.rock_moss_set_02", "Rochers moussus (scan)", "rock.mossy", [0.2, 0.2, 0.15], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_moss_set_02")),
+  scanned(material("rock.scan.rock_07", "Pierre (scan)", "rock.stone", [0.3, 0.28, 0.25], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_07")),
+  scanned(material("rock.scan.rock_09", "Pierre (scan)", "rock.stone", [0.3, 0.28, 0.25], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_09")),
+  scanned(material("rock.scan.rock_face_01", "Bloc de paroi (scan)", "rock.face", [0.3, 0.28, 0.25], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_face_01")),
+  scanned(material("rock.scan.rock_face_02", "Bloc de paroi (scan)", "rock.face", [0.3, 0.28, 0.25], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_face_02")),
+  scanned(material("bark.scan.tree_stump_02", "Souche (scan)", "bark.stump", [0.2, 0.16, 0.12], 0.9, 0, 1), JPG3, 2048, polyhaven("tree_stump_02")),
+  scanned(material("bark.scan.dead_tree_trunk_02", "Tronc mort (scan)", "bark.deadwood", [0.2, 0.17, 0.14], 0.9, 0, 1), JPG3, 2048, polyhaven("dead_tree_trunk_02")),
+  scanned(material("bark.scan.dry_branches_medium_01", "Branches tombées (scan)", "bark.branch", [0.1, 0.08, 0.06], 0.9, 0, 1), JPG3, 2048, polyhaven("dry_branches_medium_01")),
   material("metal.iron.wrought", "Fer forgé", "metal.iron", [0.2, 0.2, 0.21], 0.55, 1, 1),
 ];
 
@@ -141,6 +151,14 @@ function cover(channel: CoverLayer["channel"], assetIds: string[], densityPerM2:
   return { channel, assetIds, densityPerM2, groundRoles, slopeDeg: [0, 35], moisture: null, canopy: [0, 1], avoid: { roadsM: 0.5, waterM: 0.6 }, ...o };
 }
 const ROCKS: Partial<ScatterLayer> = { slopeDeg: [6, 50], avoid: { roadsM: 2, buildingsM: 4, waterM: 0 } };
+
+/**
+ * Couche de débris naturels (lot S1) : rochers ou bois mort liés à leur origine (relief, peuplement), pas de bruit
+ * de bosquets sauf pour le chaos de blocs (amas).
+ */
+function debris(id: string, assetTags: string[], densityPerHa: number, minSpacingM: number, priority: number, o: Partial<ScatterLayer>, d: ScatterDebris): ScatterLayer {
+  return layer(id, assetTags, densityPerHa, minSpacingM, priority, { clustering: 0, slopeDeg: [0, 60], avoid: { roadsM: 1.5, buildingsM: 3, waterM: 0.5 }, ...o, debris: d });
+}
 
 export const STARTER_BIOMES: BiomeRule[] = [
   {
@@ -189,7 +207,15 @@ export const STARTER_BIOMES: BiomeRule[] = [
         shadeTolerance: 0.85,
         dispersal: { meanM: 6, longShare: 0.04 },
       }),
-      layer("stones", ["rock"], 20, 3, 80, { ...ROCKS, clustering: 0.4 }),
+      // Bois mort (lot S1) : chablis des trouées (troncs couchés dans le sens de la tempête, galettes de racines,
+      // souches cassées) puis mortalité sous la futaie fermée (troncs, branches, souches) ; ≈ 30 à 60 pièces/ha.
+      debris("windthrow", ["deadwood", "windthrow"], 45, 2, 86, {}, { origin: "windthrow", sorting: 0, burial: [0.05, 0.3], decay: [0, 0.9] }),
+      debris("deadwood", ["deadwood", "fallen"], 70, 2, 85, { slopeDeg: [0, 40] }, { origin: "mortality", sorting: 0, burial: [0.05, 0.35], decay: [0.1, 1] }),
+      // Minéral (lot S1) : blocs tombés au pied des parois, chaos de blocs moussus du substrat affleurant (en amas),
+      // éboulis triés par la chute sur les dépôts du glissement thermique.
+      debris("rockfall", ["rock", "rockfall"], 30, 3, 84, { slopeDeg: [0, 42] }, { origin: "rockfall", sorting: 0.6, burial: [0.1, 0.3], decay: [0.2, 0.8] }),
+      debris("blocks", ["rock", "block"], 140, 1.6, 83, { clustering: 0.85, slopeDeg: [3, 45] }, { origin: "blockfield", sorting: 0, burial: [0.15, 0.45], decay: [0.5, 1] }),
+      debris("scree", ["rock", "scree"], 9000, 0.45, 82, { slopeDeg: [12, 52] }, { origin: "scree", sorting: 0.75, burial: [0.05, 0.25], decay: [0, 0.4] }),
     ],
     // Trouées de chablis (lot E1) : ≈ 12 % de la surface, 9 à 26 m de rayon.
     stand: { gapShare: 0.12, gapRadiusM: [9, 26] },
@@ -218,7 +244,8 @@ export const STARTER_BIOMES: BiomeRule[] = [
     ],
     scatterLayers: [
       layer("sparse-pines", ["tree", "conifer"], 50, 6, 100, { ...TREES, clustering: 0.6, slopeDeg: [0, 40] }),
-      layer("scree", ["rock"], 60, 2.5, 80, { ...ROCKS, slopeDeg: [10, 50], clustering: 0.65 }),
+      debris("rockfall", ["rock", "rockfall"], 30, 3, 82, { slopeDeg: [0, 42] }, { origin: "rockfall", sorting: 0.6, burial: [0.1, 0.3], decay: [0, 0.6] }),
+      debris("scree", ["rock", "scree"], 9000, 0.45, 80, { slopeDeg: [12, 52] }, { origin: "scree", sorting: 0.75, burial: [0.05, 0.25], decay: [0, 0.4] }),
       layer("grass", ["grass", "tuft"], 90, 1.4, 20),
     ],
     ambience: { fogDensityScale: 0.7, tint: [0.92, 0.96, 1] },

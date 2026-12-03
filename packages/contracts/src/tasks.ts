@@ -371,9 +371,9 @@ export const TASK_RESULT_SCHEMAS = {
   // File de tâches gelée : forme 2.1 du matériau (ni `files`, ni carte `opacity` des contrats 2.2.0).
   "material.define": z.object({ item: MaterialDefSchema.omit({ files: true }).extend({ maps: MaterialDefSchema.shape.maps.omit({ opacity: true }) }) }),
   // File de tâches gelée : la tâche garde la forme 2.1 du biome, sans couvert de sol (contrats 2.2.0), ni
-  // écologie des espèces ni trouées (contrats 2.5.0).
+  // écologie des espèces ni trouées (contrats 2.5.0), ni débris naturels (contrats 2.6.0).
   "biome.author": z.object({
-    item: BiomeRuleSchema.omit({ coverLayers: true, stand: true }).extend({ scatterLayers: z.array(ScatterLayerSchema.omit({ ecology: true })) }),
+    item: BiomeRuleSchema.omit({ coverLayers: true, stand: true }).extend({ scatterLayers: z.array(ScatterLayerSchema.omit({ ecology: true, debris: true })) }),
   }),
   "stylekit.author": z.object({ item: StyleKitSchema }),
   "lighting.author": z.object({ item: LightingPresetSchema }),

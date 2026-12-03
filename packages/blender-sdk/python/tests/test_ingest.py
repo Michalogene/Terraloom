@@ -61,7 +61,7 @@ class Pure(unittest.TestCase):
         self.assertEqual(off, (-2.0, -2.0, 0.0))
 
     def test_targets_follow_budgets_and_strict_ratios(self) -> None:
-        self.assertEqual(ingest.lod_targets(66122, "rock"), [4000, 2000, 800, 240])
+        self.assertEqual(ingest.lod_targets(66122, "rock"), [12000, 6000, 2400, 720])
         self.assertEqual(ingest.lod_targets(1500, "rock"), [1500, 750, 300, 90])
         tree = ingest.lod_targets(50000, "vegetation_tree")
         self.assertEqual(len(tree), len(STANDARD["lodTriangleRatios"]) - 1)  # l'imposteur tient lieu du dernier
@@ -119,6 +119,116 @@ class Pure(unittest.TestCase):
         files2, report2 = ingest.build_outputs(spec, levels, [None], blender_version=None, reduce_last=reduce_last, thumbnails=False)
         self.assertEqual(report2["metricsHash"], report["metricsHash"])
         self.assertEqual(files2["lod0.glb"], files["lod0.glb"])
+
+
+#: Réducteur meshoptimizer du socle (lot S1) et Node : la chaîne externe est éprouvée s'ils sont là.
+SIMPLIFIER_SCRIPT = HERE.parent.parent.parent / "starter-catalog" / "scripts" / "meshopt-lods.mjs"
+MESHOPT = HERE.parent.parent.parent / "node_modules" / "meshoptimizer"
+
+
+def _node() -> str | None:
+    import shutil
+
+    return shutil.which("node")
+
+
+def _serve(exchange: Path, stop: "threading.Event") -> None:
+    """Sert les demandes du dossier d'échange comme ``build-files.ts`` : node meshopt-lods.mjs <demande> <réponse>."""
+    import subprocess
+
+    done = set()
+    while not stop.is_set():
+        for req in sorted(exchange.glob("req-*.tlms")):
+            if req.name in done:
+                continue
+            done.add(req.name)
+            tmp = req.with_suffix(".tlmo.part")
+            r = subprocess.run([str(_node()), str(SIMPLIFIER_SCRIPT), str(req), str(tmp)], capture_output=True, text=True)
+            if r.returncode != 0:
+                req.with_suffix(".err").write_text(r.stderr, encoding="utf-8")
+            else:
+                tmp.replace(req.with_suffix(".tlmo"))
+        stop.wait(0.02)
+
+
+def _meshopt(src, targets):
+    """``ingest.meshopt_levels`` avec un serveur de demandes dans un fil (dossier temporaire)."""
+    import tempfile
+    import threading
+
+    with tempfile.TemporaryDirectory(prefix="terraloom-echange-") as tmp:
+        stop = threading.Event()
+        t = threading.Thread(target=_serve, args=(Path(tmp), stop), daemon=True)
+        t.start()
+        try:
+            return ingest.meshopt_levels(src, targets, tmp, timeout_s=120)
+        finally:
+            stop.set()
+            t.join()
+
+
+class Simplifier(unittest.TestCase):
+    """Réduction par meshoptimizer (lot S1) : wedges, fichiers d'échange, niveaux reconstruits."""
+
+    def test_wedges_split_seams_only(self) -> None:
+        src = uv_sphere(8, 16, 1.0)
+        w = ingest.build_wedges(src)
+        # la couture (u = 0 et u = 1) dédouble ses sommets ; ailleurs un wedge par sommet utilisé
+        used = {v for t in src.tris for v in t}
+        self.assertEqual(len(w.vertex), len(used))
+        self.assertEqual(len(w.tris), len(src.tris))
+        self.assertEqual(sum(w.lock), 0)
+        # deux emplacements qui se touchent : les sommets de la frontière sont verrouillés
+        mats = [0 if i < len(src.tris) // 2 else 1 for i in range(len(src.tris))]
+        w2 = ingest.build_wedges(ingest.LodMesh(src.positions, src.tris, mats, src.normals, src.uvs))
+        self.assertGreater(sum(w2.lock), 0)
+
+    def test_exchange_round_trip(self) -> None:
+        import struct
+
+        src = uv_sphere(8, 16, 1.0)
+        w = ingest.build_wedges(src)
+        data = ingest.simplifier_input(src, w, [100, 40])
+        self.assertEqual(data[:4], b"TLMS")
+        n, t, k = struct.unpack_from("<III", data, 8)
+        self.assertEqual((n, t, k), (len(w.vertex), len(w.tris), 2))
+        # sortie simulée : le premier niveau garde les 10 premiers triangles
+        tris = w.tris[:10]
+        out = b"TLMO" + struct.pack("<I", 1) + struct.pack("<If", 10, 0.25) + struct.pack("<30I", *[i for tri in tris for i in tri])
+        levels = ingest.simplifier_output(out)
+        self.assertEqual(len(levels), 1)
+        self.assertAlmostEqual(levels[0][1], 0.25, places=6)
+        lv = ingest.level_from_wedges(src, w, levels[0][0])
+        self.assertEqual(lv.triangle_count, 10)
+        # normales et UV des wedges, sommets de la source
+        for t, tri in enumerate(lv.tris):
+            for k2 in range(3):
+                p = lv.positions[tri[k2]]
+                self.assertAlmostEqual(sum(c * c for c in p), 1.0, places=9)
+                self.assertEqual(lv.normals[t][k2], w.normal[tris[t][k2]])
+
+    @unittest.skipIf(_node() is None or not SIMPLIFIER_SCRIPT.exists() or not MESHOPT.exists(), "Node ou meshoptimizer absent : réduction externe ignorée")
+    def test_meshoptimizer_levels_strict_and_attributes_kept(self) -> None:
+        src = uv_sphere(32, 64, 1.0)
+        targets = [len(src.tris), 1500, 600, 180]
+        levels, errors = _meshopt(src, targets)
+        self.assertEqual(levels[0].triangle_count, len(src.tris))
+        for lv, target in zip(levels, targets):
+            self.assertLessEqual(lv.triangle_count, target)
+            # sans limite d'erreur, la sphère lisse descend un peu sous les petites cibles (144 pour 180)
+            self.assertGreaterEqual(lv.triangle_count, 0.75 * target)
+        self.assertEqual(errors[0], 0.0)
+        self.assertTrue(all(errors[i] <= errors[i + 1] for i in range(len(errors) - 1)))
+        # attributs gardés : chaque normale est celle de la sphère au sommet (positions inchangées)
+        for lv in levels[1:]:
+            for t, tri in enumerate(lv.tris):
+                for k2 in range(3):
+                    p = lv.positions[tri[k2]]
+                    n = lv.normals[t][k2]
+                    self.assertAlmostEqual(p[0] * n[0] + p[1] * n[1] + p[2] * n[2], 1.0, places=4)
+        # déterministe
+        again, _ = _meshopt(src, targets)
+        self.assertEqual([lv.tris for lv in again], [lv.tris for lv in levels])
 
 
 @unittest.skipIf(BLENDER is None, "Blender introuvable (TERRALOOM_BLENDER, PATH, emplacements usuels) : intégration ignorée")

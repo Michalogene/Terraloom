@@ -15,7 +15,8 @@ import {
   type WorldSolution,
 } from "@terraloom/contracts";
 import { MOCK_BLUEPRINT, MOCK_CATALOG } from "@terraloom/contracts/mocks";
-import { canopyShade, createWorldSolver, type PlacedInstance } from "../src/index";
+import { quatFromYawDeg } from "@terraloom/contracts";
+import { canopyShade, createWorldSolver, debrisFootprint, DEBRIS_CLEARANCE_M, type PlacedInstance } from "../src/index";
 
 /** 512 m à 257 sommets : texels de 2 m, à l'échelle d'un houppier (le monde simulé de 1 km à 129 sommets les dilue). */
 const RES = 257;
@@ -197,5 +198,33 @@ describe("couvert de sol 3D (lot 3B)", () => {
     expect(codes).toContain("cover-unknown-asset");
     expect(codes).toContain("cover-bad-asset");
     expect(w.terrain.cover).toBeUndefined();
+  });
+  it("emprise des débris [S1] : tronc couché tourné, couvert retiré dessous et dans la marge, intact au-delà", () => {
+    const log = { ...structuredClone(MOCK_CATALOG.assets[0]!), id: "test.log", category: "prop", bounds: { min: [-3, 0, -0.3], max: [3, 0.6, 0.3] } } as AssetManifest;
+    const tree = MOCK_CATALOG.assets.find((a) => a.category === "vegetation_tree")!;
+    const assets = new Map<string, AssetManifest>([[log.id, log], [tree.id, tree]]);
+    const yaw = 30;
+    const inst = (id: string, x: number, z: number): PlacedInstance => ({ assetId: id, layer: "prop", position: [x, 0, z], rotation: quatFromYawDeg(yaw), scale: 1, tint: null });
+    const n = 128;
+    const size = 64; // texels de 0,5 m
+    const cov = debrisFootprint([inst(log.id, 0.25, 0.25), inst(tree.id, 20, 20)], assets, size, n);
+    const at = (x: number, z: number) => cov[Math.floor((z + size / 2) / (size / n)) * n + Math.floor((x + size / 2) / (size / n))] as number;
+    // oracle : axe long du tronc = X local tourné du lacet (convention quatFromYawDeg : x = lx·cos, z = −lx·sin)
+    const c = Math.cos((yaw * Math.PI) / 180);
+    const s = Math.sin((yaw * Math.PI) / 180);
+    const along = (d: number): [number, number] => [0.25 + d * c, 0.25 - d * s];
+    const across = (d: number): [number, number] => [0.25 + d * s, 0.25 + d * c];
+    expect(at(...along(0))).toBe(1);
+    expect(at(...along(2.4))).toBeGreaterThan(0.9);
+    expect(at(...along(-2.4))).toBeGreaterThan(0.9);
+    expect(at(...along(4.5))).toBe(0);
+    expect(at(...across(0.3 + DEBRIS_CLEARANCE_M + 1))).toBe(0);
+    // un arbre n'a pas d'emprise de débris
+    expect(at(20, 20)).toBe(0);
+    let sum = 0;
+    for (const v of cov) sum += v;
+    const area = sum * (size / n) ** 2;
+    const expected = (6 + 2 * DEBRIS_CLEARANCE_M) * (0.6 + 2 * DEBRIS_CLEARANCE_M);
+    expect(Math.abs(area - expected) / expected).toBeLessThan(0.05);
   });
 });

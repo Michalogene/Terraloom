@@ -431,6 +431,12 @@ func _check_batches(m: Dictionary) -> bool:
 				return false
 			if int(b.tintsByteOffset) + int(b.count) * 4 > length:
 				return _ctx.fail("package.bad_buffer", "%s : teintes hors du tampon « %s »" % [p, b.buffer], p)
+		# état de surface par instance (format 2.3, facultatif)
+		if b.get("surfaceByteOffset") != null:
+			if not _int(b, "surfaceByteOffset", p, 0):
+				return false
+			if int(b.surfaceByteOffset) + int(b.count) * 4 > length:
+				return _ctx.fail("package.bad_buffer", "%s : état de surface hors du tampon « %s »" % [p, b.buffer], p)
 		total += int(b.count)
 	if total != int(m.world.totalInstances):
 		return _bad("world.totalInstances", "%d instances dans les lots, %d annoncées" % [total, m.world.totalInstances])

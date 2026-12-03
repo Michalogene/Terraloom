@@ -64,8 +64,9 @@ export const ASSET_STANDARD = {
     vegetation_tree: 12000,
     vegetation_bush: 3000,
     vegetation_ground: 600,
-    rock: 4000,
-    prop: 6000,
+    /** Rochers et bois mort scannés [contrats 2.6.0 ; 4 000 et 6 000 auparavant] : silhouette de près, LOD stricts. */
+    rock: 12000,
+    prop: 12000,
     infrastructure: 10000,
     light_fixture: 3000,
     landmark: 120000,
@@ -553,6 +554,34 @@ export const ScatterEcologySchema = z.object({
 export type ScatterEcology = z.infer<typeof ScatterEcologySchema>;
 
 /**
+ * Origine d'une couche de débris naturels [contrats 2.6.0] : le solveur en tire la densité, la taille, l'orientation
+ * et l'état de surface des individus d'après le relief et le peuplement, sans aucune coordonnée écrite à la main.
+ *  - `scree`      : éboulis du glissement thermique (masque `scree`) ; la chute trie les blocs, les plus gros au pied ;
+ *  - `rockfall`   : blocs tombés des parois (aval de la roche en place, masque `rock`), au-delà du pied du talus ;
+ *  - `blockfield` : chaos de blocs du substrat affleurant (sommets convexes, roche peu couverte), en amas ;
+ *  - `windthrow`  : chablis des trouées du peuplement : troncs couchés dans le sens de la tempête, avec leur galette
+ *                   de racines (tag `rootplate`) ou leur souche cassée (tag `stump`) ;
+ *  - `mortality`  : mortalité du peuplement fermé : troncs, branches et souches sous la futaie, d'après les arbres posés.
+ */
+export const DEBRIS_ORIGINS = ["scree", "rockfall", "blockfield", "windthrow", "mortality"] as const;
+export const DebrisOriginSchema = z.enum(DEBRIS_ORIGINS);
+export type DebrisOrigin = z.infer<typeof DebrisOriginSchema>;
+
+/**
+ * Débris naturels d'une couche [contrats 2.6.0, facultatif] : rochers et bois mort liés au relief et à l'écologie.
+ */
+export const ScatterDebrisSchema = z.object({
+  origin: DebrisOriginSchema,
+  /** Tri par la chute 0..1 (éboulis, chutes) : 1 = taille entièrement fixée par la position sur le talus. */
+  sorting: Unit01Schema,
+  /** Part de la hauteur de l'individu enfouie, tirée dans cet intervalle (0..0,9). */
+  burial: RangeSchema.refine(([a, b]) => a >= 0 && b <= 0.9, "enfouissement entre 0 et 0,9"),
+  /** Âge ou décomposition 0 (frais) .. 1 (très ancien), tiré dans cet intervalle : il fait la mousse et l'altération. */
+  decay: RangeSchema.refine(([a, b]) => a >= 0 && b <= 1, "décomposition entre 0 et 1"),
+});
+export type ScatterDebris = z.infer<typeof ScatterDebrisSchema>;
+
+/**
  * Couche de dispersion écologique. Le solveur évalue la densité sur les champs du terrain
  * puis tire les positions par bruit bleu (disque de Poisson) : aucune coordonnée n'est écrite à la main.
  */
@@ -579,6 +608,12 @@ export const ScatterLayerSchema = z.object({
   }),
   /** Niche, strate et dispersion de l'espèce [contrats 2.5.0, facultatif]. Absente : tirage par bosquets. */
   ecology: ScatterEcologySchema.optional(),
+  /**
+   * Débris naturels [contrats 2.6.0, facultatif] : la couche pose des rochers ou du bois mort selon leur origine
+   * (relief, peuplement) au lieu du tirage par bosquets. Une couche qui porte aussi `ecology` reste écologique
+   * (le solveur ignore alors `debris` et le signale).
+   */
+  debris: ScatterDebrisSchema.optional(),
 });
 export type ScatterLayer = z.infer<typeof ScatterLayerSchema>;
 

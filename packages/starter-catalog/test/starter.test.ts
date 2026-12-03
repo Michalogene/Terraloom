@@ -97,8 +97,8 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "7a6debc7aaeb0fffa3846ab62450fb11d15b50b959d7c4ac8a295023465ea4cb",
-        "version": "starter-8",
+        "hash": "a8f2bee3cb91824ff52dd0d5c9e88d315cb3a3b6655a713b97470bc768d4eced",
+        "version": "starter-9",
       }
     `);
   });
@@ -226,12 +226,32 @@ describe("fichiers livrés avec le socle", () => {
 
   it("scans de modèles : sources épinglées chez Poly Haven, UV d'origine, LOD stricts aux budgets, matériau dédié N1", () => {
     const ids = Object.keys(STARTER_MODEL_SOURCES).sort();
-    expect(ids).toEqual(["starter.bush.shrub_02", "starter.deadwood.stump", "starter.deadwood.trunk", "starter.rock.boulder"]);
+    const mossy = Array.from({ length: 13 }, (_, i) => `starter.rock.mossy_${String(i + 1).padStart(2, "0")}`);
+    expect(ids).toEqual(
+      [
+        "starter.bush.shrub_02",
+        "starter.deadwood.stump",
+        "starter.deadwood.trunk",
+        "starter.rock.boulder",
+        // lot S1
+        ...mossy,
+        "starter.rock.stone_07",
+        "starter.rock.stone_09",
+        "starter.rock.face_01",
+        "starter.rock.face_02",
+        "starter.deadwood.stump_02",
+        "starter.deadwood.trunk_02",
+        "starter.deadwood.branch_a",
+        "starter.deadwood.branch_b",
+        "starter.deadwood.branch_c",
+      ].sort(),
+    );
     for (const id of ids) {
       const src = STARTER_MODEL_SOURCES[id]!;
       expect(src.files[0]!.uri, id).toBe(`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${src.slug}/${src.slug}_1k.gltf`);
       for (const f of src.files) {
-        expect(f.uri.startsWith(`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${src.slug}/`), f.uri).toBe(true);
+        // annexes à côté du glTF, ou là où l'éditeur les range (lot S1 : .bin et textures de certaines planches)
+        expect(f.uri.startsWith("https://dl.polyhaven.org/file/ph-assets/Models/") && f.uri.includes(`/${src.slug}/`), f.uri).toBe(true);
         expect(f.sha256, f.uri).toMatch(/^[0-9a-f]{64}$/);
       }
       const a = STARTER_CATALOG.assets.find((x) => x.id === id) as AssetManifest;
@@ -311,7 +331,10 @@ describe("fichiers livrés avec le socle", () => {
       "bark.branch.dry",
       "bark.oak.rough",
       "bark.scan.dead_tree_trunk",
+      "bark.scan.dead_tree_trunk_02",
+      "bark.scan.dry_branches_medium_01",
       "bark.scan.tree_stump_01",
+      "bark.scan.tree_stump_02",
       "foliage.broadleaf.green",
       "foliage.fern.green",
       "foliage.grass.meadow",
@@ -325,6 +348,12 @@ describe("fichiers livrés avec le socle", () => {
       "ground.rock.granite",
       "ground.rock.scree",
       "rock.scan.boulder_01",
+      "rock.scan.rock_07",
+      "rock.scan.rock_09",
+      "rock.scan.rock_face_01",
+      "rock.scan.rock_face_02",
+      "rock.scan.rock_moss_set_01",
+      "rock.scan.rock_moss_set_02",
     ]);
     for (const m of textured) {
       expect(m.source.provider, m.id).not.toBe("procedural");

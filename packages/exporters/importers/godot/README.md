@@ -177,6 +177,7 @@ de la couleur de base à l'import.
 | `instances/collisions` | vrai | collisions des lots qui en demandent |
 | `lod/champ_vision_deg` | 75 | champ vertical de référence pour les distances de LOD (caméra Godot par défaut) |
 | `lod/cellule_m` | 0 | si > 0, découpe chaque lot en cellules de cette taille pour des LOD plus fins (plus de nœuds) |
+| `lod/cellule_auto` | vrai | avec `lod/cellule_m` à 0 : découpe chaque lot en cellules de 2 × d₁ (distance de bascule du LOD1, bornée à 16–128 m), pour que le rayon d'un grand lot ne retarde pas les bascules (lot S1) |
 | `lod/masquer_au_dela_du_dernier` | vrai | masque un lot au-delà de la distance du dernier LOD |
 | `lod/marge_m` | 0 | marge des plages de visibilité ; si > 0, fondu enchaîné entre LOD |
 | `materiaux/compression_vram` | vrai | compression VRAM des textures (S3TC sur un GPU de bureau, ETC2 sinon), jamais des poids ; choisie d'après ce que le GPU lit, sans dépendre des réglages `rendering/textures/vram_compression/import_*` du projet (à faux dans un projet neuf), qui ne font que départager |

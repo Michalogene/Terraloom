@@ -73,6 +73,8 @@ export interface EcologyEnvironment {
   stand: Field2D;
   /** Lumière du sol pour la canopée (exposition × ouverture du peuplement). */
   canopyLight: Field2D;
+  /** Trouées tirées par biome (indice du biome, centre, rayon nominal), dans l'ordre du tirage [lot S1 : chablis]. */
+  gaps: { biome: number; x: number; z: number; r: number }[];
 }
 
 export interface EcologyEnvironmentInput {
@@ -179,8 +181,10 @@ export function buildEcologyEnvironment(input: EcologyEnvironmentInput): Ecology
       }
     }
   };
+  const gaps: EcologyEnvironment["gaps"] = [];
   biomes.biomes.forEach((pb, b) => {
     for (const gp of drawGaps(pb.rule, S, input.seed)) {
+      gaps.push({ biome: b, x: gp.x, z: gp.z, r: gp.r });
       disk(gp.x, gp.z, gp.r, (i) => {
         const r = Math.floor(i / n);
         const c = i - r * n;
@@ -207,7 +211,7 @@ export function buildEcologyEnvironment(input: EcologyEnvironmentInput): Ecology
   const closure = stand.blur(Math.max(1, Math.round(CLOSURE_RADIUS_M / cell / 2)), 2);
   const canopyLight = gridField(n, S);
   for (let i = 0; i < n * n; i++) canopyLight.data[i] = (exposure.data[i] as number) * (1 - CLOSURE_SHADE * clamp(closure.data[i] as number, 0, 1));
-  return { sizeM: S, n, cell, moisture, slope, altitude, exposure, stand, canopyLight };
+  return { sizeM: S, n, cell, moisture, slope, altitude, exposure, stand, canopyLight, gaps };
 }
 
 /** Lumière de la strate arbustive : exposition × (1 − atténuation × ombre des houppiers posés). */
@@ -238,7 +242,7 @@ export function gauss(rng: () => number): number {
   return (rng() + rng() + rng() + rng() - 2) * 1.7320508075688772;
 }
 
-function sinSeries(x: number): number {
+export function sinSeries(x: number): number {
   let term = x;
   let sum = x;
   for (let k = 1; k < 12; k++) {
@@ -247,7 +251,7 @@ function sinSeries(x: number): number {
   }
   return sum;
 }
-function cosSeries(x: number): number {
+export function cosSeries(x: number): number {
   let term = 1;
   let sum = 1;
   for (let k = 1; k < 12; k++) {

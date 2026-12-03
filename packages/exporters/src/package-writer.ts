@@ -159,6 +159,7 @@ function checkSolution(solution: WorldSolution): void {
     if (!Number.isInteger(b.chunk[0]) || !Number.isInteger(b.chunk[1])) throw invalid("coordonnées de chunk non entières", `${path}.chunk`);
     if (b.transforms.length !== b.count * INSTANCE_STRIDE) throw invalid("transforms.length doit valoir count × 10", `${path}.transforms`);
     if (b.tints && b.tints.length !== b.count * 4) throw invalid("tints.length doit valoir count × 4", `${path}.tints`);
+    if (b.surface && b.surface.length !== b.count * 4) throw invalid("surface.length doit valoir count × 4", `${path}.surface`);
     for (let k = 0; k < b.transforms.length; k++)
       if (!Number.isFinite(b.transforms[k] as number))
         throw invalid(`transform non fini (${b.transforms[k]}) à l'instance ${Math.floor(k / INSTANCE_STRIDE)}`, `${path}.transforms`);
@@ -533,6 +534,13 @@ export async function buildWorldPackage(
         parts.push(batch.tints.slice());
         offset += batch.tints.length;
       }
+      // état de surface par instance [format 2.3] : mousse, altération, humidité
+      let surfaceByteOffset: number | null = null;
+      if (batch.surface) {
+        surfaceByteOffset = offset;
+        parts.push(batch.surface.slice());
+        offset += batch.surface.length;
+      }
       const asset = solution.palette.assets[batch.assetId] as AssetManifest;
       instanceBatches[index] = {
         assetIndex: assetIndex.get(batch.assetId) as number,
@@ -543,6 +551,7 @@ export async function buildWorldPackage(
         buffer: bufferId,
         byteOffset: transformOffsets[k] as number,
         tintsByteOffset,
+        ...(surfaceByteOffset !== null ? { surfaceByteOffset } : {}),
         bounds: batchWorldBounds(batch.transforms, batch.count, asset.bounds),
         castShadows: batch.castShadows,
         collision: batch.collision,

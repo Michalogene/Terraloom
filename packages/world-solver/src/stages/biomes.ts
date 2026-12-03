@@ -160,6 +160,8 @@ export interface BiomeStageResult {
   twi: Field2D | null;
   /** Roche à nu 0..1 aux sommets, comme le masque `rock` [lot E1]. */
   rock: Field2D;
+  /** Épaisseur des éboulis (m) aux sommets, comme le masque `scree` [lot S1]. */
+  scree: Field2D;
   warnings: SolverWarning[];
 }
 
@@ -775,6 +777,7 @@ export function solveBiomes(
     drainageArea: fields.area,
     twi: fields.area ? fields.twi : null,
     rock: fields.rock,
+    scree: fields.scree,
     warnings,
   };
 }

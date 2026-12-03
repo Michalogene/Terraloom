@@ -32,6 +32,7 @@ Règles du projet : MIT, BSD et Apache-2.0 se reprennent, en gardant la notice. 
 |---|---|---|---|
 | [TokisanGames/Terrain3D](https://github.com/TokisanGames/Terrain3D) | MIT, `LICENSE.txt` lu à l'étiquette `v1.1.0-stable` (2026-11-29) : « Copyright (c) 2023-2026 Cory Petkovsek, Roope Palmroos, and Contributors » | Extension Godot **facultative**, installée par l'utilisateur : l'importeur n'appelle que son API (option `terrain/terrain3d`), aucun code ni binaire n'est repris ni distribué | R2 |
 | Pavage hexagonal stochastique (Heitz et Neyret, « High-Performance By-Example Noise using a Histogram-Preserving Blending Operator », HPG 2018 ; Mikkelsen, « Practical Real-Time Hex-Tiling », JCGT 2022) | algorithmes publiés | Réimplémentés dans `shaders/terrain.gdshader`, aucun code repris | R2 |
+| [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) | MIT, `LICENSE.md` du paquet npm `meshoptimizer@1.3.0` lu le 2026-12-03 (intégrité `sha512-2oZqMAcE…` du verrou) : « Copyright (c) 2016-2026 Arseny Kapoulkine » | Dépendance de développement de `starter-catalog` (WebAssembly), appelée par `scripts/meshopt-lods.mjs` pour réduire les LOD des scans solides ; aucun code repris, rien n'est distribué avec le `.tlw` | S1 |
 
 ## Écartées
 | Projet | Raison |

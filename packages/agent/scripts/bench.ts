@@ -10,6 +10,9 @@
  *   npm --prefix packages run --silent bench -- --pick      (re)choisit les prises de vue : test/bench/shots.json
  *   npm --prefix packages run --silent bench -- --pick-invalid   ne rechoisit que celles que le monde invalide
  *   npm --prefix packages run --silent bench -- --pick-only 1,2,3  ne rechoisit que ces prises de vue
+ *   npm --prefix packages run --silent bench -- --out <dossier> --views <vues.json>   captures d'inspection [lot S1] :
+ *       les vues du fichier ([{ id, time, fov, eye: [x, y, z], target: [x, y, z] }], heures du banc, coordonnées
+ *       monde) remplacent les huit prises de vue ; ni critère ni rapport, captures et temps GPU seulement
  *   npm --prefix packages run --silent bench -- --calibrate-repetition [<dossier>]   cale le seuil de répétition
  *       (lot R2, D-025) sur les photos JPG ou PNG de <dossier> (planche de l'humain), ou, sans dossier, sur les
  *       scans de sol du socle (versions 2K, cache de l'agent) : test/bench/repetition-reference.json
@@ -182,8 +185,18 @@ async function measure(args: string[]): Promise<void> {
     frames,
     warmup,
     lighting,
-    shots: resolveShots(lit.world, shots).map((s) => ({ index: s.index, id: s.id, fov: s.fovDeg, time: String(s.timeOfDay), eye: s.eyeM, target: s.targetM, patchM: s.repetition?.patchM ?? 0 })),
+    shots: resolveShots(lit.world, shots).map((s) => ({ index: s.index, id: s.id, fov: s.fovDeg, time: String(s.timeOfDay), eye: s.eyeM as number[], target: s.targetM as number[], patchM: s.repetition?.patchM ?? 0 })),
   };
+  // vues d'inspection [lot S1] : elles remplacent les huit prises de vue, sans critère ni rapport
+  const viewsFile = arg(args, "--views");
+  if (viewsFile) {
+    const views = JSON.parse(readFileSync(resolve(viewsFile), "utf8")) as Array<{ id: string; time: number; fov: number; eye: number[]; target: number[] }>;
+    plan.shots = views.map((v, i) => {
+      if (!lit.lighting.has(String(v.time))) throw new Error(`vue « ${v.id} » : heure ${v.time} absente du banc (${[...lit.lighting.keys()].join(", ")})`);
+      return { index: 9 + i, id: v.id, fov: v.fov, time: String(v.time), eye: v.eye, target: v.target, patchM: 0 };
+    });
+    plan.frames = Math.min(plan.frames, 90);
+  }
   writeFileSync(join(benchRes, "plan.json"), JSON.stringify(plan));
   copyFileSync(join(BENCH_DIR, "bench.gd"), join(benchRes, "bench.gd"));
 
@@ -193,6 +206,12 @@ async function measure(args: string[]): Promise<void> {
   if (r.status !== 0 || !existsSync(join(out, "results.json"))) throw new Error(`Godot : code ${r.status}\n${r.stdout.slice(-4000)}\n${r.stderr.slice(-4000)}`);
   const g = JSON.parse(readFileSync(join(out, "results.json"), "utf8")) as GodotResults;
   const godotErrors = `${r.stdout}\n${r.stderr}`.split(/\r?\n/).filter((l) => l.startsWith("ERROR:"));
+  if (viewsFile) {
+    for (const s of g.shots) console.log(`vue ${s.index} ${s.id} : ${s.capture}, GPU moyen ${frameStats(s.gpuMs).meanMs.toFixed(2)} ms`);
+    if (godotErrors.length > 0) console.log(`erreurs Godot :\n${godotErrors.slice(0, 20).join("\n")}`);
+    console.log(`banc : captures d'inspection dans ${out}`);
+    return;
+  }
 
   const report: BenchReport = {
     benchVersion: 1,

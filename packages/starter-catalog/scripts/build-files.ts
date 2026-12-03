@@ -21,7 +21,9 @@
  *                       <dossier> (hors du dépôt) et épinglés (URL, taille, SHA-256 dans `src/models.generated.ts` ;
  *                       un fichier changé chez l'éditeur arrête le script), normalisés par Blender 4.5 LTS
  *                       (`TERRALOOM_BLENDER`, module `ingest.py` du blender-sdk) ; textures du scan en N1 chez
- *                       l'éditeur (JPG 1K et 2K) avec des aperçus N0 de 256 px ;
+ *                       l'éditeur (JPG 1K et 2K) avec des aperçus N0 de 256 px ; les scans « solides » (rochers, bois
+ *                       mort) sont réduits par meshoptimizer (`meshopt-lods.mjs`, lot S1, D-034), le feuillage par
+ *                       Blender ;
  *   --n2                range en N2 ce que le socle embarquait faute de mieux (LOD0, LOD1 et imposteur du chêne,
  *                       atlas de rameau 1K) et laisse en N0 un aperçu de 512 px de l'atlas ;
  *   toujours            réécrit `src/files.generated.ts` : taille et SHA-256 de chaque fichier N0 (`files/`) et
@@ -35,7 +37,7 @@
  * JPEG) peut changer leurs octets, donc l'empreinte du catalogue et `STARTER_VERSION`. `verify` ne lance
  * jamais ce script.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -114,12 +116,68 @@ interface ModelScan {
   materialId: string;
   maps: Partial<Record<MapName, string>>;
 }
+const SOLID_MAPS = { baseColor: "diff", normal: "nor_gl", orm: "arm" } as const;
+/** Un scan solide (rocher, bois mort) ; plusieurs assets peuvent partager un glTF (objets) et son matériau. */
+const solid = (assetId: string, slug: string, category: AssetManifest["category"], slot: string, materialId: string, objects: string[] | null = null): ModelScan => ({
+  assetId,
+  slug,
+  objects,
+  category,
+  slot,
+  kind: "solid",
+  materialId,
+  maps: { ...SOLID_MAPS },
+});
 const MODEL_SCANS: ModelScan[] = [
-  { assetId: "starter.rock.boulder", slug: "boulder_01", objects: null, category: "rock", slot: "rock.boulder", kind: "solid", materialId: "rock.scan.boulder_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
-  { assetId: "starter.deadwood.stump", slug: "tree_stump_01", objects: null, category: "prop", slot: "bark.stump", kind: "solid", materialId: "bark.scan.tree_stump_01", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
-  { assetId: "starter.deadwood.trunk", slug: "dead_tree_trunk", objects: null, category: "prop", slot: "bark.deadwood", kind: "solid", materialId: "bark.scan.dead_tree_trunk", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm" } },
+  solid("starter.rock.boulder", "boulder_01", "rock", "rock.boulder", "rock.scan.boulder_01"),
+  solid("starter.deadwood.stump", "tree_stump_01", "prop", "bark.stump", "bark.scan.tree_stump_01"),
+  solid("starter.deadwood.trunk", "dead_tree_trunk", "prop", "bark.deadwood", "bark.scan.dead_tree_trunk"),
   { assetId: "starter.bush.shrub_02", slug: "shrub_02", objects: ["shrub_02_a"], category: "vegetation_bush", slot: "foliage.shrub", kind: "foliage", materialId: "foliage.scan.shrub_02", maps: { baseColor: "diff", normal: "nor_gl", orm: "arm", opacity: "alpha" } },
+  // lot S1 : rochers moussus de sous-bois (deux planches de blocs), pierres d'éboulis, blocs de paroi (chaîne de R3)
+  ...["01", "02", "03", "04", "05", "06"].map((k) => solid(`starter.rock.mossy_${k}`, "rock_moss_set_01", "rock", "rock.mossy", "rock.scan.rock_moss_set_01", [`rock_moss_set_01_rock${k}`])),
+  ...["07", "08", "09", "10", "11", "12", "13"].map((k) => solid(`starter.rock.mossy_${k}`, "rock_moss_set_02", "rock", "rock.mossy", "rock.scan.rock_moss_set_02", [`rock_moss_set_02_rock${k}`])),
+  solid("starter.rock.stone_07", "rock_07", "rock", "rock.stone", "rock.scan.rock_07"),
+  solid("starter.rock.stone_09", "rock_09", "rock", "rock.stone", "rock.scan.rock_09"),
+  solid("starter.rock.face_01", "rock_face_01", "rock", "rock.face", "rock.scan.rock_face_01"),
+  solid("starter.rock.face_02", "rock_face_02", "rock", "rock.face", "rock.scan.rock_face_02"),
+  // lot S1 : bois mort (souche, tronc couché, galette de racines, branches tombées)
+  solid("starter.deadwood.stump_02", "tree_stump_02", "prop", "bark.stump", "bark.scan.tree_stump_02"),
+  solid("starter.deadwood.trunk_02", "dead_tree_trunk_02", "prop", "bark.deadwood", "bark.scan.dead_tree_trunk_02"),
+  ...["a", "b", "c"].map((k) => solid(`starter.deadwood.branch_${k}`, "dry_branches_medium_01", "prop", "bark.branch", "bark.scan.dry_branches_medium_01", [`dry_branches_medium_01_${k}`])),
 ];
+/** Réduction des scans solides par meshoptimizer [lot S1] : programme Node lancé ICI pour chaque demande que
+ * `ingest.py` dépose dans le dossier d'échange (le blender-sdk ne lance aucun programme). */
+const SIMPLIFIER = [process.execPath, join(fileURLToPath(new URL("./", import.meta.url)), "meshopt-lods.mjs")];
+
+/**
+ * Lance Blender (`ingest.py`) et sert pendant ce temps les demandes de réduction du dossier d'échange : pour chaque
+ * `req-NNN.tlms`, `meshopt-lods.mjs` écrit `req-NNN.tlmo` (renommé d'un bloc), ou `req-NNN.err` en cas d'échec.
+ */
+async function runIngest(blender: string, args: string[], exchange: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  mkdirSync(exchange, { recursive: true });
+  const served = new Set<string>();
+  const child = spawn(blender, args, { stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
+  child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
+  let done = false;
+  const exit = new Promise<number | null>((ok) => child.on("close", (code) => ok(code)));
+  void exit.then(() => (done = true));
+  while (!done) {
+    for (const name of readdirSync(exchange).sort()) {
+      if (!name.endsWith(".tlms") || served.has(name)) continue;
+      served.add(name);
+      const req = join(exchange, name);
+      const base = req.slice(0, -".tlms".length);
+      const r = spawnSync(SIMPLIFIER[0] as string, [...SIMPLIFIER.slice(1), req, `${base}.tlmo.part`], { encoding: "utf8" });
+      if (r.status === 0) renameSync(`${base}.tlmo.part`, `${base}.tlmo`);
+      else writeFileSync(`${base}.err`, `code ${r.status}\n${r.stdout.slice(-2000)}${r.stderr.slice(-2000)}`);
+    }
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+  return { status: await exit, stdout, stderr };
+}
 /** Aperçus N0 des textures de modèles : la couleur et la couverture en 256 px, les normales et l'ORM en 128 px
  * (plafond de 96 Ko par matériau, testé), JPG de qualité `MODEL_PREVIEW_QUALITY`. */
 const MODEL_PREVIEW_PX: Record<MapName, number> = { baseColor: 256, opacity: 256, normal: 128, orm: 128, height: 128 };
@@ -457,6 +515,9 @@ interface IngestReport {
   /** `bpy.app.version_string` de la normalisation (consigné pour qu'une dérive de version se voie). */
   blenderVersion: string;
   metricsHash: string;
+  /** Réduction des LOD : « meshoptimizer » (lot S1) ou « blender-collapse », erreurs relatives par niveau. */
+  simplifier: string;
+  simplifierErrors: number[];
   bounds: { min: [number, number, number]; max: [number, number, number] };
   lods: Array<{ level: number; file: string; triangles: number; bytes: number; sha256: string }>;
   n0Level: number;
@@ -480,10 +541,28 @@ async function buildModels(dir: string): Promise<void> {
     const doc = JSON.parse(new TextDecoder().decode(gltf)) as { buffers?: Array<{ uri?: string }>; images?: Array<{ uri?: string }> };
     const files: SourceFile[] = [{ uri: base + gltfName, sha256: sha256(gltf), bytes: gltf.byteLength }];
     const rels = [...(doc.buffers ?? []), ...(doc.images ?? [])].map((x) => x.uri).filter((u): u is string => typeof u === "string");
+    // Adresse publiée de chaque annexe : à côté du glTF, sinon celle que donne l'API de l'éditeur (certaines planches
+    // rangent leur .bin et leurs textures ailleurs, lot S1) ; les octets restent épinglés par leur SHA-256.
+    let include: Record<string, { url?: string }> | null = null;
     for (const rel of rels) {
       if (!SAFE_REL.test(rel) || rel.split("/").includes("..")) throw new Error(`${gltfName} : annexe refusée « ${rel} »`);
-      const data = await fetchOnce(local, rel, base + rel);
-      files.push({ uri: base + rel, sha256: sha256(data), bytes: data.byteLength });
+      const pinnedUri = STARTER_MODEL_SOURCES[scan.assetId]?.files.find((f) => f.uri.endsWith(`/${rel}`))?.uri;
+      let url = pinnedUri ?? base + rel;
+      if (!pinnedUri && !existsSync(join(local, rel))) {
+        const head = await fetch(url, { method: "HEAD", headers: { "User-Agent": USER_AGENT } });
+        if (!head.ok) {
+          if (include === null) {
+            const api = await fetch(`https://api.polyhaven.com/files/${scan.slug}`, { headers: { "User-Agent": USER_AGENT } });
+            if (!api.ok) throw new Error(`api.polyhaven.com/files/${scan.slug} : HTTP ${api.status}`);
+            include = ((await api.json()) as { gltf?: { "1k"?: { gltf?: { include?: Record<string, { url?: string }> } } } }).gltf?.["1k"]?.gltf?.include ?? {};
+          }
+          const alt = include[rel]?.url;
+          if (!alt || !alt.startsWith("https://dl.polyhaven.org/file/ph-assets/")) throw new Error(`${gltfName} : annexe « ${rel} » introuvable chez l'éditeur`);
+          url = alt;
+        }
+      }
+      const data = await fetchOnce(local, rel, url);
+      files.push({ uri: url, sha256: sha256(data), bytes: data.byteLength });
     }
     const pinned = Object.hasOwn(STARTER_MODEL_SOURCES, scan.assetId) ? STARTER_MODEL_SOURCES[scan.assetId] : undefined;
     for (const f of files) {
@@ -493,14 +572,15 @@ async function buildModels(dir: string): Promise<void> {
     }
     sources[scan.assetId] = { slug: scan.slug, files };
 
-    // 2. textures du scan : N1 chez l'éditeur, aperçus N0 de 256 px
+    // 2. textures du scan : N1 chez l'éditeur, aperçus N0 de 256 px (une fois par matériau partagé)
     const out = join(FILES, "materials", scan.materialId);
-    rmSync(out, { recursive: true, force: true });
-    const entry: Partial<Record<MapName, TextureFile[]>> = {};
+    const textured = Object.hasOwn(index, scan.materialId);
+    if (!textured) rmSync(out, { recursive: true, force: true });
+    const entry: Partial<Record<MapName, TextureFile[]>> = textured ? (index[scan.materialId] as Partial<Record<MapName, TextureFile[]>>) : {};
     index[scan.materialId] = entry;
     const previews: Partial<Record<MapName, Raster>> = {};
     let opacityPath: string | null = null;
-    for (const map of Object.keys(scan.maps) as MapName[]) {
+    for (const map of textured ? [] : (Object.keys(scan.maps) as MapName[])) {
       const suffix = scan.maps[map] as string;
       const versions: TextureFile[] = [];
       let full: Uint8Array | null = null;
@@ -521,16 +601,19 @@ async function buildModels(dir: string): Promise<void> {
       if (map === "opacity") write(join(out, "opacity.png"), encodePng(asPng(preview), { level: 9 }));
       else write(join(out, `${map}.jpg`), encodeJpeg(preview, MODEL_PREVIEW_QUALITY));
     }
-    const color = previews.baseColor!;
-    const opacity = previews.opacity;
-    const rgba = new Uint8Array(color.width * color.height * 4);
-    for (let i = 0; i < color.width * color.height; i++) {
-      rgba[i * 4] = color.data[i * 3] as number;
-      rgba[i * 4 + 1] = color.data[i * 3 + 1] as number;
-      rgba[i * 4 + 2] = color.data[i * 3 + 2] as number;
-      rgba[i * 4 + 3] = opacity ? (opacity.data[i] as number) : 255;
+    if (!textured) {
+      const color = previews.baseColor!;
+      const opacity = previews.opacity;
+      const rgba = new Uint8Array(color.width * color.height * 4);
+      for (let i = 0; i < color.width * color.height; i++) {
+        rgba[i * 4] = color.data[i * 3] as number;
+        rgba[i * 4 + 1] = color.data[i * 3 + 1] as number;
+        rgba[i * 4 + 2] = color.data[i * 3 + 2] as number;
+        rgba[i * 4 + 3] = opacity ? (opacity.data[i] as number) : 255;
+      }
+      means[scan.materialId] = meanLinear({ width: color.width, height: color.height, channels: 4, data: rgba });
     }
-    means[scan.materialId] = meanLinear({ width: color.width, height: color.height, channels: 4, data: rgba });
+    const diffuse = polyhavenModelUrl(scan.slug, scan.maps.baseColor as string, "jpg", 1024);
 
     // 3. normalisation par Blender
     const work = mkdtempSync(join(tmpdir(), "terraloom-ingest-"));
@@ -541,12 +624,13 @@ async function buildModels(dir: string): Promise<void> {
         category: scan.category,
         source: join(local, gltfName),
         objects: scan.objects,
-        slots: [{ slot: scan.slot, kind: scan.kind, baseColor: diffRel ? join(local, diffRel) : null, opacity: opacityPath }],
+        slots: [{ slot: scan.slot, kind: scan.kind, baseColor: diffRel ? join(local, diffRel) : join(local, diffuse.slice(diffuse.lastIndexOf("/") + 1)), opacity: opacityPath }],
         materialSlots: {},
         n0MaxBytes: N0_MAX_BYTES,
+        simplifier: scan.kind === "solid" ? { exchange: join(work, "echange") } : null,
       };
       writeFileSync(join(work, "spec.json"), JSON.stringify(spec));
-      const r = spawnSync(blender, ["--background", "--factory-startup", "--python", INGEST_PY, "--", join(work, "spec.json"), join(work, "out")], { encoding: "utf8" });
+      const r = await runIngest(blender, ["--background", "--factory-startup", "--python", INGEST_PY, "--", join(work, "spec.json"), join(work, "out")], join(work, "echange"));
       if (r.status !== 0) throw new Error(`ingest ${scan.assetId} : code ${r.status}\n${r.stdout.slice(-3000)}${r.stderr.slice(-3000)}`);
       const report = JSON.parse(readFileSync(join(work, "out/ingest.json"), "utf8")) as IngestReport;
       // Épinglage `ASSET_STANDARD.blenderVersion` (« 4.5 LTS ») : une autre version arrête le script (lot P1).
@@ -575,7 +659,10 @@ async function buildModels(dir: string): Promise<void> {
           source: { slug: scan.slug, triangles: report.source.triangles },
         }),
       );
-      console.log(`scan : ${scan.assetId} (${scan.slug}) ${report.source.triangles} -> ${report.lods.map((l) => l.triangles).join(" -> ")} triangles, N0 = LOD${report.n0Level}`);
+      console.log(
+        `scan : ${scan.assetId} (${scan.slug}) ${report.source.triangles} -> ${report.lods.map((l) => l.triangles).join(" -> ")} triangles, N0 = LOD${report.n0Level}, ` +
+          `${report.simplifier}${report.simplifierErrors.length > 0 ? ` (erreurs ${report.simplifierErrors.join(", ")})` : ""}, bornes ${JSON.stringify(report.bounds)}`,
+      );
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

@@ -197,6 +197,12 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
         throw bad("package.bad_buffer", `teintes hors du tampon « ${b.buffer} »`, where);
       tints = data.slice(b.tintsByteOffset, b.tintsByteOffset + b.count * 4);
     }
+    let surface: Uint8Array<ArrayBuffer> | null = null;
+    if (b.surfaceByteOffset !== undefined && b.surfaceByteOffset !== null) {
+      if (b.surfaceByteOffset + b.count * 4 > data.length)
+        throw bad("package.bad_buffer", `état de surface hors du tampon « ${b.buffer} »`, where);
+      surface = data.slice(b.surfaceByteOffset, b.surfaceByteOffset + b.count * 4);
+    }
     total += b.count;
     return {
       assetId: asset.id,
@@ -205,6 +211,7 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
       count: b.count,
       transforms: leBytesToFloat32(data, b.byteOffset, b.count * INSTANCE_STRIDE),
       tints,
+      ...(surface ? { surface } : {}),
       castShadows: b.castShadows,
       collision: b.collision,
     };

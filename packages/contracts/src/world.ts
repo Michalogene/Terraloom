@@ -196,6 +196,13 @@ export type ResolvedPoi = z.infer<typeof ResolvedPoiSchema>;
 export const INSTANCE_STRIDE = 10;
 export const INSTANCE_LAYOUT = "TRS_F32_10" as const;
 
+/**
+ * État de surface par instance [contrats 2.6.0] : 4 octets 0..255 par instance, R mousse (part de la surface
+ * tournée vers le haut qui en porte), G altération ou décomposition (âge), B humidité du milieu, A réservé (0).
+ * Calculé par le solveur d'après le milieu (humidité, ombre du couvert, âge du débris) : un moteur le lit tel quel.
+ */
+export const INSTANCE_SURFACE_LAYOUT = "MOSS_DECAY_WET_U8x4" as const;
+
 export const InstanceLayerSchema = z.enum(["building", "vegetation", "rock", "prop", "infrastructure"]);
 export type InstanceLayer = z.infer<typeof InstanceLayerSchema>;
 
@@ -214,6 +221,8 @@ export const InstanceBatchSchema = z
     transforms: z.instanceof(Float32Array),
     /** Teinte multiplicative RGBA 0..255 par instance (variation de couleur), ou null. */
     tints: z.instanceof(Uint8Array).nullable(),
+    /** État de surface par instance (`INSTANCE_SURFACE_LAYOUT`, count × 4 octets), ou null [contrats 2.6.0, facultatif]. */
+    surface: z.instanceof(Uint8Array).nullable().optional(),
     castShadows: z.boolean(),
     collision: z.boolean(),
   })
@@ -222,6 +231,8 @@ export const InstanceBatchSchema = z
       ctx.addIssue({ code: "custom", message: "transforms.length doit valoir count × 10", path: ["transforms"] });
     if (b.tints && b.tints.length !== b.count * 4)
       ctx.addIssue({ code: "custom", message: "tints.length doit valoir count × 4", path: ["tints"] });
+    if (b.surface && b.surface.length !== b.count * 4)
+      ctx.addIssue({ code: "custom", message: "surface.length doit valoir count × 4", path: ["surface"] });
   });
 export type InstanceBatch = z.infer<typeof InstanceBatchSchema>;
 

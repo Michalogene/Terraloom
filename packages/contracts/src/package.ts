@@ -30,10 +30,13 @@ import {
 } from "./world";
 
 export const WORLD_PACKAGE_FORMAT = "terraloom.world" as const;
-/** Version écrite. [format 2.1 : `terrain.cover` facultatif ; format 2.2 : `terrain.masks` facultatif] */
-export const WORLD_PACKAGE_FORMAT_VERSION = "2.2" as const;
+/**
+ * Version écrite. [format 2.1 : `terrain.cover` facultatif ; format 2.2 : `terrain.masks` facultatif ;
+ * format 2.3 : `instanceBatches[].surfaceByteOffset` facultatif]
+ */
+export const WORLD_PACKAGE_FORMAT_VERSION = "2.3" as const;
 /** Versions lisibles : une version mineure n'ajoute que des champs facultatifs. */
-export const WORLD_PACKAGE_READABLE_FORMAT_VERSIONS = ["2.0", "2.1", "2.2"] as const;
+export const WORLD_PACKAGE_READABLE_FORMAT_VERSIONS = ["2.0", "2.1", "2.2", "2.3"] as const;
 export const WORLD_PACKAGE_MANIFEST_NAME = "world.json" as const;
 
 export const ExportTargetSchema = z.enum(["godot", "unity", "unreal", "generic"]);
@@ -89,6 +92,11 @@ export const PackageInstanceBatchSchema = z.object({
   byteOffset: z.number().int().nonnegative(),
   /** Teintes RGBA8 optionnelles (count × 4 octets) dans le même tampon. */
   tintsByteOffset: z.number().int().nonnegative().nullable(),
+  /**
+   * État de surface par instance (`INSTANCE_SURFACE_LAYOUT` : mousse, altération, humidité ; count × 4 octets) dans le
+   * même tampon, ou null [format 2.3, facultatif]. Un importeur qui ne le lit pas l'ignore.
+   */
+  surfaceByteOffset: z.number().int().nonnegative().nullable().optional(),
   /** Boîte englobante monde du lot (culling par chunk). */
   bounds: AabbSchema,
   castShadows: z.boolean(),
