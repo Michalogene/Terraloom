@@ -35,6 +35,7 @@ import {
 import { hashBlueprint } from "./core/hash";
 import { solveBiomes, type BiomeStageResult } from "./stages/biomes";
 import { solveHydrology, type HydrologyResult } from "./stages/hydrology";
+import { buildTerrainMasks } from "./stages/masks";
 import { solveLighting, type LightingStageResult } from "./stages/lighting";
 import { solveRoads, type RoadStageResult } from "./stages/roads";
 import { solveCover, type CoverStageResult } from "./stages/cover";
@@ -175,11 +176,15 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
 
     // ---- étapes 1 à 3
     const terrain = await step("terrain", "Relief et érosion…", () => solveTerrain(bp, { resolution }));
+    const preHydrology = terrain.heights.data.slice();
     const hydro = await step("hydrology", "Rivières et lacs…", () => solveHydrology(terrain, bp));
     const biomes = await step("biomes", "Climat, biomes et sols…", () => solveBiomes(bp, catalog, terrain, hydro));
     const heights = hydro.heights;
     const beforeSites = heights.data.slice();
     let beforeUrban = heights.data;
+
+    // clairières du blueprint (reliefs en coordonnées monde) : la canopée écologique s'en écarte [lot E1]
+    const clearings = terrain.features.filter((f) => f.kind === "clearing").map((f) => ({ center: f.center, radiusM: f.radiusM }));
 
     // ---- étapes 4 à 9, avec rejeux
     const seeds: Record<ReplayStage, number> = { sites: bp.seed, urban: bp.seed, scatter: bp.seed };
@@ -214,7 +219,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
         // rejeu de la dispersion seule : on retire ses emprises de l'index
         for (const id of scatter.occupancyIds) urban.occupancy.remove(id);
       }
-      scatter = await step("scatter", "Végétation et rochers…", () => solveScatter(withSeed("scatter"), catalog, hydro, biomes, urban));
+      scatter = await step("scatter", "Végétation et rochers…", () => solveScatter(withSeed("scatter"), catalog, hydro, biomes, urban, { clearings }));
 
       // instances : Y recalé sur le terrain final pour tout ce qui est posé à son pivot
       instances = [];
@@ -233,7 +238,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
       for (const b of urban.buildings) ground.push({ kind: "pad", corners: b.corners, levelM: b.groundM, maxBurialM: PAD_STEP_MAX_M, stage: "urban" });
       for (const si of scatter.instances) {
         instances.push(si);
-        const sink = (assets.get(si.assetId)?.placement.sinkDepthM ?? 0) * si.scale;
+        const sink = si.sinkM;
         ground.push({ kind: "pivot", x: Math.fround(si.position[0]), y: Math.fround(si.position[1]), z: Math.fround(si.position[2]), sinkM: sink, stage: "scatter" });
       }
 
@@ -305,6 +310,16 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
     }
     for (const inv of validation.invariants)
       if (!inv.passed) solverWarnings.push({ stage: "validate", code: "invariant-failed", message: `invariant "${inv.id}" non prouvé : ${inv.detail ?? ""}` });
+
+    // ---- masques du relief [lot R1] : sur le relief final ; alluvions = dépôts des gouttes + comblements de l'hydrologie
+    const masks = await step("validate", "Masques du relief…", () => {
+      const sediment = terrain.sediment.slice();
+      for (let i = 0; i < sediment.length; i++) {
+        const fill = (beforeSites[i] as number) - (preHydrology[i] as number);
+        if (fill > 0) sediment[i] = (sediment[i] as number) + fill;
+      }
+      return buildTerrainMasks({ heights, routing: hydro.routing, waterMask: hydro.waterMask, sediment, scree: terrain.scree, rock: terrain.rock, area: biomes.drainageArea });
+    });
 
     // ---- assemblage
     const S = terrain.sizeM;
@@ -388,6 +403,7 @@ export function createWorldSolver(config: WorldSolverConfig = {}): WorldSolverEn
         splatResolution: biomes.splatResolution,
         splat: cover.splat as Uint8Array<ArrayBuffer>,
         ...(cover.cover ? { cover: cover.cover } : {}),
+        masks: { resolution: masks.resolution, data: masks.data as Uint8Array<ArrayBuffer> },
         biomeIds: biomes.biomeIds,
         biomeMap: biomes.biomeMap as Uint8Array<ArrayBuffer>,
       },

@@ -10,7 +10,7 @@ import type { MaterialDef, TextureFile, WorldSolution } from "@terraloom/contrac
 import { readWorldPackage } from "@terraloom/exporters";
 import { STARTER_CATALOG } from "@terraloom/starter-catalog";
 import { ContentCache } from "../src/catalog/cache";
-import { N1_ORIGINS, pickVersion, resolveTextures } from "../src/catalog/textures";
+import { N1_ORIGINS, metricTilings, pickForDensity, pickVersion, resolveTextures, texelDensity } from "../src/catalog/textures";
 import { USER_AGENT } from "../src/io/http";
 import { fakeNetwork, noNetwork, smallBlueprint, success, tempDir, terraloom } from "./helpers";
 
@@ -86,6 +86,37 @@ describe("textures complètes (N1)", () => {
     const r = await resolveTextures(sample(), { cache: new ContentCache(tempDir("cache")), fetchImpl: network().fetchImpl, timeoutMs: 5000, quality: "1k" });
     const grass = r.world.palette.materials["ground.grass.meadow"] as MaterialDef;
     expect([grass.maps.baseColor, grass.maps.normal]).toEqual([U("c_1k.jpg"), U("n_2k.jpg")]);
+  });
+
+  it("densité de texels (D-006) : en UV métriques, monte au-dessus de la qualité demandée si elle ne tient pas 512 px/m", () => {
+    const full = [ref("https://a/1", LOW, 1024), ref("https://a/2", HIGH, 2048)];
+    // 2 m : le 1K donne 512 px/m, il suffit ; 2,07 m (« Dirt Floor ») : 495 px/m, on monte au 2K.
+    expect(pickForDensity(full, 1024, 2)).toEqual({ file: full[0], raised: false });
+    expect(pickForDensity(full, 1024, 2.07)).toEqual({ file: full[1], raised: true });
+    // la qualité demandée suffit déjà, ou UV atlas (pas de répétition) : la règle de la qualité seule
+    expect(pickForDensity(full, 2048, 3)).toEqual({ file: full[1], raised: false });
+    expect(pickForDensity(full, 1024, null)).toEqual({ file: full[0], raised: false });
+    // aucune version n'atteint la densité : la plus grande
+    expect(pickForDensity(full, 1024, 8)).toEqual({ file: full[1], raised: true });
+    expect(texelDensity({ resolutionPx: 2048 }, 3)).toBeCloseTo(682.67, 2);
+  });
+
+  it("répétitions métriques : couches du sol (la plus fine), matériaux d'assets, jamais ceux des seuls emplacements atlas", () => {
+    const grass = material(undefined);
+    const leaf = { ...grass, id: "foliage.leaf", tilingM: 1 };
+    const world = {
+      ...worldWith({ "ground.grass.meadow": grass, "foliage.leaf": leaf }),
+      terrain: { layers: [{ materialId: "ground.grass.meadow", tilingM: 1.5 }] },
+    } as unknown as WorldSolution;
+    (world.palette.assets as Record<string, unknown>)["a"] = { materialSlots: [{ uvMode: "atlas", defaultMaterialId: "foliage.leaf" }] };
+    expect([...metricTilings(world)]).toEqual([["ground.grass.meadow", 1.5]]);
+  });
+
+  it("qualité 1k sur un sol répété à 2,07 m : la version 2K, et le rapport le dit", async () => {
+    const world = worldWith({ "ground.grass.meadow": { ...material({ baseColor: { full: [ref(U("c_1k.jpg"), LOW, 1024), ref(U("c_2k.jpg"), HIGH, 2048)] } }), tilingM: 2.07 } });
+    const r = await resolveTextures(world, { cache: new ContentCache(tempDir("cache")), fetchImpl: network().fetchImpl, timeoutMs: 5000, quality: "1k" });
+    expect((r.world.palette.materials["ground.grass.meadow"] as MaterialDef).maps.baseColor).toBe(U("c_2k.jpg"));
+    expect(r.report).toMatchObject({ raisedForDensity: ["ground.grass.meadow"], belowDensity: [] });
   });
 
   it("hors ligne : les aperçus restent, l'éditeur n'est contacté qu'une fois, le rapport le dit", async () => {

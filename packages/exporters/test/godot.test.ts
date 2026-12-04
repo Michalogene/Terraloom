@@ -44,6 +44,8 @@ import {
   WORLD_PACKAGE_FORMAT,
   WORLD_PACKAGE_FORMAT_VERSION,
   WORLD_PACKAGE_READABLE_FORMAT_VERSIONS,
+  TERRAIN_MASK_CHANNELS,
+  TERRAIN_MASK_ENCODING,
   WORLD_PACKAGE_MANIFEST_NAME,
   UvModeSchema,
   WorldPackageManifestSchema,
@@ -213,6 +215,8 @@ describe("addon Godot : contrôles statiques", () => {
     expect(c.OPTIONAL_MATERIAL_MAPS).toEqual(["opacity"]);
     expect(c.ALPHA_MODES).toEqual(AlphaModeSchema.options);
     expect(c.UV_MODES).toEqual(UvModeSchema.options);
+    expect(c.TERRAIN_MASK_CHANNELS).toEqual([...TERRAIN_MASK_CHANNELS]);
+    expect(c.MASK_BANK_FADE_M).toBe(TERRAIN_MASK_ENCODING.bankFadeM);
     expect(c.PROXY_PRIMITIVES).toEqual(ProxyShapeSchema.shape.primitive.options);
     expect(c.IMPOSTER_KINDS).toEqual([AssetImposterSchema.shape.kind.value]);
     expect(c.IMPOSTER_MAX_VIEWS).toBe(AssetImposterSchema.shape.views.maxValue);
@@ -473,6 +477,9 @@ interface SceneDesc {
       layer_maps: number[][];
       layer_textures: number[][];
       layer_compressed: boolean[];
+      layer_porosity: number[];
+      layers_node_material: boolean;
+      mask_channels: number[];
       splats: Array<{ width: number; height: number; data: number[] }>;
     };
     collision: { width: number; depth: number; scale: number[]; position: number[]; data: number[] };
@@ -674,17 +681,22 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
       closeVec(m.layer_fallback[k] as number[], [...(def?.fallback.baseColor as number[]), def?.fallback.roughness as number], 6);
       expect(m.layer_maps[k]?.slice(0, 3)).toEqual(k === 0 ? [1, 1, 1] : [0, 0, 0]);
     });
-    // Textures 2D par couche (quatre couches texturables) ; la couche de base est texturée.
+    // Lot R2 : toutes les couches sont texturées, en calques de même taille (couleur, normale, ORM,
+    // hauteur) gardés par le nœud TerrainLayers, qui crée les Texture2DArray au chargement ; une carte
+    // absente devient un calque uni de secours. La couche de base est texturée, sans hauteur.
     const px = CALIBRATION_WORLD.textureSizePx;
-    expect(m.layer_textures).toEqual([[px, px, px], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
-    // Elles survivent à l'enregistrement de la scène par le greffon, même sans affichage (--headless) :
-    // un Texture2DArray, lui, y perdait ses images.
-    expect(folderReport.imported?.terrain.material.layer_textures).toEqual([[px, px, px], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    const rows = manifest.terrain.layers.map(() => [px, px, px, px]);
+    expect(m.layer_textures).toEqual(rows);
+    expect(m.layers_node_material).toBe(true);
+    // Les images survivent à l'enregistrement de la scène par le greffon, même sans affichage
+    // (--headless) : un Texture2DArray, lui, y perdait les siennes.
+    expect(folderReport.imported?.terrain.material.layer_textures).toEqual(rows);
     // Compressées en VRAM (S3TC ici, ce que le serveur annonce même en headless), à l'import direct
     // comme dans la scène enregistrée : un projet neuf a ses réglages `import_*` à faux, qui
-    // désactivaient la compression sans avertissement. Les poids (splats) restent en RGBA8 exact.
-    expect(m.layer_compressed).toEqual([true, true, true]);
-    expect(folderReport.imported?.terrain.material.layer_compressed).toEqual([true, true, true]);
+    // désactivaient la compression sans avertissement. Les poids (splats) restent en RGBA8 exact, la
+    // hauteur en 8 bits non compressés.
+    expect(m.layer_compressed).toEqual([true, true, true, false]);
+    expect(folderReport.imported?.terrain.material.layer_compressed).toEqual([true, true, true, false]);
     const back = readWorldPackage(world.files);
     const n = CALIBRATION_WORLD.splatResolution;
     expect(m.splats.map((s) => [s.width, s.height])).toEqual([
@@ -1030,7 +1042,7 @@ describe.skipIf(!GODOT || !ENGINE)("import réel dans Godot (monde de calibratio
 
     it("paquet 2.1 : carte du couvert, couches et placement des assets relus tels qu'écrits", () => {
       const m = coverWorld.manifest;
-      expect(m.formatVersion).toBe("2.1");
+      expect(m.formatVersion).toBe(WORLD_PACKAGE_FORMAT_VERSION);
       expect(m.terrain.cover?.uri).toBe("terrain/cover_0.png");
       expect(m.terrain.cover?.layers.map((l) => [l.channel, l.assets.map((a) => a.id)])).toEqual([
         ["grass", [CALIBRATION_COVER.grass.assetId]],

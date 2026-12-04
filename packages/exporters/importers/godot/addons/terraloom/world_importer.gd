@@ -36,6 +36,7 @@ const Lighting = preload("core/lighting_builder.gd")
 const Water = preload("core/water_builder.gd")
 const Gameplay = preload("core/gameplay_builder.gd")
 const Cover = preload("core/cover_builder.gd")
+const Terrain3DBuilder = preload("core/terrain3d_builder.gd")
 
 ## Options d'import : nom -> [valeur par défaut, indice d'inspecteur, chaîne d'indice].
 const OPTIONS := {
@@ -43,9 +44,15 @@ const OPTIONS := {
 	"terrain/pas_maillage": [1, PROPERTY_HINT_RANGE, "1,16,1"],
 	"terrain/collision": [true, PROPERTY_HINT_NONE, ""],
 	"terrain/taille_max_texture_px": [2048, PROPERTY_HINT_RANGE, "64,4096,1"],
+	"terrain/masques": [true, PROPERTY_HINT_NONE, ""],
+	"terrain/anti_repetition": [true, PROPERTY_HINT_NONE, ""],
+	"terrain/humidite": [1.0, PROPERTY_HINT_RANGE, "0,1,0.05"],
+	"terrain/terrain3d": [false, PROPERTY_HINT_NONE, ""],
+	"terrain/terrain3d_dossier": ["res://terraloom_terrain3d", PROPERTY_HINT_DIR, ""],
 	"instances/collisions": [true, PROPERTY_HINT_NONE, ""],
 	"lod/champ_vision_deg": [75.0, PROPERTY_HINT_RANGE, "10,150,0.1"],
 	"lod/cellule_m": [0.0, PROPERTY_HINT_RANGE, "0,1024,1,or_greater"],
+	"lod/cellule_auto": [true, PROPERTY_HINT_NONE, ""],
 	"lod/masquer_au_dela_du_dernier": [true, PROPERTY_HINT_NONE, ""],
 	"lod/marge_m": [0.0, PROPERTY_HINT_RANGE, "0,100,0.1"],
 	"materiaux/compression_vram": [true, PROPERTY_HINT_NONE, ""],
@@ -266,6 +273,26 @@ func _cover_image(c: Dictionary, manifest: Dictionary, buffers: Dictionary, sour
 	return img
 
 
+## Masques du relief (format 2.2) : [{channels, image}] dans l'ordre du manifeste, images RGBA8 de la grille du terrain.
+func _mask_images(k: Dictionary, manifest: Dictionary, buffers: Dictionary, source, ctx) -> Array:
+	var out := []
+	var n := int(k.resolution)
+	for i in k.maps.size():
+		var map: Dictionary = k.maps[i]
+		var bytes := _bytes_for_uri(String(map.uri), manifest, buffers, source, ctx, "masques du relief %d" % i)
+		if ctx.failed():
+			return []
+		var img := Image.new()
+		if Textures.sniff(bytes) != "png" or img.load_png_from_buffer(bytes) != OK:
+			ctx.fail("png.invalid", "masques du relief %d : PNG illisible" % i, String(map.uri))
+			return []
+		if img.get_width() != n or img.get_height() != n or img.get_format() != Image.FORMAT_RGBA8:
+			ctx.fail("package.bad_buffer", "masques du relief %d × %d, %d² RGBA attendue" % [img.get_width(), img.get_height(), n], String(map.uri))
+			return []
+		out.append({"channels": map.channels, "image": img})
+	return out
+
+
 static func _zero_channels(img: Image, used: int) -> void:
 	if used >= 4:
 		return
@@ -320,7 +347,21 @@ func _build(source, ctx) -> Node3D:
 	if ctx.failed():
 		root.free()
 		return null
-	root.add_child(terrain.build(t, manifest.world, splats))
+	var masks := []
+	if t.get("masks") != null and bool(ctx.opt("terrain/masques")):
+		masks = _mask_images(t.masks, manifest, buffers, source, ctx)
+		if ctx.failed():
+			root.free()
+			return null
+	# Option Terrain3D (lot R2) : rendu par l'extension si elle est installée, sinon terrain Terraloom.
+	var t3d: Node3D = null
+	if bool(ctx.opt("terrain/terrain3d")):
+		var dir := String(ctx.opt("terrain/terrain3d_dossier")).trim_suffix("/")
+		t3d = Terrain3DBuilder.new(ctx, materials, terrain).build(t, splats, masks, "%s/%s" % [dir, String(manifest.world.id)] if dir != "" else "")
+	if t3d != null:
+		root.add_child(terrain.build_terrain3d_root(t3d, masks))
+	else:
+		root.add_child(terrain.build(t, manifest.world, splats, masks))
 	ctx.end_step("terrain")
 
 	ctx.begin_step()

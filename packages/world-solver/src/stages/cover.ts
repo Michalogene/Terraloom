@@ -12,6 +12,7 @@
  *   3. Densité de chaque canal, en individus par m² :
  *        Σ_biomes poids doux du biome × densityPerM2 × part des sols de `groundRoles`
  *        × bandes de pente, d'humidité et d'ombre × évitements (routes, eau) × taches (fBm)
+ *        × (1 − part du texel sous un rocher ou un débris posé, marge comprise) [lot S1]
  *      puis rapportée à la densité maximale du canal (255). Aucune position : le moteur pose les
  *      individus autour de la caméra.
  *
@@ -37,7 +38,7 @@ import type { PlacedInstance } from "./scatter";
 import { clamp, smoothstep, type SolverWarning } from "./terrain";
 
 /** Rôles de sol jamais repeints par la litière de canopée. */
-const PROTECTED_ROLES: ReadonlySet<TerrainLayerRole> = new Set(["slope", "peak", "shore", "path"]);
+const PROTECTED_ROLES: ReadonlySet<TerrainLayerRole> = new Set(["slope", "peak", "shore", "path", "scree", "bed"]);
 /** Ombre portée relative d'un buisson (houppier bas et clairsemé). */
 const BUSH_SHADE = 0.55;
 /** Rayon du houppier rapporté à la demi-largeur de la boîte de l'asset. */
@@ -47,6 +48,10 @@ const PATCH_WAVELENGTH_M = 14;
 const PATCH_AMPLITUDE = 0.35;
 /** Rampes de l'opacité de la litière de canopée selon l'ombre. */
 const CANOPY_LITTER_RAMP: readonly [number, number] = [0.15, 0.6];
+/** Marge (m) autour de l'emprise d'un rocher ou d'un débris où le couvert ne pousse pas [lot S1, D-037]. */
+export const DEBRIS_CLEARANCE_M = 0.25;
+/** Sous-échantillons par côté de texel pour la part couverte par les emprises. */
+const FOOTPRINT_SUBSAMPLES = 4;
 
 export interface CoverStageInput {
   blueprint: MapBlueprint;
@@ -126,8 +131,66 @@ export function canopyShade(instances: readonly PlacedInstance[], assets: Readon
   return out;
 }
 
+/**
+ * Part de chaque texel du splat couverte par l'emprise au sol des rochers et du bois mort posés [lot S1, D-037] :
+ * parallélogramme des axes X et Z locaux de la boîte de l'asset projetés à l'horizontale (l'inclinaison des débris
+ * est faible), élargi de `DEBRIS_CLEARANCE_M`, échantillonné en 4 × 4 points par texel. Le couvert est multiplié par
+ * (1 − part) : les fougères ne traversent plus les troncs couchés ni les blocs.
+ */
+export function debrisFootprint(instances: readonly PlacedInstance[], assets: ReadonlyMap<string, AssetManifest>, sizeM: number, n: number): Float32Array {
+  const texel = sizeM / n;
+  const half = sizeM / 2;
+  const S = FOOTPRINT_SUBSAMPLES;
+  const out = new Float32Array(n * n);
+  for (const inst of instances) {
+    const a = assets.get(inst.assetId);
+    if (!a || (a.category !== "rock" && a.category !== "prop")) continue;
+    const [qx, qy, qz, qw] = inst.rotation;
+    const sc = inst.scale;
+    // axes X et Z locaux tournés (colonnes de la matrice du quaternion), composantes horizontales
+    const xx = 1 - 2 * (qy * qy + qz * qz);
+    const xz = 2 * (qx * qz - qw * qy);
+    const zx = 2 * (qx * qz + qw * qy);
+    const zz = 1 - 2 * (qx * qx + qy * qy);
+    const b = a.bounds;
+    const cxl = ((b.min[0] + b.max[0]) / 2) * sc;
+    const czl = ((b.min[2] + b.max[2]) / 2) * sc;
+    const hx = ((b.max[0] - b.min[0]) / 2) * sc + DEBRIS_CLEARANCE_M;
+    const hz = ((b.max[2] - b.min[2]) / 2) * sc + DEBRIS_CLEARANCE_M;
+    if (!(hx > 0 && hz > 0)) continue;
+    const cx = inst.position[0] + xx * cxl + zx * czl;
+    const cz = inst.position[2] + xz * cxl + zz * czl;
+    const det = xx * zz - zx * xz;
+    if (Math.abs(det) < 1e-6) continue;
+    const reach = Math.sqrt(hx * hx + hz * hz);
+    const c0 = Math.max(0, Math.floor((cx - reach + half) / texel));
+    const c1 = Math.min(n - 1, Math.floor((cx + reach + half) / texel));
+    const r0 = Math.max(0, Math.floor((cz - reach + half) / texel));
+    const r1 = Math.min(n - 1, Math.floor((cz + reach + half) / texel));
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        let hits = 0;
+        for (let sr = 0; sr < S; sr++) {
+          const dz = -half + (r + (sr + 0.5) / S) * texel - cz;
+          for (let sc2 = 0; sc2 < S; sc2++) {
+            const dx = -half + (c + (sc2 + 0.5) / S) * texel - cx;
+            // coordonnées (u, v) le long des axes projetés : dx = u·xx + v·zx, dz = u·xz + v·zz
+            const u = (dx * zz - dz * zx) / det;
+            const v = (dz * xx - dx * xz) / det;
+            if (Math.abs(u) <= hx && Math.abs(v) <= hz) hits++;
+          }
+        }
+        if (hits === 0) continue;
+        const i = r * n + c;
+        out[i] = Math.min(1, (out[i] as number) + hits / (S * S));
+      }
+    }
+  }
+  return out;
+}
+
 /** Distance (m) de chaque texel à la chaussée la plus proche (0 sur la chaussée). */
-function roadDistance(network: RoadNetwork, halfWidths: readonly number[], sizeM: number, n: number): Float32Array {
+export function roadDistance(network: RoadNetwork, halfWidths: readonly number[], sizeM: number, n: number): Float32Array {
   const texel = sizeM / n;
   const half = sizeM / 2;
   const source = new Uint8Array(n * n);
@@ -274,6 +337,7 @@ export function solveCover(input: CoverStageInput): CoverStageResult {
   for (const p of plans) maxOf[COVER_CHANNELS.indexOf(p.channel)] = p.maxDensity;
 
   const roadDist = roadDistance(input.network, input.roadHalfWidthsM, sizeM, n);
+  const covered = debrisFootprint(instances, assets, sizeM, n);
   const patches = COVER_CHANNELS.map((ch) => createFbm(deriveSeed(input.blueprint.seed, `cover/${ch}`), { frequency: 1 / PATCH_WAVELENGTH_M, octaves: 3, gain: 0.5 }));
   const density = new Uint8Array(T * 4);
   const acc = new Float64Array(4);
@@ -309,11 +373,13 @@ export function solveCover(input: CoverStageInput): CoverStageResult {
           acc[e.channelIndex] = (acc[e.channelIndex] as number) + wb * l.densityPerM2 * f;
         }
       }
+      const free = 1 - (covered[t] as number);
+      if (free <= 0) continue;
       for (let k = 0; k < 4; k++) {
         const max = maxOf[k] as number;
         if (!(max > 0) || (acc[k] as number) <= 0) continue;
         const patch = clamp(1 + PATCH_AMPLITUDE * patches[k]!(x, z), 0.3, 1.6);
-        density[t * 4 + k] = Math.round(255 * clamp(((acc[k] as number) * patch) / max, 0, 1));
+        density[t * 4 + k] = Math.round(255 * clamp(((acc[k] as number) * patch * free) / max, 0, 1));
       }
     }
   }

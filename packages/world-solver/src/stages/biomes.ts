@@ -14,9 +14,15 @@
  *      avec une part plancher : chaque biome demandé couvre une surface non nulle.
  *   3. Transitions : poids de biome doux (aptitude relative^4 normalisée) ; `biomeMap` = biome dominant.
  *   4. Sols : pour chaque biome, ses `terrainLayers` sont peints en couches — base(s), puis
- *      humide, rivage, pente, sommet (et chemin, laissé à zéro pour l'étape des routes) — avec des
- *      bords doux sur `slopeDeg` / `altitudeM` ; les biomes sont mélangés selon leurs poids ;
- *      quantification à la plus grande partie fractionnaire : somme EXACTEMENT 255 par texel.
+ *      humide, rive, roche, éboulis, lit, sommet (et chemin, laissé à zéro pour l'étape des routes ;
+ *      litière de canopée, peinte après la dispersion) — avec des bords doux sur `slopeDeg` /
+ *      `altitudeM` ; les biomes sont mélangés selon leurs poids ; quantification à la plus grande
+ *      partie fractionnaire : somme EXACTEMENT 255 par texel.
+ *   5. Sols pilotés par le relief [lot R2] : la roche suit la roche à nu de l'érosion (roche en place
+ *      ou paroi raide, que les dépôts ne couvrent pas, comme le masque `rock`), les éboulis suivent les
+ *      dépôts du glissement thermique (masque `scree`), le sol humide l'indice topographique
+ *      d'humidité (masque `wetness`) ou l'humidité du climat, la rive et le lit la distance à l'eau
+ *      libre. Un bruit fractal de ≈ 12 m rompt les bords : ce ne sont jamais des courbes de niveau.
  *
  * `climate.season` n'intervient pas : un biome décrit un climat moyen, pas l'aspect saisonnier.
  *
@@ -39,6 +45,7 @@ import {
 import { Field2D } from "../core/field";
 import { createFbm } from "../core/noise";
 import { WATER_LAKE, WATER_RIVER, WATER_SEA, type HydrologyResult } from "./hydrology";
+import { multiFlowArea, rockExposure, topographicWetness } from "./masks";
 import { anchorPoint, clamp, smoothstep, type SolverWarning, type TerrainStageResult } from "./terrain";
 
 // =====================================================================================
@@ -73,9 +80,27 @@ const ROLE_ORDER: Readonly<Record<TerrainLayerRule["role"], number>> = {
   wet: 2,
   shore: 3,
   slope: 4,
-  peak: 5,
-  path: 6,
+  scree: 5,
+  bed: 6,
+  peak: 7,
+  path: 8,
 };
+
+/**
+ * Seuils des sols pilotés par le relief [lot R2, D-020]. Épaisseurs en mètres, TWI sans unité.
+ *  - roche : roche à nu de 0,15 (traces) à 0,55 (paroi) ;
+ *  - éboulis : dépôt de 4 cm (pierres éparses) à 30 cm (cône continu) ;
+ *  - sol humide : TWI de 10 à 13 (fonds de vallon, replats drainés) ;
+ *  - une couverture de 25 cm d'alluvions ou d'éboulis cache la pente rocheuse.
+ */
+export const SOIL_THRESHOLDS = {
+  rock: [0.15, 0.55],
+  screeM: [0.04, 0.3],
+  twi: [10, 13],
+  coverM: 0.25,
+  /** Longueur d'onde (m) du bruit qui rompt les bords des sols. */
+  edgeWavelengthM: 12,
+} as const;
 
 /** Part de surface minimale garantie à chaque biome demandé. */
 const MIN_BIOME_SHARE = 0.03;
@@ -129,6 +154,14 @@ export interface BiomeStageResult {
   moisture: Field2D;
   /** Distance (m) à l'eau libre la plus proche (rivière, lac, mer). */
   waterDistance: Field2D;
+  /** Aire drainée sur `hydro.routing` (null si aucun sol humide) : reprise par les masques du relief. */
+  drainageArea: Float64Array | null;
+  /** Indice topographique d'humidité aux sommets (null sans aire drainée) [lot E1]. */
+  twi: Field2D | null;
+  /** Roche à nu 0..1 aux sommets, comme le masque `rock` [lot E1]. */
+  rock: Field2D;
+  /** Épaisseur des éboulis (m) aux sommets, comme le masque `scree` [lot S1]. */
+  scree: Field2D;
   warnings: SolverWarning[];
 }
 
@@ -197,9 +230,16 @@ interface ClimateFields {
   moisture: Field2D;
   waterDistance: Field2D;
   slope: Field2D;
+  /** Sols pilotés par le relief [lot R2] : roche à nu, éboulis (m), part non couverte, TWI. */
+  rock: Field2D;
+  scree: Field2D;
+  uncovered: Field2D;
+  twi: Field2D;
+  /** Aire drainée multidirectionnelle (m²) sur la surface d'écoulement, si calculée (sol humide demandé). */
+  area: Float64Array | null;
 }
 
-function climateFields(blueprint: MapBlueprint, terrain: TerrainStageResult, hydro: HydrologyResult, seed: number): ClimateFields {
+function climateFields(blueprint: MapBlueprint, terrain: TerrainStageResult, hydro: HydrologyResult, seed: number, needTwi: boolean): ClimateFields {
   const h = hydro.heights;
   const W = h.cols;
   const H = h.rows;
@@ -227,6 +267,13 @@ function climateFields(blueprint: MapBlueprint, terrain: TerrainStageResult, hyd
   const g: [number, number] = [0, 0];
   const temperature = h.like();
   const moisture = h.like();
+  // champs du relief, calculés comme les masques du `.tlw` (même roche à nu, même TWI)
+  // aire drainée (TWI) : seulement si un biome a un sol humide
+  const area = needTwi ? multiFlowArea(hydro.routing, W, H, h.spacingX) : null;
+  const rock = h.like();
+  const scree = h.like();
+  const uncovered = h.like();
+  const twi = h.like();
   for (let r = 0; r < H; r++) {
     const z = h.worldZ(r);
     for (let c = 0; c < W; c++) {
@@ -236,13 +283,21 @@ function climateFields(blueprint: MapBlueprint, terrain: TerrainStageResult, hyd
       const exposure = (-g[1] / Math.sqrt(1 + g[0] * g[0] + g[1] * g[1])) * sunSide;
       temperature.data[i] = t0 - LAPSE_RATE_C_PER_M * ((h.data[i] as number) - lo) + 2 * exposure + 1.2 * tNoise(x, z);
 
+      const grad = Math.sqrt(g[0] * g[0] + g[1] * g[1]);
+      const sed = terrain.sediment[i] as number;
+      const scr = terrain.scree[i] as number;
+      rock.data[i] = rockExposure(grad, terrain.rock[i] as number, sed, scr);
+      scree.data[i] = scr;
+      uncovered.data[i] = 1 - Math.min(1, (sed + scr) / SOIL_THRESHOLDS.coverM);
+      twi.data[i] = area ? topographicWetness(area[i] as number, grad, h.spacingX) : 0;
+
       const near = 1 - smoothstep(0, wetReach, waterDistance.data[i] as number);
       const wet = smoothstep(0, 1, Math.sqrt((hydro.flow[i] as number) / hydro.riverThreshold));
       const steep = smoothstep(10, 40, slope.data[i] as number);
       moisture.data[i] = clamp(m0 + 0.3 * near + 0.15 * wet - 0.15 * steep + 0.07 * mNoise(x, z), 0, 1);
     }
   }
-  return { temperature, moisture, waterDistance, slope };
+  return { temperature, moisture, waterDistance, slope, rock, scree, uncovered, twi, area };
 }
 
 // =====================================================================================
@@ -259,6 +314,14 @@ interface TexelState {
   slopeDeg: number;
   moisture: number;
   waterDistance: number;
+  /** Roche à nu (0..1), éboulis (m), part non couverte par les dépôts (0..1), TWI. [lot R2] */
+  rock: number;
+  screeM: number;
+  uncovered: number;
+  twi: number;
+  /** Bruits de bord, ≈ −1..1. */
+  edge: number;
+  edge2: number;
 }
 
 /**
@@ -269,7 +332,7 @@ interface TexelState {
 function paintBiome(
   rules: readonly PreparedRule[],
   s: TexelState,
-  ctx: { lo: number; hi: number; shoreM: number },
+  ctx: { lo: number; hi: number; shoreM: number; bedM: number },
   work: Float64Array,
   out: Float64Array,
   scale: number,
@@ -282,26 +345,42 @@ function paintBiome(
   } else work[(rules[0] as PreparedRule).layer] = 1;
   const span = ctx.hi - ctx.lo;
   const altSoft = Math.max(2, 0.03 * span);
+  // Des dépôts ne cachent la roche que si le biome a un sol d'éboulis pour les dessiner.
+  let hasScree = false;
+  for (const p of rules) if (p.rule.role === "scree") hasScree = true;
+  const uncovered = hasScree ? s.uncovered : 1;
   for (const p of rules) {
     const { rule } = p;
     // `canopy` : peint après la dispersion, d'après l'ombre des arbres posés (étape `cover`).
     if (rule.role === "base" || rule.role === "path" || rule.role === "canopy") continue;
     let fit: number;
+    let banded = false;
+    const T = SOIL_THRESHOLDS;
     switch (rule.role) {
-      case "slope":
-        fit = rule.slopeDeg ? 1 : rangeRamp(s.slopeDeg, 28, 90, 4);
+      case "slope": {
+        // pente raide que les dépôts ne couvrent pas, ou roche à nu laissée par l'érosion
+        const ramp = rule.slopeDeg ? rangeRamp(s.slopeDeg, rule.slopeDeg[0], rule.slopeDeg[1], 4) : rangeRamp(s.slopeDeg, 28, 90, 4);
+        fit = Math.max(ramp * uncovered, smoothstep(T.rock[0], T.rock[1], s.rock + 0.15 * s.edge));
+        banded = true;
+        break;
+      }
+      case "scree":
+        fit = smoothstep(T.screeM[0], T.screeM[1], s.screeM * (1 + 0.35 * s.edge));
         break;
       case "peak":
         fit = rule.altitudeM ? 1 : smoothstep(ctx.lo + 0.75 * span, ctx.lo + 0.9 * span, s.height);
         break;
       case "shore":
-        fit = 1 - smoothstep(0.5 * ctx.shoreM, ctx.shoreM, s.waterDistance);
+        fit = 1 - smoothstep(0.5 * ctx.shoreM, ctx.shoreM, s.waterDistance + 0.25 * ctx.shoreM * s.edge2);
+        break;
+      case "bed":
+        fit = 1 - smoothstep(0.4 * ctx.bedM, ctx.bedM, s.waterDistance + 0.2 * ctx.bedM * s.edge2);
         break;
       case "wet":
-        fit = smoothstep(0.55, 0.8, s.moisture);
+        fit = Math.max(smoothstep(0.55, 0.8, s.moisture), smoothstep(T.twi[0], T.twi[1], s.twi + s.edge));
         break;
     }
-    if (rule.slopeDeg) fit *= rangeRamp(s.slopeDeg, rule.slopeDeg[0], rule.slopeDeg[1], 4);
+    if (rule.slopeDeg && !banded) fit *= rangeRamp(s.slopeDeg, rule.slopeDeg[0], rule.slopeDeg[1], 4);
     if (rule.altitudeM) fit *= rangeRamp(s.height, rule.altitudeM[0], rule.altitudeM[1], altSoft);
     const alpha = clamp(fit * rule.weight, 0, 1);
     if (alpha <= 0) continue;
@@ -431,7 +510,11 @@ export function solveBiomes(
   const L = layers.length;
 
   // ---- champs climatiques aux sommets
-  const fields = climateFields(blueprint, terrain, hydro, seed);
+  const roleUsed = (roles: readonly TerrainLayerRule["role"][]) => prepared.some((rules) => rules.some((p) => roles.includes(p.rule.role)));
+  // TWI aussi pour la niche d'humidité des espèces [lot E1]
+  const ecologyMoisture = requested.some((e) => e.rule.scatterLayers.some((l) => l.ecology?.niche.moisture));
+  const fields = climateFields(blueprint, terrain, hydro, seed, roleUsed(["wet"]) || ecologyMoisture);
+  const needEdge = roleUsed(["slope", "scree", "shore", "bed", "wet"]);
   const heights = hydro.heights;
 
   // ---- état de chaque texel (échantillonnage bilinéaire des champs aux centres de cellule)
@@ -442,6 +525,10 @@ export function solveBiomes(
     temp: new Float32Array(T),
     moist: new Float32Array(T),
     water: new Float32Array(T),
+    rock: new Float32Array(T),
+    scree: new Float32Array(T),
+    uncovered: new Float32Array(T),
+    twi: new Float32Array(T),
     land: new Uint8Array(T),
   };
   const last = heights.cols - 1;
@@ -455,6 +542,10 @@ export function solveBiomes(
       tex.temp[t] = fields.temperature.sampleGrid(gx, gz);
       tex.moist[t] = fields.moisture.sampleGrid(gx, gz);
       tex.water[t] = fields.waterDistance.sampleGrid(gx, gz);
+      tex.rock[t] = fields.rock.sampleGrid(gx, gz);
+      tex.scree[t] = fields.scree.sampleGrid(gx, gz);
+      tex.uncovered[t] = fields.uncovered.sampleGrid(gx, gz);
+      tex.twi[t] = fields.twi.sampleGrid(gx, gz);
       const vi = Math.round(gz) * heights.cols + Math.round(gx);
       tex.land[t] = hydro.waterMask[vi] === WATER_SEA ? 0 : 1;
     }
@@ -603,8 +694,12 @@ export function solveBiomes(
   const mix = new Float64Array(L);
   const soft = new Float64Array(B);
   const shoreM = Math.max(3, 2 * heights.spacingX);
-  const paintCtx = { lo, hi, shoreM };
-  const state: TexelState = { height: 0, slopeDeg: 0, moisture: 0, waterDistance: 0 };
+  const bedM = Math.max(1.5, 1.25 * heights.spacingX);
+  const paintCtx = { lo, hi, shoreM, bedM };
+  const state: TexelState = { height: 0, slopeDeg: 0, moisture: 0, waterDistance: 0, rock: 0, screeM: 0, uncovered: 1, twi: 0, edge: 0, edge2: 0 };
+  const edgeFreq = 1 / SOIL_THRESHOLDS.edgeWavelengthM;
+  const edgeNoise = createFbm(deriveSeed(seed, "soils/edge"), { octaves: 2, frequency: edgeFreq });
+  const edgeNoise2 = createFbm(deriveSeed(seed, "soils/edge2"), { octaves: 2, frequency: edgeFreq });
   for (let t = 0; t < T; t++) {
     let best = 0;
     let bestV = -1;
@@ -627,6 +722,27 @@ export function solveBiomes(
     state.slopeDeg = tex.slope[t] as number;
     state.moisture = tex.moist[t] as number;
     state.waterDistance = tex.water[t] as number;
+    state.rock = tex.rock[t] as number;
+    state.screeM = tex.scree[t] as number;
+    state.uncovered = tex.uncovered[t] as number;
+    state.twi = tex.twi[t] as number;
+    // Le bruit de bord (|b| ≤ 1) ne peut changer un poids que près d'un seuil : ailleurs, il n'est pas évalué
+    // (même résultat, à l'octet).
+    state.edge = 0;
+    state.edge2 = 0;
+    if (
+      needEdge &&
+      (state.rock > 0 ||
+        state.screeM > 0 ||
+        state.waterDistance < 1.5 * shoreM ||
+        state.twi > SOIL_THRESHOLDS.twi[0] - 1.5)
+    ) {
+      const row = (t / n) | 0;
+      const x = -sizeM / 2 + ((t - row * n + 0.5) * sizeM) / n;
+      const z = -sizeM / 2 + ((row + 0.5) * sizeM) / n;
+      state.edge = edgeNoise(x, z);
+      state.edge2 = edgeNoise2(x, z);
+    }
     mix.fill(0);
     for (let b = 0; b < B; b++) {
       const w = (soft[b] as number) / sum;
@@ -658,6 +774,10 @@ export function solveBiomes(
     temperature: fields.temperature,
     moisture: fields.moisture,
     waterDistance: fields.waterDistance,
+    drainageArea: fields.area,
+    twi: fields.area ? fields.twi : null,
+    rock: fields.rock,
+    scree: fields.scree,
     warnings,
   };
 }

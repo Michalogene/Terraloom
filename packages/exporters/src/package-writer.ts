@@ -7,6 +7,7 @@
  *   terrain/height.r16             hauteurs uint16 LE, resolution², ligne 0 = bord Nord
  *   terrain/splat_N.png            poids des couches 4N..4N+3 en RGBA (canaux inutilisés à 0)
  *   terrain/cover_0.png            densités du couvert de sol, RGBA = COVER_CHANNELS (format 2.1, s'il y en a)
+ *   terrain/masks_N.png            masques du relief, canaux 4N..4N+3 de TERRAIN_MASK_CHANNELS (format 2.2, s'il y en a)
  *   instances/chunk_X_Z.bin        transforms TRS_F32_10 LE de tous les lots du chunk, puis leurs teintes
  *   assets/<id>/lodN.<ext>         maillages, si `embedAssets` (sinon URL absolues du CDN)
  *   materials/<id>/<carte>.<ext>   textures PBR, si `embedAssets` (sinon URL absolues du CDN)
@@ -24,6 +25,7 @@ import {
   ExportTargetSchema,
   INSTANCE_LAYOUT,
   INSTANCE_STRIDE,
+  TERRAIN_MASK_CHANNELS,
   WORLD_PACKAGE_FORMAT,
   WORLD_PACKAGE_FORMAT_VERSION,
   WORLD_PACKAGE_MANIFEST_NAME,
@@ -64,6 +66,7 @@ export const PACKAGE_PATHS = {
   heightmap: "terrain/height.r16",
   splatmap: (group: number) => `terrain/splat_${group}.png`,
   cover: "terrain/cover_0.png",
+  masks: (group: number) => `terrain/masks_${group}.png`,
   chunk: (cx: number, cz: number) => `instances/chunk_${chunkLabel(cx)}_${chunkLabel(cz)}.bin`,
   lod: (assetId: string, level: number, ext: string) => `assets/${assetId}/lod${level}.${ext}`,
   collision: (assetId: string, ext: string) => `assets/${assetId}/collision.${ext}`,
@@ -75,6 +78,7 @@ export const BUFFER_IDS = {
   heightmap: "terrain.height",
   splatmap: (group: number) => `terrain.splat_${group}`,
   cover: "terrain.cover_0",
+  masks: (group: number) => `terrain.masks_${group}`,
   chunk: (cx: number, cz: number) => `instances.chunk_${chunkLabel(cx)}_${chunkLabel(cz)}`,
 } as const;
 
@@ -144,6 +148,10 @@ function checkSolution(solution: WorldSolution): void {
     if (!Number.isInteger(t.cover.resolution) || t.cover.resolution < 2) throw invalid(`résolution du couvert invalide : ${t.cover.resolution}`, "terrain.cover.resolution");
     if (t.cover.density.length !== t.cover.resolution * t.cover.resolution * 4) throw invalid("cover.density.length doit valoir resolution² × 4", "terrain.cover.density");
   }
+  if (t.masks) {
+    if (t.masks.resolution !== t.resolution) throw invalid(`résolution des masques ${t.masks.resolution}, ${t.resolution} attendue`, "terrain.masks.resolution");
+    if (t.masks.data.length !== t.resolution * t.resolution * TERRAIN_MASK_CHANNELS.length) throw invalid("masks.data.length doit valoir resolution² × 8", "terrain.masks.data");
+  }
 
   solution.instances.forEach((b, i) => {
     const path = `instances[${i}]`;
@@ -151,6 +159,7 @@ function checkSolution(solution: WorldSolution): void {
     if (!Number.isInteger(b.chunk[0]) || !Number.isInteger(b.chunk[1])) throw invalid("coordonnées de chunk non entières", `${path}.chunk`);
     if (b.transforms.length !== b.count * INSTANCE_STRIDE) throw invalid("transforms.length doit valoir count × 10", `${path}.transforms`);
     if (b.tints && b.tints.length !== b.count * 4) throw invalid("tints.length doit valoir count × 4", `${path}.tints`);
+    if (b.surface && b.surface.length !== b.count * 4) throw invalid("surface.length doit valoir count × 4", `${path}.surface`);
     for (let k = 0; k < b.transforms.length; k++)
       if (!Number.isFinite(b.transforms[k] as number))
         throw invalid(`transform non fini (${b.transforms[k]}) à l'instance ${Math.floor(k / INSTANCE_STRIDE)}`, `${path}.transforms`);
@@ -317,6 +326,9 @@ function readmeText(target: ExportTarget, manifest: WorldPackageManifest): strin
     "                           h = minHeightM + q × (maxHeightM − minHeightM) / 65535",
     "  terrain/splat_N.png      poids 0..255 des couches 4N..4N+3 (RGBA, données linéaires : pas de sRGB)",
     ...(manifest.terrain.cover ? ["  terrain/cover_0.png      densité 0..255 du couvert de sol (RGBA : graminées, fougères, débris, mousse)"] : []),
+    ...(manifest.terrain.masks
+      ? manifest.terrain.masks.maps.map((m) => `  ${m.uri.padEnd(24)} masques du relief (RGBA : ${m.channels.join(", ")}), codage : decodeTerrainMask des contrats`)
+      : []),
     "  instances/chunk_X_Z.bin  float32 little-endian, 10 par instance : position(3) quaternion(4) échelle(3),",
     "                           puis teintes RGBA8 ; positions des lots dans instanceBatches",
     "  assets/, materials/      maillages et textures embarqués (sinon URL absolues dans world.json)",
@@ -472,6 +484,24 @@ export async function buildWorldPackage(
     };
   }
 
+  // Masques du relief (format 2.2) : deux images RGBA, canaux 4N..4N+3 de TERRAIN_MASK_CHANNELS (données linéaires).
+  let masks: WorldPackageManifest["terrain"]["masks"];
+  if (t.masks) {
+    const C = TERRAIN_MASK_CHANNELS.length;
+    const texels = t.masks.resolution * t.masks.resolution;
+    const maps: NonNullable<WorldPackageManifest["terrain"]["masks"]>["maps"] = [];
+    for (let g = 0; g * 4 < C; g++) {
+      throwIfAborted(signal);
+      const channels = TERRAIN_MASK_CHANNELS.slice(g * 4, g * 4 + 4);
+      const rgba = new Uint8Array(texels * 4);
+      for (let i = 0; i < texels; i++) for (let k = 0; k < channels.length; k++) rgba[i * 4 + k] = t.masks.data[i * C + g * 4 + k] as number;
+      const uri = PACKAGE_PATHS.masks(g);
+      addBuffer(BUFFER_IDS.masks(g), uri, encodePng({ width: t.masks.resolution, height: t.masks.resolution, channels: 4, data: rgba }));
+      maps.push({ uri, channels: [...channels] });
+    }
+    masks = { resolution: t.masks.resolution, maps };
+  }
+
   // ---- instances : un tampon par chunk, lots dans l'ordre de la solution, teintes après les transforms
   const byChunk = new Map<string, { cx: number; cz: number; batches: Array<{ index: number; batch: InstanceBatch }> }>();
   solution.instances.forEach((batch, index) => {
@@ -504,6 +534,13 @@ export async function buildWorldPackage(
         parts.push(batch.tints.slice());
         offset += batch.tints.length;
       }
+      // état de surface par instance [format 2.3] : mousse, altération, humidité
+      let surfaceByteOffset: number | null = null;
+      if (batch.surface) {
+        surfaceByteOffset = offset;
+        parts.push(batch.surface.slice());
+        offset += batch.surface.length;
+      }
       const asset = solution.palette.assets[batch.assetId] as AssetManifest;
       instanceBatches[index] = {
         assetIndex: assetIndex.get(batch.assetId) as number,
@@ -514,6 +551,7 @@ export async function buildWorldPackage(
         buffer: bufferId,
         byteOffset: transformOffsets[k] as number,
         tintsByteOffset,
+        ...(surfaceByteOffset !== null ? { surfaceByteOffset } : {}),
         bounds: batchWorldBounds(batch.transforms, batch.count, asset.bounds),
         castShadows: batch.castShadows,
         collision: batch.collision,
@@ -552,6 +590,7 @@ export async function buildWorldPackage(
       splatResolution: t.splatResolution,
       splatmaps,
       ...(cover ? { cover } : {}),
+      ...(masks ? { masks } : {}),
     },
     assets,
     materials: packageMaterials,

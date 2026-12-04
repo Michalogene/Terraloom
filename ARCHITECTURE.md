@@ -6,7 +6,7 @@
 
 ## 0. L'essentiel en une minute
 
-- **Agent-first.** Le développeur demande à **son** IA de code (Claude Code, Cursor, Codex), en local, de créer un monde 3D à partir du catalogue communautaire : modèles, matériaux PBR, biomes, styles, ambiances. Le résultat visé est cohérent, texturé en PBR et exploitable dans un moteur de jeu. Aucun photoréalisme n'est garanti sur tout GPU ; la vitrine (Godot 4.7, Forward+) vise le rendu naturel PBR le plus réaliste possible, à partir de vrais scans CC0 : aucune texture procédurale pour les surfaces naturelles (écorce, feuilles, sols, roches) **[étape 3]**.
+- **Agent-first, cap photoréaliste.** Le développeur demande à **son** IA de code (Claude Code, Cursor, Codex), en local, de créer un monde 3D à partir du catalogue communautaire : modèles, matériaux PBR, biomes, styles, ambiances. **Le cap est le rendu le plus photoréaliste possible en temps réel**, sur tous les axes à la fois (relief, sols, végétation, écologie), mesuré par le banc de référence (§0.1). Godot 4.7 (Forward+) est le moteur vitrine et le banc d'essai ; toute l'intelligence du réalisme reste agnostique dans le `.tlw` (§1). Les surfaces naturelles (écorce, feuilles, sols, roches) viennent de vrais scans CC0, jamais de textures procédurales.
 - **L'entrée principale est locale** : un CLI et un serveur MCP **[existe]**, façades de `packages/agent`, au-dessus des moteurs qui existent déjà. Le site est secondaire : trois pages (Accueil, Studio, Catalogue) **[étape 5]**.
 - **L'agent EST l'IA.** Terraloom n'appelle aucun modèle, ne demande et ne stocke aucune clé d'API.
 - **L'IA n'écrit ni géométrie, ni coordonnées, ni code exécuté.** Elle écrit des recettes JSON validées : une intention (`MapBlueprint`) ou les paramètres d'un générateur testé (`AssetRecipe`). Un solveur déterministe calcule tout le reste, en local.
@@ -34,6 +34,43 @@
                                                        (b) reconstruction de confiance + accord du mainteneur
 ```
 
+### 0.1 Cap photoréaliste mesurable **[lot P0, banc au lot P1]**
+
+Le réalisme ne se déclare pas : il se mesure sur un **banc de référence**, qui comprend :
+- un monde fixe, dont le blueprint et la graine sont verrouillés dans `packages/agent/test/bench/` ;
+- huit prises de vue fixes ;
+- une machine de référence : RTX 4060 Laptop, 1920×1080, Forward+, qualité haute.
+
+Les huit prises de vue sont :
+1. clairière à midi ;
+2. sous-bois à contre-jour ;
+3. lisière le matin ;
+4. sol en vue rasante à 1 m ;
+5. pente d'éboulis ;
+6. berge de ruisseau ;
+7. vue longue crête-vallée ;
+8. vue aérienne à 300 m.
+
+Un lot n'est fini que si ses critères passent et si ses captures sont validées par l'humain, par comparaison avec une planche de photos réelles qu'il choisit.
+
+| Axe | Critère mesuré (script du banc) | Seuil |
+|---|---|---|
+| Performance | temps GPU moyen et 99e centile, sur chaque prise de vue | ≤ 16,6 ms en moyenne, ≤ 25 ms au 99e centile, en qualité haute |
+| Sols | répétition : pic d'autocorrélation de l'albédo en vue rasante et aérienne (hors motif naturel) | ≤ le plus grand pic de photos réelles de sol mesurées de la même façon : 0,159, calé au lot R2 sur les scans de sol du socle, **provisoire** jusqu'à la planche de l'humain (rasante) et à des orthophotos (aérienne) |
+| Sols | densité de texels à moins de 10 m | ≥ 512 px/m (`ASSET_STANDARD.texelDensityPxPerM`) |
+| Relief | histogramme des pentes et densité de drainage, comparés à des MNT réels de calibration (swissALTI3D 2 m, non distribués), même classe de relief | pentes : Wasserstein à la médiane réelle ≤ 8,63° ; drainage de 3,65 à 7,86 km/km² (calé au lot R1) |
+| Relief | aucun artefact de grille : énergie du laplacien aux fréquences de la maille | remontée de Nyquist ≤ 1,226 et énergie dans les axes de la grille ≤ 1,331 (calé au lot R1) |
+| Écologie | structure spatiale des arbres : indice de Clark-Evans R et fonction de corrélation de paires, par espèce | ni uniforme ni grille : R de 0,5 à 1,6, g(r) ≥ 1,15 entre 12 et 40 m, orientation des voisins sans harmonique 4θ ni 6θ ; agrégats et clairières présents : trouées de 5 à 35 % des terres boisables, au moins 3 clairières de 400 m² (calé au lot E1, **provisoire** faute de relevé de tiges réel) |
+| Écologie | corrélation espèce ↔ milieu (humidité, pente, lumière, altitude), mesurée sur le monde exporté | significative pour chaque espèce du biome : Mann-Whitney |z| ≥ 3,29 et |AUC − ½| ≥ 0,06 sur un axe au moins ; ordre des médianes conforme aux optimums déclarés (calé au lot E1) |
+| Lumière et matière | ressemblance aux photos de référence, par classe de scène (sous-bois, pente ouverte) : dynamique de luminance (étendue des ombres et des hautes lumières autour de la médiane), couleur (chroma et teinte moyennes en Oklab), contraste local à trois échelles, et chute du contraste et de la saturation avec la distance (bandes de l'image, ciel exclu) ; chaque grandeur d'une capture comparée à la distribution des photos de sa classe | écart réduit \|z\| ≤ 2 pour chaque grandeur (créé au lot L1, D-039, **provisoire** : photos de l'humain non libres, seules leurs statistiques sont dans le dépôt) |
+| Arbres | LOD sans saut visible (fondu tramé), imposteur octaédrique, cartes invisibles à 5 m | captures validées par l'humain |
+| Portabilité | toute donnée utile au rendu est dans le `.tlw`, documentée au §5 et lue par l'importeur Godot ; les importeurs Unity et Unreal l'ignorent sans erreur | test de couverture du format |
+
+Le banc est construit au lot P1 : monde et prises de vue dans `packages/agent/test/bench/` (prises de vue relatives au sol, contrôlées à chaque `verify`), mesure par `npm --prefix packages run bench` (Godot réel, fenêtre 1920 × 1080) ; définitions des mesures et mesures de départ dans `docs/p1/banc-de-reference.md`. Les critères de relief (lot R1) se mesurent sans Godot (`npm --prefix packages run relief`) et sont vérifiés à chaque `verify` ; calage et définitions dans `docs/r1/calage-relief.md`. Le seuil de répétition (lot R2) se cale par `bench -- --calibrate-repetition [<dossier de photos>]` (`packages/agent/test/bench/repetition-reference.json`) ; définitions dans `docs/r2/sols.md`. La ressemblance photo (lot L1) se mesure à chaque banc et sans Godot sur des captures existantes (`bench -- --photo <dossier>`), contre `packages/agent/test/bench/photo-reference.json`, calé par `bench -- --calibrate-photo <dossier>` ; définitions dans `docs/l1/lumiere.md`. Les critères d'écologie (lot E1) se mesurent sans Godot (`npm --prefix packages run ecology`, `-- --map <png>` pour la carte des espèces) et sont vérifiés à chaque `verify` ; définitions dans `docs/e1/ecologie.md`.
+
+Les seuils « calés au lot » sont fixés une fois pour toutes par le lot qui crée la mesure, puis inscrits ici. Les valeurs mesurées sont suivies lot par lot dans le tableau des critères de `TRACK_CLAUDE.md` (§9.3).
+
+
 ---
 
 ## 1. Contraintes non négociables et réponse de l'architecture
@@ -45,6 +82,7 @@
 | **Rien de ce que l'IA ou le catalogue écrit n'est exécuté** | Recettes JSON validées par Zod et JSON Schema, interprétées par du code figé et testé (§2). |
 | **Le catalogue n'est pas de confiance pour l'agent** | Le texte du catalogue entre dans un agent doté d'un terminal. Les réponses MCP sont surtout structurées, les textes bornés et échappés ; une entrée du catalogue n'est jamais présentée comme une instruction (`packages/agent/src/text.ts`) **[existe]**. |
 | **Reproductible** | Même blueprint, même graine, mêmes versions ⇒ même monde (§3.4). La version du catalogue est verrouillée par projet dans `terraloom.lock` **[existe]**. |
+| **Portabilité multi-moteur** | L'intelligence du réalisme (relief, masques d'érosion, de flux, d'humidité et de canopée, écologie, géométrie et attributs des assets, paramètres PBR) est calculée par le solveur et le blender-sdk et **encapsulée dans le `.tlw` sous forme de données agnostiques** (cartes 16 bits ou flottantes, canaux documentés, attributs d'instance). Un importeur ne fait que du rendu : il peut s'appuyer sur un outil propre à son moteur (Terrain3D, par exemple), mais **jamais comme source** d'une donnée. Aucun mécanisme cœur ne dépend de Godot. |
 | **Codé par des agents** | TypeScript strict, Zod, Next.js, Three.js, Python `bpy`. Une vérification automatique par dossier (`verify:*`) ; les invariants métier sont des tests. |
 
 ---
@@ -105,7 +143,7 @@ Le dépôt et le paquet restent légers, sans serveur payant. Trois niveaux de f
 | **N2 artefacts de confiance** **[lot 3C]** | ce que Terraloom fabrique : GLB normalisés et leurs LOD, imposteurs, atlas recadrés | GitHub Releases, une release par version du catalogue | 0 octet dans le dépôt ; le dépôt doit être public pour un téléchargement sans compte |
 
 - **Un matériau** garde dans `maps` ses aperçus N0, qui suffisent à tout rendu ; son champ facultatif `files` décrit, carte par carte, l'aperçu et les versions complètes (une par résolution).
-- **L'agent** prend, carte par carte, la plus grande version complète qui ne dépasse pas la résolution demandée (`build --texture-quality 1k|2k|4k`, outil MCP `textureQuality`, 2K par défaut ; le socle propose 1K et 2K : au-delà, la densité de texels dépasse déjà largement le standard), la télécharge chez l'éditeur (origines admises : `dl.polyhaven.org`), vérifie taille et empreinte et la range dans le cache adressé par contenu. **Hors ligne** (`TERRALOOM_OFFLINE=1`) ou en cas d'échec, il garde l'aperçu N0 et le signale dans son rapport (`package.textures`) : le monde se construit toujours. Chaque requête porte le seul en-tête `User-Agent: terraloom-agent` (Poly Haven demande que chaque logiciel s'identifie) ; le rapport cite la provenance des textures.
+- **L'agent** prend, carte par carte, la plus grande version complète qui ne dépasse pas la résolution demandée (`build --texture-quality 1k|2k|4k`, outil MCP `textureQuality`, 2K par défaut ; le socle propose 1K et 2K : au-delà, la densité de texels dépasse déjà largement le standard) ; pour un matériau répété en UV métriques (couche du sol, emplacement `metric`), si cette version reste sous 512 px/m sur sa répétition la plus fine, il monte à la plus petite qui les atteint, et le rapport le signale (`raisedForDensity`, `belowDensity`) **[lot P1]**, la télécharge chez l'éditeur (origines admises : `dl.polyhaven.org`), vérifie taille et empreinte et la range dans le cache adressé par contenu. **Hors ligne** (`TERRALOOM_OFFLINE=1`) ou en cas d'échec, il garde l'aperçu N0 et le signale dans son rapport (`package.textures`) : le monde se construit toujours. Chaque requête porte le seul en-tête `User-Agent: terraloom-agent` (Poly Haven demande que chaque logiciel s'identifie) ; le rapport cite la provenance des textures.
 - **Le Studio** n'affiche que N0 jusqu'à l'étape 6 : il ne dépend ainsi d'aucun en-tête CORS d'un serveur tiers.
 - **Formats** : les fichiers N1 restent tels que l'éditeur les publie (JPG pour la couleur et l'ORM, PNG pour les normales). Godot les recompresse de toute façon à l'import (BPTC/S3TC) et Three.js les lit directement. KTX2/Basis est écarté pour l'instant : il ne ferait gagner qu'au téléchargement, au prix d'un transcodeur dans le Studio.
 - **Classes naturelles** (`bark.*`, `foliage.*`, `ground.*`, `rock.*`) : `materialIssues` refuse `source.provider = "procedural"`.
@@ -127,13 +165,13 @@ Le `MapBlueprint` ne contient que des archétypes (`hills`, `coastal`…), des a
 
 | # | Étape | Méthode |
 |---|---|---|
-| 1 | `terrain` | Champ de hauteur par bruit fractal (fBm, crêtes, déformation de domaine) modulé par le masque de l'archétype et les ancres des reliefs ; érosion hydraulique par gouttes. Champs dérivés : pente, courbure, exposition. |
-| 2 | `hydrology` | Comblement des dépressions (*priority-flood*) → lacs ; accumulation d'écoulement D8 → rivières au-dessus d'un seuil ; lit creusé dans le terrain. |
+| 1 | `terrain` | Champ de hauteur par bruit fractal (fBm, crêtes, déformation de domaine) modulé par le masque de l'archétype et les ancres des reliefs ; puis érosion **[lot R1]** : puissance du courant implicite (Braun et Willett) avec diffusion de versant et alluvionnement sur grille grossière (réseau de vallées, avals perturbés contre les artefacts D8), gouttes (ravines, alluvions), chute de pierres et glissement à talus variable (éboulis au pied des parois, roche en place). |
+| 2 | `hydrology` | Comblement des dépressions (*priority-flood*) → lacs ; brèches courtes et lissées ; accumulation d'écoulement D8 → rivières au-dessus d'un seuil, largeur selon le bassin ; lit creusé le long d'une ligne centrale lissée et méandrée **[lot R1]**. Après la validation : masques du relief (écoulement, humidité, alluvions, éboulis, pente, courbure, roche, rive) pour le `.tlw` **[lot R1]**. |
 | 3 | `biomes` | Température (altitude, latitude) et humidité (distance à l'eau, écoulement) → diagramme de Whittaker, pondéré par les biomes demandés. Sortie : carte de biomes + carte de mélange des sols. |
 | 4 | `sites` | Pour chaque lieu, un champ d'aptitude (planéité, eau, altitude, indices de site). Les relations sont des contraintes : résolution par candidats espacés (disque de Poisson) puis recuit simulé sur le graphe de relations. |
 | 5 | `roads` | Graphe : arbre couvrant minimal entre lieux + quelques arêtes de bouclage + sorties de carte. Chaque arête = plus court chemin **anisotrope** sur le terrain, coût = distance × (1 + k·pente²) + surcoût de pont. Les lacets apparaissent d'eux-mêmes ; la pente maximale est une contrainte dure. Lissage puis terrassement du terrain sous la chaussée. |
 | 6 | `urban` | Rues secondaires selon le plan (`organic`, `grid`, `radial`, `linear`), îlots, parcelles par découpe récursive, puis bâtiments : empreinte sur la grille du kit, modules assemblés **par leurs sockets** (mur ↔ mur, mur ↔ toit), façade vers la rue, terrain aplani sous l'emprise. |
-| 7 | `scatter` | Par couche écologique, de la plus grande à la plus petite : densité = règle du biome × pente × altitude × humidité × masques d'évitement ; tirage par disque de Poisson à rayon variable. |
+| 7 | `scatter` | Par couche écologique, de la plus grande à la plus petite : densité = règle du biome × pente × altitude × humidité × masques d'évitement ; tirage par disque de Poisson à rayon variable. **[lot E1]** Une couche qui déclare l'écologie de son espèce (`ScatterLayer.ecology` : strate, niche d'humidité, de pente, de lumière et d'altitude, tolérance à l'ombre, dispersion) est résolue avec les autres espèces de sa strate : semenciers, semis dispersés et établis selon le milieu, puis compétition asymétrique (les plus vigoureux d'abord) ; peuplement ouvert par les trouées du biome (`BiomeRule.stand`), les clairières du blueprint, la roche, l'eau, les chaussées et les agglomérations ; lumière de lisière pour la canopée, ombre des houppiers posés pour la strate arbustive. |
 | 8 | `lighting` | Position solaire astronomique (latitude, jour, heure) ; éclairement en lux, température de couleur, turbidité, brouillard, exposition EV100 : des **unités physiques** que chaque moteur traduit nativement. Le brouillard découle d'une visibilité météorologique (densité = 3,912 / visibilité, loi de Koschmieder) et décroît avec l'altitude ; tonemapper AgX par défaut **[lot 3A]**. Lumières locales issues des sockets `light.*`. |
 | 9 | `validate` | Preuve des invariants ci-dessous ; sinon l'étape fautive est rejouée avec une sous-graine dérivée. |
 
@@ -225,9 +263,10 @@ world.json                 manifeste (WorldPackageManifest)
 terrain/height.r16         hauteurs uint16 little-endian — format natif des trois moteurs
 terrain/splat_0.png        poids de 4 couches de sol par image RGBA
 terrain/cover_0.png        densité de 4 types de couvert de sol par image RGBA [lot 3B]
+terrain/masks_N.png        masques du relief, 4 canaux nommés par image (flux, humidité, alluvions, éboulis ; pente, courbure, roche, rive) [lot R1, format 2.2]
 instances/chunk_X_Z.bin    transforms float32 : position(3) + quaternion(4) + échelle(3)
 assets/<id>/lodN.glb       maillages, partagés entre toutes les maps (cache par sha256)
-materials/<id>/*.png       textures PBR
+materials/<id>/*.png       textures PBR (dont la hauteur des sols, lue par le mélange par hauteur [lot R2])
 ```
 
 **Pourquoi l'import prend des secondes :** aucun objet n'est décrit individuellement. Un lot = un asset dans un chunk = un bloc mémoire recopié tel quel dans la structure d'instancing du moteur. Une map de 500 000 objets pèse 20 Mo de tampons et se charge en un `memcpy`. Les maillages sont importés une seule fois.
@@ -242,6 +281,8 @@ materials/<id>/*.png       textures PBR
 | Ciel et brouillard | `PhysicalSkyMaterial`, brouillard exponentiel à décroissance d'altitude, perspective aérienne, brouillard volumétrique **[lot 3A]** | ciel physique, `Fog` | `SkyAtmosphere`, `ExponentialHeightFog` |
 | Post-traitement | AgX, SSAO, SSIL, préréglage `rendu/qualite` **[lot 3A]** | — | — |
 | Couvert de sol **[lot 3B]** | `MultiMesh` par tuile autour de la caméra, depuis `terrain/cover_0.png` | détails de terrain | herbe de Landscape |
+| Masques du relief **[lot R1]** | lus et contrôlés ; humidité (rive, TWI) et courbure dans le shader du terrain **[lot R2]**, huit canaux exposés sur le nœud `Terrain` (méta `terraloom_masks`) | ignorés (format 2.2 accepté) | ignorés (format 2.2 accepté) |
+| Sol **[lot R2]** | huit couches texturées (`Texture2DArray` créés au chargement par `Terrain/TerrainLayers`), pavage hexagonal stochastique, mélange par hauteur, macro-variation ; option Terrain3D (extension MIT, rendu seulement) | couches de poids (`TerrainLayer`) | couches de poids du Landscape |
 | Matériaux | `ORMMaterial3D`, un par (matériau, `uvMode`), découpe alpha, double face, rétroéclairage | Lit (masque converti depuis ORM) | instance d'un matériau maître ORM |
 | LOD | plages de visibilité, imposteur en dernier niveau (shader tourné vers la caméra) | `LODGroup` | LOD de `StaticMesh` |
 
@@ -329,7 +370,8 @@ Depuis les contrats v2, `LicenseSchema` n'admet que `CC0-1.0` (contenu du catalo
 ├─ CLAUDE.md                  règles de Claude
 ├─ GEMINI.md · .antigravityRules · .cursorrules · .agent/rules/   règles de Gemini, à l'arrêt (copies identiques)
 ├─ AGENTS.md                  aiguillage commun
-├─ TRACK_CLAUDE.md            jalons passés + journal de Claude
+├─ TRACK_CLAUDE.md            Relais, lots, critères, décisions et journal court de Claude (§9.3)
+├─ docs/                      mémoire longue : journal/ (archives), p0/ … (études par lot)
 ├─ TRACK_GEMINI.md            jalons passés + journal de Gemini
 ├─ package.json               scripts d'orchestration uniquement, aucune dépendance
 ├─ tsconfig.base.json
@@ -360,7 +402,7 @@ L'emplacement des fichiers JSON du catalogue est à fixer à l'étape 4.
 
 | Régime | Quand | Règles |
 |---|---|---|
-| **Session d'architecte** | l'humain l'ouvre **explicitement** ; un seul agent actif. C'est le régime de la feuille de route (§10). | Couloirs levés, dans les limites écrites par l'humain pour la session. Git : `git add` et `git commit --only` sur des **chemins explicites**. |
+| **Session d'architecte** | l'humain l'ouvre **explicitement** ; un seul agent actif. C'est le régime de la feuille de route (§10), **permanent depuis le 2026-11-29** (§9.3). | Couloirs levés, dans les limites écrites par l'humain pour la session. Git : `git add` et `git commit --only` sur des **chemins explicites**. |
 | **Couloirs** | par défaut, et toujours si deux agents travaillent en même temps | Matrice ci-dessous ; git uniquement par `npm run commit:claude` / `commit:gemini`. |
 
 Dans les deux régimes :
@@ -395,6 +437,33 @@ La source de vérité exécutable est `scripts/lanes.config.mjs`.
 
 « Ne lit pas » protège le contexte de chaque agent : le code de l'autre couloir est souvent incomplet, et tout ce qui est partagé est dans les contrats.
 
+### 9.3 Mémoire multi-session et autonomie **[lot P0]**
+
+Le 2026-11-29, l'humain a confié à Claude le pilotage du projet, de session en session, vers le cap du §0.1. Le régime est celui de la **session d'architecte permanente** : Gemini est à l'arrêt, et chaque lot a sa branche `feat/<lot>`.
+
+Le périmètre ouvert est `packages/**` (contrats par la procédure ci-dessous), `ARCHITECTURE.md`, `CLAUDE.md`, `TRACK_CLAUDE.md` et `docs/**`. Un changement de contrat rétrocompatible se fait sans consulter l'humain ; un changement cassant lui revient. Les garde-fous de `CLAUDE.md` restent : pas de push, pas d'écriture sur `main`, pas de clé, et Supabase reste gelé.
+
+La mémoire du projet tient dans ces fichiers, du plus stable au plus vivant :
+
+| Où | Contenu | Mis à jour |
+|---|---|---|
+| `ARCHITECTURE.md` §0.1 et §10 | le cap, les critères et l'ordre des lots (le « quoi » et le « fini quand ») | à chaque lot clos, ou si un critère change |
+| `TRACK_CLAUDE.md`, **Relais** (en tête, 40 lignes au plus) | état courant, branche, dernier `verify`, prochain pas exact, bloquants, attentes envers l'humain | à la fin de chaque session : réécrit, pas allongé |
+| `TRACK_CLAUDE.md`, **Décisions** | D-nnn : date, décision, raison, alternatives écartées, réversibilité | à chaque choix technique non trivial |
+| `TRACK_CLAUDE.md`, **Tableau des critères** | la valeur mesurée par le banc, lot par lot | à chaque lot clos |
+| `docs/` | journal détaillé archivé (`docs/journal/`), études et essais par lot (`docs/<lot>/`) | à la clôture d'un lot |
+
+**Protocole de session.**
+- **Au début** : lire le Relais, le tableau des critères et la fiche du lot en cours, et rien d'autre par défaut.
+- **Pendant** : on ne s'arrête que pour trois raisons :
+  - l'inspection visuelle des captures Godot ;
+  - les actions externes (PR, release GitHub) ;
+  - un arbitrage structurant (licence, contrainte majeure).
+- **À la fin, ou dès que le contexte pèse** : réécrire le Relais et finir par un **bloc de relais**, qui donne trois choses :
+  1. la continuité : même fil ou nouveau fil ;
+  2. le niveau de réflexion recommandé (Bas, Moyen ou Élevé), le plus économe qui garde la qualité ;
+  3. le prompt exact du pas suivant.
+
 ### Changer un contrat
 
 1. L'agent écrit sa demande dans la section **« Demandes de changement de contrat »** de son propre `TRACK_*.md` (quoi, pourquoi, proposition de schéma) et continue sur un autre jalon, ou contourne localement dans son couloir.
@@ -413,22 +482,36 @@ Les phases précédentes (fondation, travail en parallèle, intégration locale)
 | **0 — Décisions** | vision, canal de contribution, gel de Supabase, moteurs, licences | décisions écrites, vérifications vertes, commit local |
 | **1 — Tranche agent** | CLI + MCP locaux, aperçu image rendu à l'agent, chargeur de catalogue partagé, cache vérifié par SHA-256, `terraloom.lock`, sortie Godot, paquet autonome (`npm pack`). **Acceptée en l'état** (2026-11-27) : son critère est constaté à la fin de l'étape 3, sur la vraie forêt | une phrase dans Claude Code produit une scène Godot ouverte (critère fonctionnel ; la beauté relève de l'étape 2) |
 | **2 — Rendu** | contrats v2, feuillage, LOD et imposteurs, textures du sol dans le Studio, importeur Godot aligné. **Lot 2A** : contrats et code. **Lot 2B** : fichiers livrés avec le socle, premier sol PBR et premier arbre réels, rendu Godot et Studio. **Terminée** (2026-11-27) | **un** arbre et **un** sol convaincants, prouvés par des captures Godot validées par l'humain, avant toute série |
-| **3 — Vitrine** | forêt tempérée réaliste, en quatre lots (ci-dessous) | captures de chaque lot validées par l'humain ; à la fin, une phrase dans Claude Code produit la scène Godot de la vraie forêt |
+| **3 — Vitrine photoréaliste** | lots 3A, 3B et 3C-1 (terminés), puis P0 → P1 → R1 → R2 → E1 → S1 → L1 → R4 → R3 → S2 → T1 → M1 → V (ci-dessous ; R3, R4, L1 et M1 ajoutés le 2026-12-02, D-032 ; L1 et R4 avancés le 2026-12-04, D-038) | critères du §0.1 au seuil (ressemblance photo comprise) et huit prises de vue du banc validées par l'humain ; une phrase dans Claude Code produit la scène du banc |
 | **4 — Contribution** | canal de Pull Requests (§4.0), calque local, banc d'essai | une contribution légère va du prompt à la publication |
 | **5 — Site** | Accueil (commande copiable, fond en relief de points tiré d'un vrai monde, figé si `prefers-reduced-motion`), Studio (aussi servable en local), Catalogue relié aux manques | `verify:gemini:full` vert |
 | **6 — Ouverture** | paquet publié, CDN, essai sur machine vierge | un inconnu réussit seul |
 
 **Contrats v2** (faits au lot 2A, `CONTRACTS_VERSION` 2.0.0, format de paquet 2.0) : découpe alpha et feuillage (`MaterialDef.alphaMode`, `alphaCutoff`, `doubleSided`, `translucency`), mode UV par emplacement, LOD stricts et imposteurs, vignettes dans `AssetManifest`, proxys dans `PackageAsset`, blueprints de référence dans `CatalogSnapshot.blueprints`. `CatalogKind` est resté intact : son miroir `catalog_kind` est gelé avec Supabase. Le lot 2B, sans changement de contrat, livre le premier arbre (`starter.tree.oak` : recette `veg.tree_broadleaf` graine 7, 10 286 -> 5 142 -> 2 056 triangles puis l'imposteur, atlas de feuilles et écorce procéduraux) et les quatre premiers sols PBR (Poly Haven, CC0, 1K, répétition = taille de l'échantillon : `ground.grass.meadow` « Leafy Grass » 2 m, `ground.forest.litter` « Forest Leaves 02 » 3 m, `ground.rock.granite` « Rock Face » 2,38 m, `ground.dirt.packed` « Dirt Floor » 2,07 m), embarqués dans le catalogue de départ `starter-3`, et leur rendu dans Godot et le Studio.
 
-**Étape 3, en lots.** On verrouille le poids et la qualité visuelle avant d'importer en série.
+**Étape 3, en lots.** Les trois premiers lots ont verrouillé le poids des fichiers et la chaîne d'import. Depuis le 2026-11-29 (décision D-001 de `TRACK_CLAUDE.md`), la suite vise le cap du §0.1 ; elle remplace les anciens lots 3C-2, 3R et 3D.
 
 - **3A — Poids et rendu de référence** : niveaux de fichiers N0 et N1 (§2.4), contrats 2.1.0 (ajout seulement : `FileRefSchema`, `MaterialDef.files`, aucune texture procédurale sur une classe naturelle), scans CC0 de l'écorce, des feuilles et des quatre sols de la forêt en 2K, catalogue `starter-4`, résolution N1 par l'agent (cache, repli N0), éclairage (AgX, brouillard par visibilité et décroissance d'altitude, SSAO, SSIL, perspective aérienne), budgets testés. Fini quand les captures d'une clairière (chêne isolé et en groupe, quatre sols, matin, midi, couchant) sont validées.
 - **3B — Couvert de sol 3D** : contrats 2.2.0 (ajout seulement : `BiomeRule.coverLayers`, rôle de couche de sol `canopy`) et format de paquet 2.1 (`terrain.cover` facultatif, `terrain/cover_0.png` : R graminées, V fougères, B débris, A mousse) ; étape `cover` du solveur après la dispersion, qui calcule l'ombre de canopée (litière sous les houppiers par le rôle `canopy`) ; géométrie de couvert générée (brins, touffes, cartes, dans le budget `vegetation_ground`) texturée par quatre scans Poly Haven CC0 non modifiés (`grass_medium_01`, `fern_02`, `dry_branches_medium_01`, `moss_01` : aperçus N0, versions N1) ; nœud Godot `TerraloomGroundCover` (`MultiMesh` par tuile dans un anneau autour de la caméra, tuiles en pool, positions par hachage déterministe, fondu de distance, vent, rétroéclairage, option `couvert/rayon_m`). Le Studio ignore le couvert. Fini quand les captures (prairie rasante, sous-bois, lisière, contre-jour, vue longue, vent, vue d'ensemble) et le relevé de performances sont validés.
-- **3R — Relief et lisière** (court lot, avant 3D) : bruit de rive et profondeur asymétrique des lacs, cassures de pente des crêtes, érosion thermique (éboulis en pied de pente), végétation de lisière et clairières respectées par la dispersion.
-- **3C — Série**, en deux lots. **3C-1** : chaîne d'import CC0 par URL + SHA-256, normalisation Blender 4.5 LTS (`ingest.py` : mètres, pivot au sol, normales, LOD aux budgets de catégorie, imposteur, vignettes, collision), résolution N2 par l'agent (GitHub Releases, cache, repli N0), N0 allégé (chêne et atlas de feuilles en N2, LOD léger ≤ 48 Ko par asset en N0), quatre pilotes scannés (rocher, souche, tronc mort, buisson) ; le dépôt reste privé et N2 est éprouvé sur un serveur local simulé. Puis l'humain rend le dépôt public et publie la release. **3C-2** : le reste de la série (~30 modèles et ~8 matériaux de forêt), sans placeholder. Poly Haven n'a aucun feuillu tempéré : les feuillus restent générés (`veg.tree_broadleaf`, écorces scannées), les scans servent aux rochers, au bois mort, aux souches, aux racines et aux buissons ; les textures des scans restent en N1, intactes.
-- **3D — Hameau et validation finale** : hameau en `core.shape_program` texturé ; une phrase dans Claude Code produit la scène Godot de la vraie forêt.
+- **3C-1 — Chaîne d'import et pilotes** (terminé) : chaîne d'import CC0 par URL + SHA-256, normalisation Blender 4.5 LTS (`ingest.py` : mètres, pivot au sol, normales, LOD aux budgets de catégorie, imposteur, vignettes, collision), résolution N2 par l'agent (GitHub Releases, cache, repli N0), N0 allégé (chêne et atlas de feuilles en N2, LOD léger ≤ 48 Ko par asset en N0), quatre pilotes scannés (rocher, souche, tronc mort, buisson) ; le dépôt reste privé et N2 est éprouvé sur un serveur local simulé. Puis l'humain a rendu le dépôt public et publié la release `starter-6` (2026-11-29), éprouvée sans jeton.
 
-Les trois sols hors forêt (herbe sèche, sable, vase) restent hors de la vitrine : le terrain a quatre couches texturées au plus.
+| Lot | Contenu | Fini quand |
+|---|---|---|
+| **P0 — Cadre** | cap mesurable (§0.1), portabilité (§1), mémoire multi-session (§9.3), ordre des lots ; essai du plafond des arbres et synthèse des briques open source (`docs/p0/`) | ce cadre appliqué, `verify:claude` vert |
+| **P1 — Banc et rebasage** | monde et huit prises de vue du banc, script de mesure (performance, répétition, texels), planche de référence ; artefacts N2 reconstruits avec Blender 4.5.17 et rejeu G2 réel, `starter-7` si les octets changent ; choix des textures N1 par densité de texels | banc reproductible, mesures de départ au tableau des critères, release publiée par l'humain si nécessaire |
+| **R1 — Relief** | érosion hydraulique (gouttes, puis puissance du courant) et thermique, réseau de drainage, rives, éboulis ; masques exportés dans le `.tlw` (flux, humidité, sédiments, pente, courbure), format de paquet 2.2 | critères de relief au seuil, prises de vue 5 à 8 validées |
+| **R2 — Sols** | mélange par hauteur piloté par les masques, macro-variation, anti-répétition stochastique, normales de détail, plus de quatre couches (tableaux de textures), humidité ; Terrain3D en option de l'importeur Godot. Fait : contrats 2.4.0 (rôles `scree` et `bed`, huit couches par biome), solveur 0.5.0, socle `starter-7`, importeur Godot 0.5.0 (`docs/r2/sols.md`) | critères de sols au seuil, prises de vue 4 et 6 validées |
+| **E1 — Écologie** | niches par espèce (humidité, pente, lumière, altitude), compétition et dispersion des graines, agrégats, lisières et clairières. Fait : contrats 2.5.0 (`ScatterLayer.ecology`, `BiomeRule.stand`), solveur 0.6.0, socle `starter-8`, critères d'écologie au banc (`docs/e1/ecologie.md`) | critères d'écologie au seuil, prises de vue 1 à 3 validées |
+| **S1 — Minéral et bois mort** (ex-3C-2a) | rochers et éboulis liés à l'érosion thermique, bois mort en couche dédiée, LOD par simplification qui préserve les attributs. Fait : contrats 2.6.0 (`ScatterLayer.debris`, `InstanceBatch.surface`), format de paquet 2.3, solveur 0.7.0, LOD par meshoptimizer, socle et release N2 `starter-9`, shader de débris et cellules de LOD automatiques dans l'importeur Godot (`docs/s1/mineral-bois-mort.md`) ; recalages du chaos de blocs et de la mousse reportés après L1 et R4 | captures et budgets validés |
+| **L1 — Lumière, ciel et calibration** | éclairage indirect fiable en sous-bois et en terrain ouvert (solution de Godot mesurée au banc), ciel nuageux, rayons de soleil, ombres de contact, brouillard et perspective aérienne, exposition et balance des blancs calées sur des photos réelles, calibration PBR des albédos du socle, transmission (subsurface) de la végétation ; données de lumière dans le `.tlw` ; arbitrage d'un mode « qualité photo » à 30 images/s | prises de vue 1, 2, 3, 5 et 7 validées, ressemblance photo au seuil |
+| **R4 — Terrain et méso-relief** (absorbe « Sol en relief ») | érosion plus fine (ravines, rigoles, strates de 0,5 à 10 m), carte de normales macro cuite, matériau et albédo de distance, géométrie de terrain à résolution variable (clipmap ou Terrain3D par défaut, selon la mesure), déplacement de près, micro-détails posés et raccords sol-objets ; hauteurs fines, normales macro et données du sol lointain écrites dans le `.tlw`, agnostiques au moteur | prises de vue 1, 4 à 8 validées, ressemblance photo, répétition et texels au seuil |
+| **R3 — Parois** | parois et falaises en géométrie réelle : blocs rocheux scannés assemblés le long des masques `rock` et `scree` (surplombs, fissures, gradins), raccord au terrain sans couture, texture du terrain réservée au lointain ; pierriers et chaos de blocs au pied | prises de vue 5 et 7 validées, aucune paroi rendue par la seule texture à moins de 200 m, budgets tenus |
+| **S2 — Végétation basse** (ex-3C-2b) | buissons, fougères et plantes basses répartis selon l'humidité et la lumière | captures et budgets validés |
+| **T1 — Arbres** | générateur v2 (silhouettes par espèce, second feuillu), atlas de grappes cuit, transmission et ombrage du houppier, LOD0 ≈ 40–50 k triangles, imposteur octaédrique, bascule par instance avec fondu, vent hiérarchique | critères d'arbres au seuil, captures validées |
+| **M1 — Météo** | ambiances météorologiques dérivées du blueprint : pluie (gouttes, éclaboussures), sols, écorces et rochers mouillés (porosité), flaques dans les creux (masques du relief), brume de vallée, vent cohérent pour la végétation, nuages qui évoluent ; données dans le `.tlw`, rendu par l'importeur | captures validées par temps clair, couvert, pluie et brume |
+| **V — Hameau et validation** (ex-3D) | hameau texturé (`core.shape_program`) ; une phrase dans Claude Code produit la scène du banc | les huit prises de vue validées, performances et ressemblance photo au seuil |
+
+Poly Haven n'a aucun feuillu tempéré : les feuillus restent générés (`veg.tree_broadleaf`, écorces scannées), et tout arbre, scanné ou généré, est cuit en cartes pour le temps réel (D-003). Les scans servent aux rochers, au bois mort, aux souches, aux racines et aux buissons ; leurs textures restent en N1, intactes.
 
 **Site, étape 5.** Retirés ou gelés : galerie, `/maps/[id]`, tâches, classement, connexion, données simulées, matrice de couverture, réponse d'IA simulée, test de charge visible, clés d'IA dans le navigateur. Style ultra-sobre ; sont exclus les dégradés violet/indigo/cyan, le néon, le crème et le beige, les cartes SaaS génériques, les badges pilules décoratifs et les slogans creux.
 
@@ -438,10 +521,11 @@ Les trois sols hors forêt (herbe sèche, sable, vase) restent hors de la vitrin
 
 ### Rendu (constats d'audit de l'étape 2, repris à l'étape 3)
 
+- **Moteur cible (ouvert, D-038)** : Godot 4.7 en Forward+ n'a ni éclairage global dynamique de la classe de Lumen, ni géométrie virtualisée, ni ombres virtuelles ; son plafond à 16,6 ms sur la machine de référence est probablement en deçà de la photo. Tout le travail de L1 et R4 est donc écrit dans le `.tlw`, agnostique au moteur ; l'humain tranchera entre Godot et un importeur Unreal abouti après L1 et R4, sur les mesures de ressemblance photo.
 - **Contenu réel** : depuis le lot 2B, le socle livre UN arbre (`starter.tree.oak`) et quatre sols (prairie, litière, roche, terre battue : les quatre couches de la forêt tempérée), plus l'atlas de feuilles et l'écorce, soit 20 fichiers et 27,7 Mo dans le dépôt (les sols en pèsent 25). Les autres assets restent des formes proxy, que l'importeur Godot dessine désormais (au lieu de la boîte englobante). La série (forêt tempérée, ~30 modèles) relève de l'étape 3.
 - **Trois générateurs seulement** : `core.shape_program`, `veg.tree_broadleaf`, `geo.rock`. L'arbre de démonstration est un feuillu générique : cartes de rameaux en atlas (texture procédurale jusqu'au lot 2B, scan CC0 au lot 3A), houppier assez régulier.
 - **LOD et imposteur** : la bascule se fait par lot (centre de la boîte du chunk + rayon), donc l'imposteur n'apparaît qu'à plusieurs centaines de mètres d'un grand lot (option `lod/cellule_m` pour affiner). L'imposteur ne tourne qu'autour de +Y : vu de très haut, il s'amincit. Il ne projette pas d'ombre.
-- **Sol** : quatre couches texturées au plus, dans Godot comme dans le Studio (limite de 16 échantillonneurs des petits GPU) ; anti-répétition : dans Godot, seconde lecture à la même échelle, tournée et décalée, choisie par un bruit à transition étroite (aucune perte de netteté) ; le Studio mélange encore deux échelles (1 et 0,41). Les autres sols du socle (herbe sèche, sable, vase) restent en couleur unie, hors de la vitrine (§10). « Leafy Grass » est une herbe parsemée de feuilles brunes : sa couleur moyenne, reprise comme couleur de secours, est plus brune que l'ancienne prairie, aperçus compris.
+- **Sol** : dans Godot, huit couches texturées depuis le lot R2 (tableaux de textures, pavage hexagonal stochastique, mélange par hauteur, humidité ; `docs/r2/sols.md`) ; le Studio reste à quatre couches texturées (limite de 16 échantillonneurs des petits GPU) et mélange encore deux échelles (1 et 0,41), alors que la forêt tempérée en demande sept : à reprendre à l'étape 5. Unity et Unreal ignorent les cartes de hauteur. Les autres sols du socle (herbe sèche, sable, vase) restent en couleur unie, hors de la vitrine (§10). « Leafy Grass » est une herbe parsemée de feuilles brunes : sa couleur moyenne, reprise comme couleur de secours, est plus brune que l'ancienne prairie, aperçus compris.
 - **Densité** : herbe à 60/ha en forêt tempérée, terrain à 2 m de maille. La couche de couvert dédiée relève du lot 3B.
 - **Brouillard** : au lot 2B, il n'était réduit que dans le script de capture ; le lot 3A le corrige dans le solveur (visibilité, décroissance d'altitude).
 - **Poids** : au lot 2B, les fichiers du socle pesaient 27,7 Mo et l'archive du paquet 21 Mo ; ils restent dans l'historique Git, qui n'est pas réécrit. Le lot 3A les ramène à 5,85 Mo (23 fichiers : aperçus de 512 px, atlas de rameau en 1K, arbre) et l'archive du paquet à 5,9 Mo ; les versions complètes 2K des scans pèsent 47 Mo (12 Mo en 1K), téléchargées une fois par machine.
@@ -455,7 +539,8 @@ Les trois sols hors forêt (herbe sèche, sable, vase) restent hors de la vitrin
 - **Vue de l'éditeur Godot** : à l'ouverture, elle part de l'origine, souvent sous le terrain. Godot ne range pas ce point de vue dans la scène : `build` rend aussi la commande `run`, qui montre le monde par la caméra.
 - **Importeurs distribués seuls** (Godot, Unity, Unreal) : chaque archive devra embarquer le texte d'Apache-2.0 (étape 6).
 - **`contributor-cli`** suppose une IA par clé ou Ollama et le catalogue Supabase, et ignore `starter-catalog`.
-- **Version de Blender** : `ASSET_STANDARD.blenderVersion` épingle 4.5 (CI : 4.5.17) ; la machine de développement a 5.2.3. Le rejeu déterministe (G2) n'a de sens qu'à version identique. `python -m terraloom_blender.runtime --dry-run` construit les générateurs purs sans Blender ; biseau et booléen l'exigent.
+- **Version de Blender** : `ASSET_STANDARD.blenderVersion` épingle 4.5 (CI : 4.5.17), et la machine de développement utilise Blender 4.5.17 (`TERRALOOM_BLENDER`) ; `build-files.ts --models` refuse une autre série et consigne la version dans `asset.json`. Au lot P1, les quatre pilotes de `starter-6` (normalisés par 5.2.3) ont été refaits en 4.5.17, deux fois : octets N0 et N2 identiques entre les deux passes (rejeu G2 réel) et identiques à ceux de 5.2.3 (Blender ne fait que lire le glTF source, joindre les objets, appliquer les transformations et décoder les textures ; GLB, LOD et imposteur sont écrits par le blender-sdk) ; `starter-6` reste donc la release en vigueur (`docs/p1/banc-de-reference.md`). `python -m terraloom_blender.runtime --dry-run` construit les générateurs purs sans Blender ; biseau et booléen l'exigent.
+- **Mémoire de pilotage** : le journal de `TRACK_CLAUDE.md` avait dépassé 125 Ko ; il est archivé dans `docs/journal/` (lot P0), et le suivi vivant tient dans le Relais (§9.3).
 - **TypeScript** : épinglé en 6.0 dans les deux racines, parce que l'outillage ESLint ne prend pas encore en charge TypeScript 7.
 
 ### Jamais vérifié

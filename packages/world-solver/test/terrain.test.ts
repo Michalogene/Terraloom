@@ -551,17 +551,20 @@ describe("hydrologie : invariants", () => {
     const terrain = solveTerrain(bp, { resolution: 257 });
     const before = terrain.heights.data.slice();
     const hydro = solveHydrology(terrain, bp);
-    const ri = hydro.water.rivers.findIndex((r) => r.id === "silver-river");
-    const cells = hydro.riverCells[ri]!;
+    // le lit suit la ligne centrale (lissée et méandrée, lot R1) : sommets les plus proches de ses points
+    const river = hydro.water.rivers.find((r) => r.id === "silver-river")!;
+    const f = hydro.heights;
+    const cells = river.points.map(([x, , z]) => Math.round(f.gridZ(z)) * f.cols + Math.round(f.gridX(x)));
     let deeper = 0;
-    for (const c of cells) {
-      if (hydro.waterMask[c] !== WATER_RIVER) continue;
-      expect(hydro.heights.data[c]!).toBeLessThan(hydro.routing[c]!);
-      if (hydro.heights.data[c]! < before[c]! - 0.2) deeper++;
-    }
-    expect(deeper / cells.length).toBeGreaterThan(0.5);
     let marked = 0;
-    for (const c of cells) if (hydro.waterMask[c] === WATER_RIVER) marked++;
+    river.points.forEach(([, y], k) => {
+      const c = cells[k]!;
+      if (hydro.waterMask[c] !== WATER_RIVER) return;
+      marked++;
+      expect(hydro.heights.data[c]!).toBeLessThan(y);
+      if (hydro.heights.data[c]! < before[c]! - 0.2) deeper++;
+    });
+    expect(deeper / cells.length).toBeGreaterThan(0.5);
     expect(marked / cells.length).toBeGreaterThan(0.9);
   });
 
@@ -640,7 +643,9 @@ describe("terrain : érosion", () => {
 });
 
 describe("performance", () => {
-  it("513² : terrain + hydrologie en moins de 2 s sous Node", () => {
+  // Budget relevé de 2 à 6 s au lot R1 (D-019) : l'érosion (puissance du courant, glissement) coûte ≈ 1 s seule
+  // au pire (montagne, érosion 1), et le temps CPU du fil triple sous la charge de la suite parallèle.
+  it("513² : terrain + hydrologie en moins de 6 s sous Node", () => {
     solveBoth(MOCK_BLUEPRINT, 65); // échauffement du JIT
     for (const bp of [
       MOCK_BLUEPRINT,
@@ -654,7 +659,7 @@ describe("performance", () => {
       const { hydro } = solveBoth(bp, 513);
       const ms = elapsed();
       expect(hydro.heights.data.length).toBe(513 * 513);
-      expect(ms, `${bp.terrain.archetype} en ${ms.toFixed(0)} ms`).toBeLessThan(2000);
+      expect(ms, `${bp.terrain.archetype} en ${ms.toFixed(0)} ms`).toBeLessThan(6000);
     }
   });
 });

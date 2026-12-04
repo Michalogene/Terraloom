@@ -14,8 +14,17 @@ Dans Blender 4.5 LTS, sans interface :
       "slots": [{"slot": "rock.boulder", "kind": "solid" | "foliage",
                  "baseColor": "<jpg|png>" | null, "opacity": "<jpg|png>" | null}],
       "materialSlots": {"boulder_01": 0},       // matériau de la source -> emplacement (0 sinon)
-      "n0MaxBytes": 49152                       // plafond du dernier niveau (repli N0, ARCHITECTURE.md §2.4)
+      "n0MaxBytes": 49152,                      // plafond du dernier niveau (repli N0, ARCHITECTURE.md §2.4)
+      "simplifier": {"exchange": "C:/…/echange"} | null     // réduction par meshoptimizer [lot S1]
     }
+
+Réduction [lot S1, D-034] : avec ``simplifier`` et sans emplacement de feuillage, chaque niveau est réduit
+depuis la source pleine résolution par meshoptimizer (``simplifyWithAttributes`` : métrique des quadriques
+étendue aux normales et aux UV, coutures d'attributs soudées, frontières de matériaux verrouillées), appelé
+par l'appelant à travers un dossier d'échange (ce module ne lance aucun programme : demande ``req-NNN.tlms``
+déposée, réponse ``req-NNN.tlmo`` attendue, écrite par ``build-files.ts`` qui appelle ``meshopt-lods.mjs``) : les normales et les UV du scan sont GARDÉES (celles de la source, cohérentes
+avec sa carte de normales), au lieu d'être recalculées après une réduction qui les ignore. Sans ``simplifier``,
+ou pour le feuillage, la réduction reste le Decimate « collapse » de Blender (lot 3C-1).
 
 Étapes : import, objets retenus fusionnés, transformations appliquées (le glTF est en mètres),
 soudure et nettoyage, puis pour chaque niveau une réduction depuis la SOURCE (Decimate « collapse »
@@ -67,6 +76,8 @@ FOLIAGE_MAX_GROWTH = 1.6
 WELD_M = 1e-5
 #: Côté maximal des textures lues pour l'imposteur (px).
 SAMPLER_MAX_PX = 512
+#: Poids des attributs pour meshoptimizer (normale x, y, z, u, v) [lot S1, D-034].
+SIMPLIFIER_WEIGHTS = (0.5, 0.5, 0.5, 1.0, 1.0)
 
 
 # =====================================================================================
@@ -214,6 +225,149 @@ def prune(mesh: LodMesh, target: int, slots: Sequence[bool]) -> LodMesh:
     return LodMesh(positions, tris, [mesh.mats[t] for t in kept_tris], [mesh.normals[t] for t in kept_tris], [mesh.uvs[t] for t in kept_tris])
 
 
+class Wedges:
+    """Sommets d'attributs (« wedges ») d'un niveau : position (indice du sommet), normale, UV, emplacement."""
+
+    __slots__ = ("vertex", "normal", "uv", "mat", "lock", "tris")
+
+    def __init__(self) -> None:
+        self.vertex: List[int] = []
+        self.normal: List[Vec3] = []
+        self.uv: List[Vec2] = []
+        self.mat: List[int] = []
+        self.lock: List[int] = []
+        self.tris: List[Tuple[int, int, int]] = []
+
+
+def build_wedges(mesh: LodMesh) -> Wedges:
+    """Un wedge par (sommet, normale, UV, emplacement) distincts, dans l'ordre de première apparition ;
+    verrouillés : les wedges d'un sommet partagé par plusieurs emplacements (frontière de matériaux)."""
+    w = Wedges()
+    index: Dict[Tuple[int, int, int, int, int, int, int], int] = {}
+    mats_of: Dict[int, set] = {}
+    for t, tri in enumerate(mesh.tris):
+        m = mesh.mats[t]
+        out = []
+        for k in range(3):
+            v = tri[k]
+            n = mesh.normals[t][k]
+            uv = mesh.uvs[t][k]
+            key = (v, round(n[0] * 1e5), round(n[1] * 1e5), round(n[2] * 1e5), round(uv[0] * 1e6), round(uv[1] * 1e6), m)
+            i = index.get(key)
+            if i is None:
+                i = index[key] = len(w.vertex)
+                w.vertex.append(v)
+                w.normal.append((float(n[0]), float(n[1]), float(n[2])))
+                w.uv.append((float(uv[0]), float(uv[1])))
+                w.mat.append(m)
+            out.append(i)
+            mats_of.setdefault(v, set()).add(m)
+        w.tris.append((out[0], out[1], out[2]))
+    w.lock = [1 if len(mats_of[v]) > 1 else 0 for v in w.vertex]
+    return w
+
+
+def simplifier_input(mesh: LodMesh, w: Wedges, targets: Sequence[int], weights: Sequence[float] = SIMPLIFIER_WEIGHTS) -> bytes:
+    """Fichier d'entrée de ``meshopt-lods.mjs`` (voir ce script)."""
+    import struct
+
+    n = len(w.vertex)
+    parts = [b"TLMS", struct.pack("<IIII", 1, n, len(w.tris), len(targets)), struct.pack("<5f", *weights), struct.pack("<%dI" % len(targets), *targets)]
+    pos: List[float] = []
+    for v in w.vertex:
+        p = mesh.positions[v]
+        pos.extend((p[0], p[1], p[2]))
+    parts.append(struct.pack("<%df" % len(pos), *pos))
+    attrs: List[float] = []
+    for i in range(n):
+        nn = w.normal[i]
+        uv = w.uv[i]
+        attrs.extend((nn[0], nn[1], nn[2], uv[0], uv[1]))
+    parts.append(struct.pack("<%df" % len(attrs), *attrs))
+    lock = bytes(w.lock) + b"\0" * ((-n) % 4)
+    parts.append(lock)
+    idx: List[int] = [i for tri in w.tris for i in tri]
+    parts.append(struct.pack("<%dI" % len(idx), *idx))
+    return b"".join(parts)
+
+
+def simplifier_output(data: bytes) -> List[Tuple[List[Tuple[int, int, int]], float]]:
+    """Niveaux lus dans le fichier de sortie : triangles (indices de wedges) et erreur relative."""
+    import struct
+
+    if data[:4] != b"TLMO":
+        raise ValueError("sortie du simplificateur : signature TLMO attendue")
+    (k,) = struct.unpack_from("<I", data, 4)
+    o = 8
+    out = []
+    for _ in range(k):
+        c, err = struct.unpack_from("<If", data, o)
+        o += 8
+        flat = struct.unpack_from("<%dI" % (3 * c), data, o)
+        o += 12 * c
+        out.append(([(flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]) for i in range(c)], float(err)))
+    return out
+
+
+def level_from_wedges(mesh: LodMesh, w: Wedges, tris: Sequence[Tuple[int, int, int]]) -> LodMesh:
+    """Niveau réduit : sommets de la source (positions inchangées par meshoptimizer), normales et UV des wedges,
+    sommets renumérotés par premier usage."""
+    remap: Dict[int, int] = {}
+    positions: List[Vec3] = []
+    out_tris: List[Tuple[int, int, int]] = []
+    normals: List[Tuple[Vec3, Vec3, Vec3]] = []
+    uvs: List[Tuple[Vec2, Vec2, Vec2]] = []
+    mats: List[int] = []
+    for tri in tris:
+        vs = []
+        for i in tri:
+            v = w.vertex[i]
+            j = remap.get(v)
+            if j is None:
+                j = remap[v] = len(positions)
+                positions.append(mesh.positions[v])
+            vs.append(j)
+        if vs[0] == vs[1] or vs[1] == vs[2] or vs[0] == vs[2]:
+            continue
+        out_tris.append((vs[0], vs[1], vs[2]))
+        normals.append((w.normal[tri[0]], w.normal[tri[1]], w.normal[tri[2]]))
+        uvs.append((w.uv[tri[0]], w.uv[tri[1]], w.uv[tri[2]]))
+        mats.append(w.mat[tri[0]])
+    return LodMesh(positions, out_tris, mats, normals, uvs)
+
+
+#: Attente maximale (s) de la réponse du simplificateur dans le dossier d'échange.
+SIMPLIFIER_TIMEOUT_S = 600.0
+
+
+def meshopt_levels(mesh: LodMesh, targets: Sequence[int], exchange: str, timeout_s: float = SIMPLIFIER_TIMEOUT_S) -> Tuple[List[LodMesh], List[float]]:
+    """Niveaux réduits par meshoptimizer, à travers le dossier d'échange ``exchange`` : la demande ``req-NNN.tlms``
+    (``simplifier_input``) y est déposée d'un bloc (fichier temporaire renommé), puis la réponse ``req-NNN.tlmo``
+    (``simplifier_output``) est attendue (``req-NNN.err`` : échec). L'appelant (``build-files.ts``) sert les demandes ;
+    aucun programme n'est lancé d'ici (garde de sécurité du blender-sdk)."""
+    import time
+
+    w = build_wedges(mesh)
+    d = Path(exchange)
+    d.mkdir(parents=True, exist_ok=True)
+    seq = len(list(d.glob("req-*.tlms")))
+    req = d / f"req-{seq:03d}.tlms"
+    res = d / f"req-{seq:03d}.tlmo"
+    err = d / f"req-{seq:03d}.err"
+    part = d / f"req-{seq:03d}.part"
+    part.write_bytes(simplifier_input(mesh, w, targets))
+    part.replace(req)
+    deadline = time.monotonic() + timeout_s
+    while not res.exists():
+        if err.exists():
+            raise RuntimeError("simplificateur : " + err.read_text(encoding="utf-8", errors="replace")[-2000:])
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"simplificateur : aucune réponse dans {exchange} après {timeout_s:.0f} s")
+        time.sleep(0.02)
+    levels = simplifier_output(res.read_bytes())
+    return [level_from_wedges(mesh, w, tris) for tris, _ in levels], [err for _, err in levels]
+
+
 def regrounded(levels: Sequence[LodMesh]) -> Tuple[List[LodMesh], Vec3]:
     """Même pivot pour tous les niveaux : celui du LOD0 (base à Y = 0, emprise centrée)."""
     off = pivot_offset(levels[0].positions)
@@ -333,6 +487,8 @@ def build_outputs(
         "slots": slots,
         "lods": entries,
         "targets": spec.get("targets", []),
+        "simplifier": "meshoptimizer" if spec.get("simplifierErrors") else "blender-collapse",
+        "simplifierErrors": [round(e, 6) for e in spec.get("simplifierErrors", [])],
         "n0Level": len(entries) - 1,
         "imposter": imposter,
         "collision": collision,
@@ -514,15 +670,26 @@ def run(spec: Dict[str, Any], out_dir: Path) -> Dict[str, Any]:
     slot_map = _slot_of(spec, obj)
     foliage = [s.get("kind") == "foliage" for s in spec["slots"]]
     targets = lod_targets(stats["triangles"], spec["category"])
-    raw = [reduce(obj, stats["triangles"], t, foliage, slot_map) for t in targets]
+    simplifier = spec.get("simplifier")
+    exchange = str(simplifier["exchange"]) if isinstance(simplifier, dict) and simplifier.get("exchange") else None
+    errors: List[float] = []
+    if exchange and not any(foliage):
+        source = extract(obj, 1.0, slot_map)
+        raw, errors = meshopt_levels(source, targets, exchange)
+    else:
+        source = None
+        raw = [reduce(obj, stats["triangles"], t, foliage, slot_map) for t in targets]
     levels, off = regrounded(raw)
 
     def reduce_last(target: int) -> LodMesh:
-        lv = reduce(obj, stats["triangles"], target, foliage, slot_map)
+        if source is not None:
+            lv = meshopt_levels(source, [target], str(exchange))[0][0]
+        else:
+            lv = reduce(obj, stats["triangles"], target, foliage, slot_map)
         return LodMesh([(p[0] + off[0], p[1] + off[1], p[2] + off[2]) for p in lv.positions], lv.tris, lv.mats, lv.normals, lv.uvs)
 
     images = [load_image(s.get("baseColor"), s.get("opacity")) for s in spec["slots"]]
-    full = dict(spec, sourceStats=stats, pivotOffset=off, targets=targets)
+    full = dict(spec, sourceStats=stats, pivotOffset=off, targets=targets, simplifierErrors=errors)
     files, report = build_outputs(full, levels, images, blender_version=bpy.app.version_string, reduce_last=reduce_last)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():

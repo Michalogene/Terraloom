@@ -1,0 +1,299 @@
+{
+  "benchVersion": 1,
+  "blueprintId": "banc-foret-temperee",
+  "blueprintHash": "65aa52942b67c3b9936dcb709fce82ff3adc8d3a28685c6be804ffdf937ca49d",
+  "worldFingerprint": "2ea9678b8e63770a38ae1c4a7da5e1873de429d76c96be5a0a13c0157791ff8d",
+  "solver": "0.6.0",
+  "catalog": "starter-8",
+  "textures": {
+    "quality": "2k",
+    "full": 52,
+    "preview": 0,
+    "fromCache": 52,
+    "downloadedBytes": 0,
+    "fallbacks": [],
+    "sources": [
+      "Poly Haven (polyhaven.com)",
+      "Terraloom (GitHub Releases)"
+    ],
+    "raisedForDensity": [],
+    "belowDensity": []
+  },
+  "machine": {
+    "godot": "4.7.2-stable (official)",
+    "adapter": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "api": "vulkan 1.4.325",
+    "viewport": [
+      1920,
+      1080
+    ],
+    "videoMemMB": 533.605026245117
+  },
+  "frames": {
+    "warmup": 120,
+    "measured": 300
+  },
+  "godotErrors": [],
+  "texelDensity": [
+    {
+      "baseColorPx": 2048,
+      "layer": 0,
+      "materialId": "ground.grass.meadow",
+      "normalPx": 2048,
+      "ormPx": 2048,
+      "tilingM": 2,
+      "pxPerM": 1024
+    },
+    {
+      "baseColorPx": 2048,
+      "layer": 1,
+      "materialId": "ground.forest.litter",
+      "normalPx": 2048,
+      "ormPx": 2048,
+      "tilingM": 3,
+      "pxPerM": 682.6666666666666
+    },
+    {
+      "baseColorPx": 2048,
+      "layer": 2,
+      "materialId": "ground.mud.bank",
+      "normalPx": 2048,
+      "ormPx": 2048,
+      "tilingM": 1.29999995231628,
+      "pxPerM": 1575.384673169386
+    },
+    {
+      "baseColorPx": 2048,
+      "layer": 3,
+      "materialId": "ground.rock.granite",
+      "normalPx": 2048,
+      "ormPx": 2048,
+      "tilingM": 3,
+      "pxPerM": 682.6666666666666
+    },
+    {
+      "baseColorPx": 2048,
+      "layer": 4,
+      "materialId": "ground.rock.scree",
+      "normalPx": 2048,
+      "ormPx": 2048,
+      "tilingM": 3,
+      "pxPerM": 682.6666666666666
+    },
+    {
+      "baseColorPx": 2048,
+      "layer": 5,
+      "materialId": "ground.river.pebbles",
+      "normalPx": 2048,
+      "ormPx": 2048,
+      "tilingM": 2.90000009536743,
+      "pxPerM": 706.2068733278846
+    },
+    {
+      "baseColorPx": 2048,
+      "layer": 6,
+      "materialId": "ground.dirt.packed",
+      "normalPx": 2048,
+      "ormPx": 2048,
+      "tilingM": 2.0699999332428,
+      "pxPerM": 989.3720125834325
+    }
+  ],
+  "shots": [
+    {
+      "index": 1,
+      "id": "clairiere-midi",
+      "title": "Clairière à midi",
+      "gpu": {
+        "frames": 300,
+        "meanMs": 22.842159989674887,
+        "p99Ms": 24.9050006866455,
+        "maxMs": 25.4009990692139
+      },
+      "cpu": {
+        "frames": 300,
+        "meanMs": 0.6679900006453197,
+        "p99Ms": 1.02699995040894,
+        "maxMs": 1.12699997425079
+      },
+      "drawCalls": 181,
+      "primitives": 64652512,
+      "capture": "1-clairiere-midi.jpg",
+      "repetition": null
+    },
+    {
+      "index": 2,
+      "id": "sous-bois-contre-jour",
+      "title": "Sous-bois à contre-jour",
+      "gpu": {
+        "frames": 300,
+        "meanMs": 23.086569964090984,
+        "p99Ms": 24.2770004272461,
+        "maxMs": 25.5970001220703
+      },
+      "cpu": {
+        "frames": 300,
+        "meanMs": 0.8084666671355566,
+        "p99Ms": 1.2150000333786,
+        "maxMs": 1.46000003814697
+      },
+      "drawCalls": 352,
+      "primitives": 63289874,
+      "capture": "2-sous-bois-contre-jour.jpg",
+      "repetition": null
+    },
+    {
+      "index": 3,
+      "id": "lisiere-matin",
+      "title": "Lisière le matin",
+      "gpu": {
+        "frames": 300,
+        "meanMs": 23.199913234710692,
+        "p99Ms": 24.0130004882813,
+        "maxMs": 24.5939998626709
+      },
+      "cpu": {
+        "frames": 300,
+        "meanMs": 0.8486599993705749,
+        "p99Ms": 1.35599994659424,
+        "maxMs": 1.61600005626678
+      },
+      "drawCalls": 323,
+      "primitives": 69556144,
+      "capture": "3-lisiere-matin.jpg",
+      "repetition": null
+    },
+    {
+      "index": 4,
+      "id": "sol-rasant-1m",
+      "title": "Sol en vue rasante à 1 m",
+      "gpu": {
+        "frames": 300,
+        "meanMs": 9.920316664377848,
+        "p99Ms": 10.326000213623,
+        "maxMs": 10.3920001983643
+      },
+      "cpu": {
+        "frames": 300,
+        "meanMs": 0.6952266652385394,
+        "p99Ms": 0.973999977111816,
+        "maxMs": 1.03799998760223
+      },
+      "drawCalls": 169,
+      "primitives": 22924924,
+      "capture": "4-sol-rasant-1m.jpg",
+      "repetition": {
+        "peak": 0.05606169951391635,
+        "lagPx": [
+          11,
+          8
+        ],
+        "lagM": 0.10626148834949566,
+        "lobePx": 13.5,
+        "patchM": 8
+      }
+    },
+    {
+      "index": 5,
+      "id": "pente-eboulis",
+      "title": "Pente d'éboulis",
+      "gpu": {
+        "frames": 300,
+        "meanMs": 13.097926661173503,
+        "p99Ms": 13.625,
+        "maxMs": 14.0369997024536
+      },
+      "cpu": {
+        "frames": 300,
+        "meanMs": 0.5870199994246165,
+        "p99Ms": 0.880999982357025,
+        "maxMs": 0.949000000953674
+      },
+      "drawCalls": 129,
+      "primitives": 32014846,
+      "capture": "5-pente-eboulis.jpg",
+      "repetition": null
+    },
+    {
+      "index": 6,
+      "id": "berge-ruisseau",
+      "title": "Berge de ruisseau",
+      "gpu": {
+        "frames": 300,
+        "meanMs": 24.2380766359965,
+        "p99Ms": 24.8740005493164,
+        "maxMs": 25.0639991760254
+      },
+      "cpu": {
+        "frames": 300,
+        "meanMs": 0.9230633314450581,
+        "p99Ms": 1.37000000476837,
+        "maxMs": 1.50199997425079
+      },
+      "drawCalls": 334,
+      "primitives": 71606540,
+      "capture": "6-berge-ruisseau.jpg",
+      "repetition": null
+    },
+    {
+      "index": 7,
+      "id": "crete-vallee",
+      "title": "Vue longue crête-vallée",
+      "gpu": {
+        "frames": 300,
+        "meanMs": 19.470583356221518,
+        "p99Ms": 20.1879997253418,
+        "maxMs": 20.9060001373291
+      },
+      "cpu": {
+        "frames": 300,
+        "meanMs": 0.7553633332252503,
+        "p99Ms": 1.07299995422363,
+        "maxMs": 1.14600002765656
+      },
+      "drawCalls": 279,
+      "primitives": 51844756,
+      "capture": "7-crete-vallee.jpg",
+      "repetition": null
+    },
+    {
+      "index": 8,
+      "id": "aerienne-300m",
+      "title": "Vue aérienne à 300 m",
+      "gpu": {
+        "frames": 300,
+        "meanMs": 14.249163331985473,
+        "p99Ms": 14.6920003890991,
+        "maxMs": 15.0570001602173
+      },
+      "cpu": {
+        "frames": 300,
+        "meanMs": 0.726056666870912,
+        "p99Ms": 0.982999980449677,
+        "maxMs": 1.1139999628067
+      },
+      "drawCalls": 210,
+      "primitives": 16734026,
+      "capture": "8-aerienne-300m.jpg",
+      "repetition": {
+        "peak": 0.1244123455513099,
+        "lagPx": [
+          85,
+          57
+        ],
+        "lagM": 22.98709889031381,
+        "lobePx": 102,
+        "patchM": 230
+      }
+    }
+  ],
+  "summary": {
+    "worstMeanGpuMs": 24.2380766359965,
+    "worstP99GpuMs": 24.9050006866455,
+    "minTexelDensityPxPerM": 682.6666666666666,
+    "repetitionNear": 0.05606169951391635,
+    "repetitionAerial": 0.1244123455513099,
+    "repetitionThreshold": 0.1587,
+    "repetitionSource": "scans de sol du socle (Poly Haven, CC0, 2K) — provisoire, en attendant la planche"
+  }
+}

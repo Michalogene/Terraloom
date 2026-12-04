@@ -7,7 +7,7 @@
 import type { ContractIssue, Quat, Vec3 } from "./core";
 import { ASSET_STANDARD, type AssetManifest, type CatalogSnapshot, type LodLevel } from "./catalog";
 import type { MapBlueprint } from "./blueprint";
-import { INSTANCE_STRIDE, type InstanceBatch, type Terrain, type WorldSolution } from "./world";
+import { INSTANCE_STRIDE, type InstanceBatch, type Terrain, type TerrainMaskChannel, type WorldSolution } from "./world";
 
 // ---------- PRNG déterministe ----------
 
@@ -223,4 +223,51 @@ export function lodChainIssues(asset: Pick<AssetManifest, "category" | "lods" | 
       issues.push({ path: "imposter.columns", code: "lod.imposter", message: `imposteur : ${imposter.columns} colonnes pour ${imposter.views} vues` });
   }
   return issues;
+}
+
+// ---------- masques du relief [contrats 2.3.0] ----------
+
+/**
+ * Constantes du codage 8 bits des masques du relief (`Terrain.masks`, `TERRAIN_MASK_CHANNELS`). Le solveur code,
+ * les importeurs décodent : ces valeurs sont la convention, au même titre que l'ordre des canaux.
+ */
+export const TERRAIN_MASK_ENCODING = {
+  /** flow : pas de codage par octave d'aire drainée (A = 2^(v / 12) m²). */
+  flowStepsPerOctave: 12,
+  /** wetness : indice topographique d'humidité codé linéairement de `twiMin` (0) à `twiMax` (255). */
+  twiMin: 5,
+  twiMax: 15,
+  /** sediment, scree : épaisseur d = depositScaleM · (v / 255)². */
+  depositScaleM: 4,
+  /** curvature : κ = curvatureScale · s / (1 − |s|), s = (v − 127,5) / 127,5 ; laplacien du relief lissé sur ≈ 2 m. */
+  curvatureScale: 0.05,
+  /** bank : 1 dans l'eau et sur la rive, décroît linéairement jusqu'à 0 à `bankFadeM` de l'eau libre. */
+  bankFadeM: 8,
+} as const;
+
+/**
+ * Valeur physique d'un octet de masque : m² (flow), indice sans dimension (wetness), m (sediment, scree),
+ * degrés (slope), 1/m (curvature), 0..1 (rock, bank).
+ */
+export function decodeTerrainMask(channel: TerrainMaskChannel, v: number): number {
+  const u = v / 255;
+  const e = TERRAIN_MASK_ENCODING;
+  switch (channel) {
+    case "flow":
+      return 2 ** (v / e.flowStepsPerOctave);
+    case "wetness":
+      return e.twiMin + u * (e.twiMax - e.twiMin);
+    case "sediment":
+    case "scree":
+      return e.depositScaleM * u * u;
+    case "slope":
+      return (2 * Math.atan(u) * 180) / Math.PI;
+    case "curvature": {
+      const s = Math.max(-0.999, Math.min(0.999, (v - 127.5) / 127.5));
+      return (e.curvatureScale * s) / (1 - Math.abs(s));
+    }
+    case "rock":
+    case "bank":
+      return u;
+  }
 }

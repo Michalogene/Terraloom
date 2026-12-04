@@ -8,7 +8,7 @@
  * ne peut ni lire ni écrire ailleurs. `call` ne lève pas pour un échec attendu : il rend `ok: false` avec un
  * code stable. Aucune clé, aucune télémétrie, aucune base de données, aucun modèle appelé.
  */
-import { z } from "@terraloom/contracts";
+import { ASSET_STANDARD, z } from "@terraloom/contracts";
 import { ContentCache, defaultCacheDir } from "./catalog/cache";
 import { catalogConfigFromEnv, loadCatalog, type CatalogConfig, type LoadedCatalog } from "./catalog/load";
 import { LOCK_FILE, lockWrite, readLock, type TerraloomLock } from "./catalog/lock";
@@ -184,6 +184,8 @@ export function createTerraloom(config: TerraloomConfig): Terraloom {
       if (packed.stats.unverified > 0) notices.push(`${packed.stats.unverified} fichier(s) du catalogue sans empreinte : contenu non vérifié.`);
       if (packed.textures.preview > 0)
         notices.push(`${packed.textures.preview} texture(s) restée(s) en aperçu (${[...new Set(packed.textures.fallbacks.map((f) => f.reason))].join(", ")}) : le monde est complet mais moins détaillé ; reconstruire une fois en ligne pour les versions complètes.`);
+      if (packed.textures.raisedForDensity.length > 0)
+        notices.push(`${packed.textures.raisedForDensity.length} matériau(x) en version plus grande que la qualité demandée, pour tenir la densité de texels du standard (${ASSET_STANDARD.texelDensityPxPerM} px/m).`);
       if (packed.textures.sources.length > 0) notices.push(`Textures complètes : ${packed.textures.sources.join(", ")}, sous licence CC0.`);
       if (packed.assets.reduced > 0)
         notices.push(`${packed.assets.reduced} modèle(s) réduit(s) à leur version légère livrée avec Terraloom (${[...new Set(packed.assets.fallbacks.map((f) => f.reason))].join(", ")}) : reconstruire une fois en ligne pour les modèles complets (GitHub Releases, mis en cache).`);

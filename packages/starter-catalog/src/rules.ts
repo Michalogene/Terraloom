@@ -2,7 +2,7 @@
  * Matériaux, biomes, kit architectural et ambiances de départ. Les identifiants de biomes et de styles
  * sont ceux de la taxonomie (supabase/schema.sql §12) ; une entrée publiée du même identifiant l'emporte.
  */
-import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterLayer, StyleKit, TerrainLayerRule, TextureFile } from "@terraloom/contracts";
+import type { BiomeRule, Color, CoverLayer, LightingPreset, MaterialDef, Range, ScatterDebris, ScatterEcology, ScatterLayer, StyleKit, TerrainLayerRule, TextureFile } from "@terraloom/contracts";
 import { STARTER_N2_TEXTURES, starterFileUri } from "./files";
 import { STARTER_MODEL_SCAN_FILES, STARTER_MODEL_SCAN_MEANS } from "./models.generated";
 import { STARTER_SCAN_FILES, STARTER_SCAN_MEANS } from "./sources.generated";
@@ -30,7 +30,7 @@ function material(id: string, title: string, pbrClass: string, baseColor: Color,
   };
 }
 
-type MapName = "baseColor" | "normal" | "orm" | "opacity";
+type MapName = "baseColor" | "normal" | "orm" | "opacity" | "height";
 
 /**
  * Matériau texturé par un scan CC0 (ARCHITECTURE.md §2.4) : aperçus N0 livrés avec le socle
@@ -59,6 +59,8 @@ function scanned(m: MaterialDef, maps: Partial<Record<MapName, "jpg" | "png">>, 
 }
 
 const JPG3 = { baseColor: "jpg", normal: "jpg", orm: "jpg" } as const;
+/** Sols du terrain : les trois cartes et la hauteur (`disp` de l'éditeur), lue par le mélange par hauteur [lot R2]. */
+const GROUND_MAPS = { baseColor: "jpg", normal: "jpg", orm: "jpg", height: "jpg" } as const;
 /** Couvert de sol : couleur et ORM en JPG, couverture en PNG gris (aperçu sans perte). */
 const COVER_MAPS = { baseColor: "jpg", opacity: "png", orm: "jpg" } as const;
 const polyhaven = (slug: string): MaterialDef["source"] => ({ provider: "polyhaven", url: `https://polyhaven.com/a/${slug}`, license: "CC0-1.0" });
@@ -66,14 +68,21 @@ const polyhaven = (slug: string): MaterialDef["source"] => ({ provider: "polyhav
 export const STARTER_MATERIALS: MaterialDef[] = [
   // sols : scans Poly Haven (JPG 1K et 2K publiés tels quels, aperçus 512 px dans le socle) ; une répétition = la taille de l'échantillon.
   // « Forest Ground 01 » (Rob Tuytel), 2 m × 2 m : herbe verte, sans tapis de feuilles mortes.
-  scanned(material("ground.grass.meadow", "Herbe de prairie", "ground.grass", [0.2, 0.22, 0.1], 0.8, 0, 2), JPG3, 2048, polyhaven("forrest_ground_01")),
+  scanned(material("ground.grass.meadow", "Herbe de prairie", "ground.grass", [0.2, 0.22, 0.1], 0.8, 0, 2), GROUND_MAPS, 2048, polyhaven("forrest_ground_01")),
   material("ground.grass.dry", "Herbe sèche", "ground.grass", [0.42, 0.37, 0.17], 0.95, 0, 4),
   // « Forest Leaves 02 » (Rob Tuytel), 3 m × 3 m.
-  scanned(material("ground.forest.litter", "Litière forestière", "ground.forest", [0.297, 0.179, 0.057], 0.93, 0, 3), JPG3, 2048, polyhaven("forest_leaves_02")),
+  scanned(material("ground.forest.litter", "Litière forestière", "ground.forest", [0.297, 0.179, 0.057], 0.93, 0, 3), GROUND_MAPS, 2048, polyhaven("forest_leaves_02")),
   // « Mossy Rock » (Rob Tuytel), 3 m × 3 m : roche grise à mousses et lichens.
-  scanned(material("ground.rock.granite", "Roche affleurante", "ground.rock", [0.2, 0.2, 0.15], 0.85, 0, 3), JPG3, 2048, polyhaven("mossy_rock")),
+  scanned(material("ground.rock.granite", "Roche affleurante", "ground.rock", [0.2, 0.2, 0.15], 0.85, 0, 3), GROUND_MAPS, 2048, polyhaven("mossy_rock")),
   // « Dirt Floor » (eye-candy.xyz), 2,07 m × 2,07 m.
-  scanned(material("ground.dirt.packed", "Terre battue", "ground.dirt", [0.474, 0.264, 0.129], 0.92, 0, 2.07), JPG3, 2048, polyhaven("dirt_floor")),
+  scanned(material("ground.dirt.packed", "Terre battue", "ground.dirt", [0.474, 0.264, 0.129], 0.92, 0, 2.07), GROUND_MAPS, 2048, polyhaven("dirt_floor")),
+  // lot R2 : éboulis, berge et lit de ruisseau (Rob Tuytel, Poly Haven).
+  // « Rock Ground 02 », 3 m × 3 m : pierres anguleuses et gravier, sans terre.
+  scanned(material("ground.rock.scree", "Éboulis", "ground.rock", [0.3, 0.28, 0.25], 0.9, 0, 3), GROUND_MAPS, 2048, polyhaven("rock_ground_02")),
+  // « Brown Mud Rocks 01 », 1,3 m × 1,3 m : boue de berge, gravier et pierres, mousses.
+  scanned(material("ground.mud.bank", "Berge boueuse", "ground.dirt", [0.15, 0.12, 0.08], 0.75, 0, 1.3), GROUND_MAPS, 2048, polyhaven("brown_mud_rocks_01")),
+  // « River Small Rocks » (avec Rico Cilliers), 2,9 m × 2,9 m : galets de ruisseau.
+  scanned(material("ground.river.pebbles", "Galets de ruisseau", "ground.rock", [0.25, 0.23, 0.2], 0.7, 0, 2.9), GROUND_MAPS, 2048, polyhaven("river_small_rocks")),
   material("ground.sand.dune", "Sable", "ground.sand", [0.62, 0.49, 0.3], 0.97, 0, 4),
   material("ground.mud.marsh", "Vase", "ground.dirt", [0.14, 0.12, 0.08], 0.7, 0, 3),
   // couvert de sol 3D (lot 3B) : textures de modèles Poly Haven (couleur, couverture « Alpha », ARM), atlas
@@ -107,6 +116,16 @@ export const STARTER_MATERIALS: MaterialDef[] = [
   scanned(material("bark.scan.tree_stump_01", "Souche (scan)", "bark.stump", [0.2, 0.16, 0.12], 0.9, 0, 1), JPG3, 2048, polyhaven("tree_stump_01")),
   scanned(material("bark.scan.dead_tree_trunk", "Tronc mort (scan)", "bark.deadwood", [0.2, 0.17, 0.14], 0.9, 0, 1), JPG3, 2048, polyhaven("dead_tree_trunk")),
   { ...scanned(material("foliage.scan.shrub_02", "Buisson (scan)", "foliage.shrub", [0.12, 0.15, 0.06], 0.75, 0, 1), { baseColor: "jpg", normal: "jpg", orm: "jpg", opacity: "png" }, 2048, polyhaven("shrub_02")), translucency: 0.35 },
+  // lot S1 : rochers et bois mort scannés (Poly Haven, CC0), textures de chaque planche en N1 chez l'éditeur.
+  scanned(material("rock.scan.rock_moss_set_01", "Rochers moussus (scan)", "rock.mossy", [0.2, 0.2, 0.15], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_moss_set_01")),
+  scanned(material("rock.scan.rock_moss_set_02", "Rochers moussus (scan)", "rock.mossy", [0.2, 0.2, 0.15], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_moss_set_02")),
+  scanned(material("rock.scan.rock_07", "Pierre (scan)", "rock.stone", [0.3, 0.28, 0.25], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_07")),
+  scanned(material("rock.scan.rock_09", "Pierre (scan)", "rock.stone", [0.3, 0.28, 0.25], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_09")),
+  scanned(material("rock.scan.rock_face_01", "Bloc de paroi (scan)", "rock.face", [0.3, 0.28, 0.25], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_face_01")),
+  scanned(material("rock.scan.rock_face_02", "Bloc de paroi (scan)", "rock.face", [0.3, 0.28, 0.25], 0.9, 0, 1), JPG3, 2048, polyhaven("rock_face_02")),
+  scanned(material("bark.scan.tree_stump_02", "Souche (scan)", "bark.stump", [0.2, 0.16, 0.12], 0.9, 0, 1), JPG3, 2048, polyhaven("tree_stump_02")),
+  scanned(material("bark.scan.dead_tree_trunk_02", "Tronc mort (scan)", "bark.deadwood", [0.2, 0.17, 0.14], 0.9, 0, 1), JPG3, 2048, polyhaven("dead_tree_trunk_02")),
+  scanned(material("bark.scan.dry_branches_medium_01", "Branches tombées (scan)", "bark.branch", [0.1, 0.08, 0.06], 0.9, 0, 1), JPG3, 2048, polyhaven("dry_branches_medium_01")),
   material("metal.iron.wrought", "Fer forgé", "metal.iron", [0.2, 0.2, 0.21], 0.55, 1, 1),
 ];
 
@@ -119,11 +138,27 @@ function layer(id: string, assetTags: string[], densityPerHa: number, minSpacing
 }
 const TREES = { avoid: { roadsM: 4, buildingsM: 6, waterM: 3 } };
 
+/**
+ * Couche d'une espèce (lot E1) : ses assets par tags (un asset publié de la même espèce la rejoint), sa niche,
+ * sa strate et sa dispersion ; pas de bruit de bosquets.
+ */
+function species(id: string, assetTags: string[], densityPerHa: number, minSpacingM: number, priority: number, o: Partial<ScatterLayer>, ecology: ScatterEcology): ScatterLayer {
+  return layer(id, assetTags, densityPerHa, minSpacingM, priority, { clustering: 0, ...o, ecology });
+}
+
 /** Couche de couvert de sol (lot 3B) : densité en individus par m², sols, bandes de pente, d'humidité et d'ombre. */
 function cover(channel: CoverLayer["channel"], assetIds: string[], densityPerM2: number, groundRoles: CoverLayer["groundRoles"], o: Partial<CoverLayer> = {}): CoverLayer {
   return { channel, assetIds, densityPerM2, groundRoles, slopeDeg: [0, 35], moisture: null, canopy: [0, 1], avoid: { roadsM: 0.5, waterM: 0.6 }, ...o };
 }
 const ROCKS: Partial<ScatterLayer> = { slopeDeg: [6, 50], avoid: { roadsM: 2, buildingsM: 4, waterM: 0 } };
+
+/**
+ * Couche de débris naturels (lot S1) : rochers ou bois mort liés à leur origine (relief, peuplement), pas de bruit
+ * de bosquets sauf pour le chaos de blocs (amas).
+ */
+function debris(id: string, assetTags: string[], densityPerHa: number, minSpacingM: number, priority: number, o: Partial<ScatterLayer>, d: ScatterDebris): ScatterLayer {
+  return layer(id, assetTags, densityPerHa, minSpacingM, priority, { clustering: 0, slopeDeg: [0, 60], avoid: { roadsM: 1.5, buildingsM: 3, waterM: 0.5 }, ...o, debris: d });
+}
 
 export const STARTER_BIOMES: BiomeRule[] = [
   {
@@ -131,13 +166,59 @@ export const STARTER_BIOMES: BiomeRule[] = [
     title: "Forêt tempérée",
     description: "Chênaie claire mêlée de bouleaux, sous-bois de noisetiers, de plaine et de colline.",
     climate: { temperatureC: [4, 20], moisture: [0.35, 0.85], altitudeM: [0, 900] },
-    // Litière sous les houppiers (rôle `canopy`, d'après les arbres posés), prairie ailleurs.
-    terrainLayers: [ground("ground.grass.meadow", "base"), ground("ground.forest.litter", "canopy"), ground("ground.rock.granite", "slope", 1, [26, 90]), ground("ground.dirt.packed", "path")],
-    scatterLayers: [
-      layer("canopy", ["tree", "broadleaf"], 170, 5, 100, { ...TREES, clustering: 0.55, slopeDeg: [0, 32], moisture: [0.3, 1] }),
-      layer("understory", ["bush", "understory"], 80, 2.2, 50, { clustering: 0.7 }),
-      layer("stones", ["rock"], 20, 3, 80, { ...ROCKS, clustering: 0.4 }),
+    // Litière sous les houppiers (rôle `canopy`, d'après les arbres posés), prairie ailleurs ; roche à nu,
+    // éboulis, berge et lit du ruisseau d'après le relief (lot R2).
+    terrainLayers: [
+      ground("ground.grass.meadow", "base"),
+      ground("ground.forest.litter", "canopy"),
+      ground("ground.mud.bank", "shore", 0.9),
+      ground("ground.rock.granite", "slope", 1, [30, 90]),
+      ground("ground.rock.scree", "scree"),
+      ground("ground.river.pebbles", "bed"),
+      ground("ground.dirt.packed", "path"),
     ],
+    // Une couche par espèce, avec sa niche (lot E1) : la canopée (chêne, bouleau) puis la strate arbustive
+    // (noisetier, buisson d'ombre) sont résolues ensemble, par dispersion des graines et compétition.
+    // Chêne : sols frais et profonds, bas et milieu de versant, tolère le couvert fermé. Bouleau : pionnier
+    // de lumière (lisières, trouées, rives), sols humides ou pauvres, graines portées par le vent.
+    // Noisetier : lisières et sous-bois clairs. Buisson d'ombre : sous-bois fermé et frais.
+    scatterLayers: [
+      species("oak", ["tree", "oak"], 150, 5, 100, { ...TREES, slopeDeg: [0, 32] }, {
+        stratum: "canopy",
+        niche: { moisture: { optimum: 0.55, tolerance: 0.5 }, slopeDeg: { optimum: 6, tolerance: 32 }, light: { optimum: 0.3, tolerance: 0.75 }, altitude: { optimum: 0.35, tolerance: 0.75 } },
+        shadeTolerance: 0.45,
+        dispersal: { meanM: 14, longShare: 0.04 },
+      }),
+      species("birch", ["tree", "birch"], 120, 4.5, 99, { ...TREES, slopeDeg: [0, 34] }, {
+        stratum: "canopy",
+        niche: { moisture: { optimum: 0.75, tolerance: 0.6 }, slopeDeg: { optimum: 10, tolerance: 34 }, light: { optimum: 0.65, tolerance: 0.6 }, altitude: null },
+        shadeTolerance: 0.1,
+        dispersal: { meanM: 35, longShare: 0.15 },
+      }),
+      species("hazel", ["bush", "hazel"], 60, 2.2, 50, {}, {
+        stratum: "shrub",
+        niche: { moisture: { optimum: 0.55, tolerance: 0.5 }, slopeDeg: { optimum: 8, tolerance: 34 }, light: { optimum: 0.6, tolerance: 0.45 }, altitude: null },
+        shadeTolerance: 0.5,
+        dispersal: { meanM: 8, longShare: 0.05 },
+      }),
+      species("shade-shrub", ["bush", "shade"], 55, 2, 49, {}, {
+        stratum: "shrub",
+        niche: { moisture: { optimum: 0.6, tolerance: 0.5 }, slopeDeg: { optimum: 10, tolerance: 34 }, light: { optimum: 0.2, tolerance: 0.4 }, altitude: null },
+        shadeTolerance: 0.85,
+        dispersal: { meanM: 6, longShare: 0.04 },
+      }),
+      // Bois mort (lot S1) : chablis des trouées (troncs couchés dans le sens de la tempête, galettes de racines,
+      // souches cassées) puis mortalité sous la futaie fermée (troncs, branches, souches) ; ≈ 30 à 60 pièces/ha.
+      debris("windthrow", ["deadwood", "windthrow"], 45, 2, 86, {}, { origin: "windthrow", sorting: 0, burial: [0.05, 0.3], decay: [0, 0.9] }),
+      debris("deadwood", ["deadwood", "fallen"], 70, 2, 85, { slopeDeg: [0, 40] }, { origin: "mortality", sorting: 0, burial: [0.05, 0.35], decay: [0.1, 1] }),
+      // Minéral (lot S1) : blocs tombés au pied des parois, chaos de blocs moussus du substrat affleurant (en amas),
+      // éboulis triés par la chute sur les dépôts du glissement thermique.
+      debris("rockfall", ["rock", "rockfall"], 30, 3, 84, { slopeDeg: [0, 42] }, { origin: "rockfall", sorting: 0.6, burial: [0.1, 0.3], decay: [0.2, 0.8] }),
+      debris("blocks", ["rock", "block"], 140, 1.6, 83, { clustering: 0.85, slopeDeg: [3, 45] }, { origin: "blockfield", sorting: 0, burial: [0.15, 0.45], decay: [0.5, 1] }),
+      debris("scree", ["rock", "scree"], 9000, 0.45, 82, { slopeDeg: [12, 52] }, { origin: "scree", sorting: 0.75, burial: [0.05, 0.25], decay: [0, 0.4] }),
+    ],
+    // Trouées de chablis (lot E1) : ≈ 12 % de la surface, 9 à 26 m de rayon.
+    stand: { gapShare: 0.12, gapRadiusM: [9, 26] },
     // Couvert de sol 3D : herbe au soleil, fougères en lisière et sous-bois, brindilles et mousse à l'ombre.
     // Sous les houppiers, fougères + mousse + brindilles ≈ 7 individus/m², comme l'herbe de la prairie.
     coverLayers: [
@@ -153,10 +234,18 @@ export const STARTER_BIOMES: BiomeRule[] = [
     title: "Prairie d'altitude",
     description: "Pelouses rases, pins épars et pierriers au-dessus de la forêt.",
     climate: { temperatureC: [-4, 10], moisture: [0.2, 0.7], altitudeM: [80, 2400] },
-    terrainLayers: [ground("ground.grass.meadow", "base"), ground("ground.rock.granite", "slope", 1.4, [20, 90]), ground("ground.rock.granite", "peak", 1, null, [300, 9000]), ground("ground.dirt.packed", "path")],
+    terrainLayers: [
+      ground("ground.grass.meadow", "base"),
+      ground("ground.rock.granite", "slope", 1.4, [20, 90]),
+      ground("ground.rock.scree", "scree"),
+      ground("ground.river.pebbles", "bed"),
+      ground("ground.rock.granite", "peak", 1, null, [300, 9000]),
+      ground("ground.dirt.packed", "path"),
+    ],
     scatterLayers: [
       layer("sparse-pines", ["tree", "conifer"], 50, 6, 100, { ...TREES, clustering: 0.6, slopeDeg: [0, 40] }),
-      layer("scree", ["rock"], 60, 2.5, 80, { ...ROCKS, slopeDeg: [10, 50], clustering: 0.65 }),
+      debris("rockfall", ["rock", "rockfall"], 30, 3, 82, { slopeDeg: [0, 42] }, { origin: "rockfall", sorting: 0.6, burial: [0.1, 0.3], decay: [0, 0.6] }),
+      debris("scree", ["rock", "scree"], 9000, 0.45, 80, { slopeDeg: [12, 52] }, { origin: "scree", sorting: 0.75, burial: [0.05, 0.25], decay: [0, 0.4] }),
       layer("grass", ["grass", "tuft"], 90, 1.4, 20),
     ],
     ambience: { fogDensityScale: 0.7, tint: [0.92, 0.96, 1] },

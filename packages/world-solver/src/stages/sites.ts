@@ -641,12 +641,14 @@ class SiteProblem {
       case "hilltop": {
         const tpi = F.tpi.sample(x, z);
         const rel = (F.h.sample(x, z) - F.minH) / F.span;
-        return 0.55 * smoothstep(-0.01 * F.span, 0.08 * F.span, tpi) + 0.45 * clamp(rel, 0, 1);
+        // altitude relative en rampe (0,25 -> 0,85) : sur un relief disséqué, une bosse locale à mi-pente n'est
+        // pas une colline [lot R1]
+        return 0.45 * smoothstep(-0.01 * F.span, 0.08 * F.span, tpi) + 0.55 * smoothstep(0.25, 0.85, rel);
       }
       case "valley_floor": {
         const tpi = F.tpi.sample(x, z);
         const rel = (F.h.sample(x, z) - F.minH) / F.span;
-        return 0.55 * smoothstep(0.01 * F.span, -0.08 * F.span, tpi) + 0.45 * clamp(1 - rel, 0, 1);
+        return 0.45 * smoothstep(0.01 * F.span, -0.08 * F.span, tpi) + 0.55 * smoothstep(0.75, 0.15, rel);
       }
       case "near_river":
         return prox(F.distRiver.sample(x, z));

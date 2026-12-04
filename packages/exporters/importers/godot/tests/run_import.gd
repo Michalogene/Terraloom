@@ -251,14 +251,18 @@ func _terrain(world: Node3D) -> Dictionary:
 			if tex is Texture2D:
 				var img := (tex as Texture2D).get_image()
 				splats.append({"width": img.get_width(), "height": img.get_height(), "format": img.get_format(), "data": Array(img.get_data()) if img.get_width() <= 64 else []})
+		var layers_node := t.get_node_or_null("TerrainLayers")
 		out["material"] = {
 			"shader": sm.shader.resource_path,
 			"layer_count": sm.get_shader_parameter("layer_count"),
 			"layer_tiling": Array(sm.get_shader_parameter("layer_tiling")),
-			"layer_fallback": Array(sm.get_shader_parameter("layer_fallback")).map(func(v): return [v.x, v.y, v.z, v.w]),
-			"layer_maps": Array(sm.get_shader_parameter("layer_maps")).map(func(v): return [v.x, v.y, v.z, v.w]),
-			"layer_textures": _layer_textures(sm),
-			"layer_compressed": _layer_compressed(sm),
+			"layer_porosity": Array(sm.get_shader_parameter("layer_porosity")),
+			"layer_fallback": Array(sm.get_meta("terraloom_layer_fallback", [])).map(func(v): return [v.x, v.y, v.z, v.w]),
+			"layer_maps": Array(sm.get_meta("terraloom_layer_maps", [])).map(func(v): return [v.x, v.y, v.z, v.w]),
+			"layer_textures": _layer_textures(layers_node),
+			"layer_compressed": _layer_compressed(layers_node),
+			"layers_node_material": layers_node != null and layers_node.material == sm,
+			"mask_channels": [sm.get_shader_parameter("wetness_channel"), sm.get_shader_parameter("bank_channel"), sm.get_shader_parameter("curvature_channel")],
 			"splats": splats,
 		}
 	var col := t.get_node_or_null("Collision/HeightMap") as CollisionShape3D
@@ -268,29 +272,29 @@ func _terrain(world: Node3D) -> Dictionary:
 	return out
 
 
-## Textures des quatre couches texturables : [couleur, normale, ORM] -> taille de l'image lue
-## (0 si absente ou vide : une texture perdue à l'enregistrement de la scène se voit ici).
-static func _layer_textures(sm: ShaderMaterial) -> Array:
+## Calques des couches (nœud TerrainLayers, lot R2) : [couleur, normale, ORM, hauteur] -> côté de l'image
+## (0 si absente ou vide : une image perdue à l'enregistrement de la scène se voit ici).
+static func _layer_textures(node: Node) -> Array:
 	var out := []
-	for k in 4:
+	if node == null:
+		return out
+	var sets: Array = [node.albedo, node.normal, node.orm, node.height]
+	for k in (sets[0] as Array).size():
 		var row := []
-		for prefix in ["albedo", "normal", "orm"]:
-			var tex: Variant = sm.get_shader_parameter("%s_%d" % [prefix, k])
-			var size := 0
-			if tex is Texture2D:
-				var img := (tex as Texture2D).get_image()
-				size = img.get_width() if img != null and not img.is_empty() else 0
-			row.append(size)
+		for images in sets:
+			var img: Image = images[k] if k < images.size() else null
+			row.append(img.get_width() if img != null and not img.is_empty() else 0)
 		out.append(row)
 	return out
 
 
-## Textures de la couche 0 [couleur, normale, ORM] : compressées en VRAM (S3TC/ETC2) ou non.
-static func _layer_compressed(sm: ShaderMaterial) -> Array:
+## Calques de la couche 0 [couleur, normale, ORM, hauteur] : compressés en VRAM (S3TC/ETC2) ou non.
+static func _layer_compressed(node: Node) -> Array:
 	var out := []
-	for prefix in ["albedo", "normal", "orm"]:
-		var tex: Variant = sm.get_shader_parameter("%s_0" % prefix)
-		var img: Image = (tex as Texture2D).get_image() if tex is Texture2D else null
+	if node == null:
+		return out
+	for images in [node.albedo, node.normal, node.orm, node.height]:
+		var img: Image = images[0] if not (images as Array).is_empty() else null
 		out.append(img != null and img.is_compressed())
 	return out
 

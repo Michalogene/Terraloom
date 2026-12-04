@@ -38,6 +38,7 @@ import {
   validateBlueprintReferences,
   worldToChunk,
   BiomeRuleSchema,
+  ScatterLayerSchema,
   COVER_CHANNELS,
   CoverLayerSchema,
   TerrainSchema,
@@ -45,6 +46,15 @@ import {
   WorldPackageManifestSchema,
   type BiomeRule,
   type CoverLayer,
+  TERRAIN_MASK_CHANNELS,
+  TERRAIN_MASK_ENCODING,
+  decodeTerrainMask,
+  ASSET_STANDARD,
+  DEBRIS_ORIGINS,
+  INSTANCE_SURFACE_LAYOUT,
+  InstanceBatchSchema,
+  PackageInstanceBatchSchema,
+  TASK_RESULT_SCHEMAS,
 } from "../index";
 import {
   MOCK_BLUEPRINT,
@@ -281,8 +291,8 @@ describe("contrats v2 : rendu", () => {
     expect(Object.keys(CATALOG_DATA_SCHEMAS)).not.toContain("blueprint");
   });
 
-  it("format de paquet 2.1 (contrats 2.2.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
-    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.2.0", "2.1"]);
+  it("format de paquet 2.3 (contrats 2.6.0, ajouts seulement) ; il lie chaque emplacement avec sa convention UV", () => {
+    expect([CONTRACTS_VERSION, WORLD_PACKAGE_FORMAT_VERSION]).toEqual(["2.6.0", "2.3"]);
     const binding = PackageAssetSchema.shape.materialBindings.element;
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green", uvMode: "atlas" }).success).toBe(true);
     expect(binding.safeParse({ slot: "leaves", materialId: "foliage.broadleaf.green" }).success).toBe(false);
@@ -370,8 +380,8 @@ describe("contrats 2.2.0 — couvert de sol 3D (lot 3B)", () => {
     expect(TerrainSchema.safeParse({ ...t, cover: { ...cover, layers: [cover.layers[0], cover.layers[0]] } }).success).toBe(false);
   });
 
-  it("format de paquet : 2.1 écrit, 2.0 et 2.1 lus ; `terrain.cover` facultatif avec le placement de chaque asset", () => {
-    expect(WORLD_PACKAGE_READABLE_FORMAT_VERSIONS).toEqual(["2.0", "2.1"]);
+  it("format de paquet : 2.0 et 2.1 lus ; `terrain.cover` facultatif avec le placement de chaque asset", () => {
+    expect(WORLD_PACKAGE_READABLE_FORMAT_VERSIONS).toEqual(["2.0", "2.1", "2.2", "2.3"]);
     const cover = WorldPackageManifestSchema.shape.terrain.shape.cover;
     const ok = { uri: "terrain/cover_0.png", resolution: 8, layers: [{ channel: "grass", densityPerM2: 2, assets: [{ id: "a.b", scaleRange: [0.8, 1.2], alignToSlope: 0, sinkDepthM: 0.02 }] }] };
     expect(cover.safeParse(undefined).success).toBe(true);
@@ -379,5 +389,128 @@ describe("contrats 2.2.0 — couvert de sol 3D (lot 3B)", () => {
     expect(cover.safeParse({ ...ok, layers: [{ ...ok.layers[0], assets: [] }] }).success).toBe(false);
     expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("2.0").success).toBe(true);
     expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("3.0").success).toBe(false);
+  });
+});
+
+describe("contrats 2.3.0 — masques du relief (lot R1)", () => {
+  it("huit canaux dans un ordre fixe ; des masques à la taille de la grille, absents ou null acceptés", () => {
+    expect(TERRAIN_MASK_CHANNELS).toEqual(["flow", "wetness", "sediment", "scree", "slope", "curvature", "rock", "bank"]);
+    const t = MOCK_WORLD_SOLUTION.terrain;
+    const n = t.resolution;
+    expect(TerrainSchema.safeParse({ ...t, masks: null }).success).toBe(true);
+    expect(TerrainSchema.safeParse({ ...t, masks: { resolution: n, data: new Uint8Array(n * n * 8) } }).success).toBe(true);
+    expect(TerrainSchema.safeParse({ ...t, masks: { resolution: n, data: new Uint8Array(n * n * 8 - 1) } }).success).toBe(false);
+    expect(TerrainSchema.safeParse({ ...t, masks: { resolution: n + 1, data: new Uint8Array((n + 1) * (n + 1) * 8) } }).success).toBe(false);
+  });
+
+  it("format de paquet 2.2 : `terrain.masks` facultatif, canaux nommés, deux images au plus", () => {
+    const masks = WorldPackageManifestSchema.shape.terrain.shape.masks;
+    const ok = { resolution: 9, maps: [{ uri: "terrain/masks_0.png", channels: ["flow", "wetness", "sediment", "scree"] }, { uri: "terrain/masks_1.png", channels: ["slope", "curvature", "rock", "bank"] }] };
+    expect(masks.safeParse(undefined).success).toBe(true);
+    expect(masks.safeParse(ok).success).toBe(true);
+    expect(masks.safeParse({ ...ok, maps: [{ uri: "x.png", channels: ["moisture"] }] }).success).toBe(false);
+    expect(masks.safeParse({ ...ok, maps: [] }).success).toBe(false);
+    expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("2.2").success).toBe(true);
+  });
+
+  it("décodage des masques en unités physiques", () => {
+    expect(decodeTerrainMask("flow", 0)).toBe(1);
+    expect(decodeTerrainMask("flow", 120)).toBe(1024);
+    expect(decodeTerrainMask("wetness", 0)).toBe(TERRAIN_MASK_ENCODING.twiMin);
+    expect(decodeTerrainMask("wetness", 255)).toBe(TERRAIN_MASK_ENCODING.twiMax);
+    expect(decodeTerrainMask("sediment", 255)).toBe(4);
+    expect(decodeTerrainMask("scree", 0)).toBe(0);
+    expect(decodeTerrainMask("slope", 0)).toBe(0);
+    expect(decodeTerrainMask("slope", 255)).toBeCloseTo(90, 9);
+    expect(decodeTerrainMask("curvature", 127.5)).toBe(0);
+    expect(decodeTerrainMask("curvature", 200)).toBeGreaterThan(0);
+    expect(decodeTerrainMask("curvature", 50)).toBeLessThan(0);
+    expect(decodeTerrainMask("rock", 255)).toBe(1);
+    expect(decodeTerrainMask("bank", 51)).toBeCloseTo(0.2, 9);
+  });
+});
+
+describe("contrats 2.4.0 — sols (lot R2)", () => {
+  const forest = (): BiomeRule => structuredClone(MOCK_CATALOG.biomes[0] as BiomeRule);
+  it("rôles `scree` et `bed` ajoutés ; un biome 2.3 se relit tel quel", () => {
+    expect(BiomeRuleSchema.safeParse(forest()).success).toBe(true);
+    const b = forest();
+    b.terrainLayers = [...b.terrainLayers, { materialId: "ground.rock.granite", role: "scree", slopeDeg: null, altitudeM: null, weight: 1 }, { materialId: "ground.dirt.packed", role: "bed", slopeDeg: null, altitudeM: null, weight: 1 }];
+    expect(BiomeRuleSchema.safeParse(b).success).toBe(true);
+    expect(BiomeRuleSchema.safeParse({ ...b, terrainLayers: [{ ...b.terrainLayers[0], role: "gravel" }] }).success).toBe(false);
+  });
+  it("huit couches de sol au plus par biome (quatre auparavant), comme `Terrain.layers`", () => {
+    const b = forest();
+    const layer = b.terrainLayers[0]!;
+    expect(BiomeRuleSchema.safeParse({ ...b, terrainLayers: Array.from({ length: 8 }, () => layer) }).success).toBe(true);
+    expect(BiomeRuleSchema.safeParse({ ...b, terrainLayers: Array.from({ length: 9 }, () => layer) }).success).toBe(false);
+  });
+});
+
+describe("contrats 2.5.0 — écologie (lot E1)", () => {
+  const forest = (): BiomeRule => structuredClone(MOCK_CATALOG.biomes[0] as BiomeRule);
+  const ecology = {
+    stratum: "canopy" as const,
+    niche: { moisture: { optimum: 0.6, tolerance: 0.4 }, slopeDeg: null, light: { optimum: 0.4, tolerance: 0.5 }, altitude: null },
+    shadeTolerance: 0.5,
+    dispersal: { meanM: 15, longShare: 0.05 },
+  };
+  it("niche, strate et dispersion facultatives par couche ; un biome 2.4 se relit tel quel", () => {
+    const b = forest();
+    expect(BiomeRuleSchema.safeParse(b).success).toBe(true);
+    const layer = b.scatterLayers[0]!;
+    expect(ScatterLayerSchema.safeParse({ ...layer, ecology }).success).toBe(true);
+    expect(ScatterLayerSchema.safeParse({ ...layer, ecology: { ...ecology, stratum: "herb" } }).success).toBe(false);
+    expect(ScatterLayerSchema.safeParse({ ...layer, ecology: { ...ecology, niche: { ...ecology.niche, light: { optimum: 0.4, tolerance: 0 } } } }).success).toBe(false);
+    expect(ScatterLayerSchema.safeParse({ ...layer, ecology: { ...ecology, dispersal: { meanM: 15, longShare: 1.5 } } }).success).toBe(false);
+  });
+  it("trouées du peuplement facultatives par biome", () => {
+    const b = forest();
+    expect(BiomeRuleSchema.safeParse({ ...b, stand: { gapShare: 0.12, gapRadiusM: [8, 30] } }).success).toBe(true);
+    expect(BiomeRuleSchema.safeParse({ ...b, stand: { gapShare: 0.95, gapRadiusM: [8, 30] } }).success).toBe(false);
+    expect(BiomeRuleSchema.safeParse({ ...b, stand: { gapShare: 0.1, gapRadiusM: [30, 8] } }).success).toBe(false);
+  });
+});
+
+describe("contrats 2.6.0 — minéral et bois mort (lot S1)", () => {
+  const forest = (): BiomeRule => structuredClone(MOCK_CATALOG.biomes[0] as BiomeRule);
+  const debris = { origin: "scree" as const, sorting: 0.8, burial: [0.1, 0.35] as [number, number], decay: [0, 0.4] as [number, number] };
+  it("débris facultatifs par couche, origines nommées, bornes d'enfouissement et de décomposition", () => {
+    expect(DEBRIS_ORIGINS).toEqual(["scree", "rockfall", "blockfield", "windthrow", "mortality"]);
+    const b = forest();
+    const layer = b.scatterLayers[0]!;
+    expect(ScatterLayerSchema.safeParse(layer).success).toBe(true);
+    expect(ScatterLayerSchema.safeParse({ ...layer, debris }).success).toBe(true);
+    expect(ScatterLayerSchema.safeParse({ ...layer, debris: { ...debris, origin: "avalanche" } }).success).toBe(false);
+    expect(ScatterLayerSchema.safeParse({ ...layer, debris: { ...debris, burial: [0.1, 0.95] } }).success).toBe(false);
+    expect(ScatterLayerSchema.safeParse({ ...layer, debris: { ...debris, decay: [0.6, 0.2] } }).success).toBe(false);
+    expect(ScatterLayerSchema.safeParse({ ...layer, debris: { ...debris, sorting: 1.2 } }).success).toBe(false);
+    expect(BiomeRuleSchema.safeParse({ ...b, scatterLayers: [{ ...layer, debris }] }).success).toBe(true);
+  });
+  it("budgets des rochers et du bois mort relevés à 12 000 triangles", () => {
+    expect(ASSET_STANDARD.maxTriangles.rock).toBe(12000);
+    expect(ASSET_STANDARD.maxTriangles.prop).toBe(12000);
+  });
+  it("état de surface par instance facultatif (count × 4 octets), lu dans le paquet 2.3", () => {
+    expect(INSTANCE_SURFACE_LAYOUT).toBe("MOSS_DECAY_WET_U8x4");
+    const batch = MOCK_WORLD_SOLUTION.instances[0]!;
+    expect(InstanceBatchSchema.safeParse(batch).success).toBe(true);
+    expect(InstanceBatchSchema.safeParse({ ...batch, surface: null }).success).toBe(true);
+    expect(InstanceBatchSchema.safeParse({ ...batch, surface: new Uint8Array(batch.count * 4) }).success).toBe(true);
+    expect(InstanceBatchSchema.safeParse({ ...batch, surface: new Uint8Array(batch.count * 4 + 1) }).success).toBe(false);
+    const pb = PackageInstanceBatchSchema;
+    const ok = { assetIndex: 0, chunk: [0, 0], layer: "rock", count: 2, layout: "TRS_F32_10", buffer: "instances", byteOffset: 0, tintsByteOffset: null, bounds: { min: [0, 0, 0], max: [1, 1, 1] }, castShadows: true, collision: false };
+    expect(pb.safeParse(ok).success).toBe(true);
+    expect(pb.safeParse({ ...ok, surfaceByteOffset: 80 }).success).toBe(true);
+    expect(pb.safeParse({ ...ok, surfaceByteOffset: null }).success).toBe(true);
+    expect(WorldPackageManifestSchema.shape.formatVersion.safeParse("2.3").success).toBe(true);
+  });
+  it("la tâche gelée « biome.author » garde la forme 2.4 (ni écologie ni débris)", () => {
+    const layer = { ...forest().scatterLayers[0]!, debris };
+    const item = { ...forest(), scatterLayers: [layer] };
+    delete (item as { stand?: unknown }).stand;
+    delete (item as { coverLayers?: unknown }).coverLayers;
+    const parsed = TASK_RESULT_SCHEMAS["biome.author"].safeParse({ item });
+    expect(parsed.success && "debris" in (parsed.data.item.scatterLayers[0] ?? {})).toBe(false);
   });
 });

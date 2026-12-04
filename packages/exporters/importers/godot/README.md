@@ -47,7 +47,9 @@ else:
 |---|---|
 | `<id du monde>` | racine `Node3D` ; métadonnée `terraloom` (format, contrats, générateur, monde, importeur, statistiques) |
 | `Terrain/chunk_X_Z` | `MeshInstance3D` par chunk de `world.chunkSizeM`, shader `shaders/terrain.gdshader` |
+| `Terrain/TerrainLayers` | images des couches du sol (couleur, normale, ORM, hauteur), en calques de même taille ; le script `core/terrain_layers.gd` en fait les `Texture2DArray` du shader au chargement de la scène (lot R2) |
 | `Terrain/Collision/HeightMap` | `HeightMapShape3D` unique (données ÷ pas, nœud mis à l'échelle uniforme du pas) |
+| `Terrain/Terrain3D` | avec l'option `terrain/terrain3d` et l'extension Terrain3D installée : le terrain rendu par Terrain3D, à la place des chunks, de `TerrainLayers` et de la collision |
 | `Instances/<couche>/<asset>_X_Z[_cN][_lodK \| _imposter]` | `MultiMeshInstance3D` par lot (et par cellule de LOD), un par niveau de LOD, plus l'imposteur s'il existe |
 | `Collisions/<asset>_X_Z_collision` | `StaticBody3D` par lot avec `collision: true` : une `CollisionShape3D` par instance |
 | `GroundCover` | couvert de sol 3D (format 2.1, si le paquet en a un) : nœud du script `core/ground_cover.gd` (TerraloomGroundCover), voir ci-dessous |
@@ -103,11 +105,17 @@ de la couleur de base à l'import.
   donne `uv1_scale` = 1 / `tilingM`, `atlas` (feuillage) aucune échelle. `alphaMode` « mask » avec une
   texture baseColor : découpe alpha (`alpha_scissor_threshold` = `alphaCutoff`) ; `doubleSided` :
   faces arrière rendues ; `translucency` : rétroéclairage (`backlight`) gris de cette intensité.
-  Tangentes calculées à l'import (cartes normales). La carte `height` n'est pas utilisée.
-- **Sol** : les quatre premières couches peuvent être texturées (baseColor, normale OpenGL, ORM), en
-  textures 2D (enregistrables même sans interface) ; projection plane monde (U = +X, V = +Z), normales
-  rendues dans la base (+X, −Z, normale du terrain) ; lecture à deux échelles mélangées par un bruit
-  et légère variation d'albédo à grande échelle (anti-répétition). Couches 5 à 8 : couleurs de secours.
+  Tangentes calculées à l'import (cartes normales). La carte `height` ne sert qu'au sol.
+- **Sol** (lot R2) : les huit couches sont texturées (baseColor, normale OpenGL, ORM, hauteur) dans quatre
+  `Texture2DArray`, une carte absente devenant un calque uni (couleur de secours, normale plate, ORM de
+  secours, hauteur 0,5) ; un `Texture2DArray` ne s'enregistre pas en import sans interface, d'où le nœud
+  `TerrainLayers` qui le crée au chargement. Projection plane monde (U = +X, V = +Z), normales rendues
+  dans la base (+X, −Z, normale du terrain). Par fragment : les trois couches les plus lourdes ; pavage
+  hexagonal stochastique (anti-répétition sans flou : chaque cellule lit la texture tournée et décalée) ;
+  mélange par hauteur (les pierres sortent de la terre, les coutures du pavage suivent le relief de la
+  texture) ; macro-variation (bruit de 23 et 97 m, creux du relief plus sombres d'après le masque de
+  courbure) ; humidité d'après les masques de rive et de TWI (sol plus sombre selon la porosité de la
+  couche, moins rugueux, flaques sur le plat saturé).
 - **Imposteur** (`PackageAsset.imposter`, dernier niveau après le dernier LOD maillé) : quadrilatère
   de `sizeM` que `shaders/imposter.gdshader` tourne vers la caméra autour de +Y, dans le repère de
   l'instance (lacet compris) ; il affiche la vue de l'atlas la plus proche de l'azimut de la caméra
@@ -120,10 +128,9 @@ de la couleur de base à l'import.
   quand un pixel couvre plus qu'une ride) ; reflet de ciel naturel en vue rasante, borné à ~50 % (SPECULAR 0,25,
   F0 = 0,01 ; rugosité 0,12) : ni ciel éteint ni miroir « blanc brûlé » ; les rivières sont relevées de 8 cm et
   leurs berges, peu profondes, plus claires et plus transparentes.
-- **Sol** : les quatre premières couches sont texturées (couleur, normale, ORM), en filtrage anisotrope ; sur les
-  pentes raides (normale verticale sous 0,9, fondu complet à 0,7), projection triplanaire (plans YZ et XY,
-  normales combinées par la méthode UDN) au lieu d'une texture étirée ; au loin (fondu de 20 à 70 m), couleur et
-  ORM mêlés à une seconde lecture 4,73 fois plus grande et tournée, contre le moiré de la répétition.
+- **Sol** : filtrage anisotrope ; sur les pentes raides (normale verticale sous 0,9, fondu complet à 0,7),
+  projection triplanaire des couches retenues (plans YZ et XY, normales combinées par la méthode UDN) au lieu
+  d'une texture étirée.
   Godot l'applique au niveau du projet (`rendering/textures/default_filters/anisotropic_filtering_level`,
   2× par défaut) : régler 16× garde le sol net en vue rasante.
 - **LOD** : le LOD k cède la place au suivant sous la hauteur d'écran `minScreenHeight_k`, soit à la
@@ -162,9 +169,15 @@ de la couleur de base à l'import.
 | `terrain/pas_maillage` | 1 | un sommet de terrain sur N (allège l'affichage ; la collision garde tout) |
 | `terrain/collision` | vrai | crée la `HeightMapShape3D` |
 | `terrain/taille_max_texture_px` | 2048 | côté maximal des textures de sol (réduites au-delà) ; les versions complètes du socle sont en 2K |
+| `terrain/masques` | vrai | lit les masques du relief (format 2.2 : `terrain/masks_N.png`) : humidité (rive et TWI) et courbure dans le shader du terrain, huit canaux exposés sur le nœud `Terrain` (méta `terraloom_masks` : `resolution`, `maps` = canaux et texture) ; faux : ni lus ni exposés |
+| `terrain/anti_repetition` | vrai | pavage hexagonal stochastique du sol ; faux : une seule lecture par couche (moins coûteux, répétition visible) |
+| `terrain/humidite` | 1 | intensité du sol mouillé (rive, TWI) et des flaques ; 0 : coupée |
+| `terrain/terrain3d` | faux | rend le terrain par l'extension Terrain3D (MIT, 1.1 ou plus) si elle est installée dans le projet : hauteurs, une texture par couche (couleur + hauteur, normale + rugosité), carte de contrôle des deux couches les plus lourdes, humidité dans la carte de couleur ; sans l'extension : avertissement et terrain Terraloom |
+| `terrain/terrain3d_dossier` | `res://terraloom_terrain3d` | dossier des fichiers de région de Terrain3D (un sous-dossier par monde) |
 | `instances/collisions` | vrai | collisions des lots qui en demandent |
 | `lod/champ_vision_deg` | 75 | champ vertical de référence pour les distances de LOD (caméra Godot par défaut) |
 | `lod/cellule_m` | 0 | si > 0, découpe chaque lot en cellules de cette taille pour des LOD plus fins (plus de nœuds) |
+| `lod/cellule_auto` | vrai | avec `lod/cellule_m` à 0 : découpe chaque lot en cellules de 2 × d₁ (distance de bascule du LOD1, bornée à 16–128 m), pour que le rayon d'un grand lot ne retarde pas les bascules (lot S1) |
 | `lod/masquer_au_dela_du_dernier` | vrai | masque un lot au-delà de la distance du dernier LOD |
 | `lod/marge_m` | 0 | marge des plages de visibilité ; si > 0, fondu enchaîné entre LOD |
 | `materiaux/compression_vram` | vrai | compression VRAM des textures (S3TC sur un GPU de bureau, ETC2 sinon), jamais des poids ; choisie d'après ce que le GPU lit, sans dépendre des réglages `rendering/textures/vram_compression/import_*` du projet (à faux dans un projet neuf), qui ne font que départager |
@@ -207,9 +220,9 @@ de repli affichées), `asset.imposter_missing` (atlas illisible : la chaîne s'a
 maillé), `asset.collision_missing`, `asset.material_missing`, `asset.unbound_slot`,
 `material.texture_missing`, `material.texture_invalid`, `texture.uncompressed`,
 `terrain.layer_material_missing`, `terrain.splat_remapped`, `cover.asset_proxy` (asset de couvert sans
-maillage : il n'est pas posé), `terrain.layer_texture_limit` (couche
-texturée au-delà de la quatrième), `lighting.sky_fallback`, `water.lake_invalid`, `cache.unwritable`,
-`option.unknown`.
+maillage : il n'est pas posé), `terrain.terrain3d_unavailable` (option `terrain/terrain3d` sans l'extension),
+`terrain.terrain3d_failed` (Terrain3D n'a pas pu créer ses données), `lighting.sky_fallback`,
+`water.lake_invalid`, `cache.unwritable`, `option.unknown`.
 
 ## Validation manuelle avec le monde de calibration
 

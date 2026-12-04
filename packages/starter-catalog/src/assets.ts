@@ -60,8 +60,11 @@ interface Spec {
   tags: string[];
   biomes?: string[];
   styleIds?: string[];
-  proxy: ProxyShape[];
-  footprint: Footprint;
+  /** Formes de repli ; absentes pour un scan construit : un ellipsoïde de ses bornes (`proxyColor`). */
+  proxy?: ProxyShape[];
+  proxyColor?: Color;
+  /** Emprise ; absente pour un scan construit : tirée de ses bornes (`footprintOf`). */
+  footprint?: Footprint;
   slots: MaterialSlot[];
   sockets?: Socket[];
   collision: AssetManifest["collision"]["type"];
@@ -93,8 +96,30 @@ function boundsOf(proxy: readonly ProxyShape[]): AssetManifest["bounds"] {
 /** Copie profonde d'une donnée JSON (les entrées générées restent intactes). */
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/**
+ * Emprise tirée des bornes d'un scan [lot S1] : rectangle à 90 % des demi-étendues pour un objet allongé (au moins
+ * deux fois plus long que large), sinon disque de 45 % de la plus grande étendue.
+ */
+export function footprintOf(bounds: AssetManifest["bounds"]): Footprint {
+  const hx = (bounds.max[0] - bounds.min[0]) / 2;
+  const hz = (bounds.max[2] - bounds.min[2]) / 2;
+  if (Math.max(hx, hz) >= 2 * Math.min(hx, hz)) return rect(mm(0.9 * hx), mm(0.9 * hz));
+  return circle(mm(0.9 * Math.max(hx, hz)));
+}
+
+/** Ellipsoïde de repli inscrit dans des bornes. */
+const proxyOf = (bounds: AssetManifest["bounds"], color: Color): ProxyShape[] => {
+  const size: Vec3 = [mm(bounds.max[0] - bounds.min[0]), mm(bounds.max[1] - bounds.min[1]), mm(bounds.max[2] - bounds.min[2])];
+  const offset: Vec3 = [mm((bounds.max[0] + bounds.min[0]) / 2), mm((bounds.max[1] + bounds.min[1]) / 2), mm((bounds.max[2] + bounds.min[2]) / 2)];
+  return [ball(size, offset, color)];
+};
+
 function asset(s: Spec): AssetManifest {
   const built = Object.hasOwn(STARTER_BUILT_ASSETS, s.id) ? STARTER_BUILT_ASSETS[s.id] : undefined;
+  // un scan pas encore construit garde une forme d'un mètre (le catalogue reste valide)
+  const unit: AssetManifest["bounds"] = { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] };
+  const proxy = s.proxy ?? proxyOf(built?.bounds ?? unit, s.proxyColor ?? C.stone);
+  const footprint = s.footprint ?? footprintOf(built?.bounds ?? unit);
   return {
     id: s.id,
     version: 1,
@@ -104,14 +129,14 @@ function asset(s: Spec): AssetManifest {
     tags: s.tags,
     biomes: s.biomes ?? [],
     styleIds: s.styleIds ?? [],
-    bounds: built ? copy(built.bounds) : boundsOf(s.proxy),
+    bounds: built ? copy(built.bounds) : boundsOf(proxy),
     lods: built ? copy(built.lods) : [],
     imposter: built ? copy(built.imposter) : null,
     collision: { type: s.collision, uri: null },
     sockets: s.sockets ?? [],
     materialSlots: s.slots,
     placement: {
-      footprint: s.footprint,
+      footprint,
       alignToSlope: s.alignToSlope ?? 0,
       maxSlopeDeg: s.maxSlopeDeg,
       sinkDepthM: s.sinkDepthM ?? 0,
@@ -120,7 +145,7 @@ function asset(s: Spec): AssetManifest {
       yawSnapDeg: null,
       flattenTerrain: s.flattenTerrain ?? false,
     },
-    proxy: s.proxy,
+    proxy,
     thumbnails: [],
     castShadows: s.castShadows ?? true,
     recipe: built ? copy(built.recipe) : null,
@@ -324,9 +349,9 @@ export const STARTER_ASSETS: AssetManifest[] = [
   asset({ ...tree, id: "starter.tree.kapok", title: "Fromager", description: "Grand arbre de canopée tropicale.", tags: ["tree", "broadleaf", "tropical", "evergreen"], biomes: ["tropical_rainforest"], proxy: [cyl([1.3, 13, 1.3], [0, 6.5, 0], C.bark), ball([11, 6.4, 11], [0, 14.6, 0], C.oakLeaf)], footprint: circle(1.8), slots: broadleaf, maxSlopeDeg: 30 }),
 
   // ---- buissons et végétation basse
-  asset({ ...low, id: "starter.bush.hazel", title: "Noisetier", description: "Buisson dense de sous-bois.", category: "vegetation_bush", tags: ["bush", "understory", "broadleaf"], biomes: ["temperate_forest", "boreal_taiga", "wetland_marsh", "tropical_rainforest"], proxy: [ball([2.4, 1.9, 2.4], [0, 0.9, 0], C.bush)], footprint: circle(0.9), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 36 }),
+  asset({ ...low, id: "starter.bush.hazel", title: "Noisetier", description: "Buisson dense de sous-bois.", category: "vegetation_bush", tags: ["bush", "understory", "broadleaf", "hazel"], biomes: ["temperate_forest", "boreal_taiga", "wetland_marsh", "tropical_rainforest"], proxy: [ball([2.4, 1.9, 2.4], [0, 0.9, 0], C.bush)], footprint: circle(0.9), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 36 }),
   // Scan Poly Haven « Shrub 02 » (variante a, ≈ 1,7 m) normalisé par le blender-sdk (lot 3C-1, pilote).
-  asset({ ...low, id: "starter.bush.shrub_02", title: "Buisson de sous-bois", description: "Buisson clair de rameaux feuillus (scan).", category: "vegetation_bush", tags: ["bush", "understory", "broadleaf"], biomes: ["temperate_forest"], proxy: [ball([1.3, 1.65, 1.6], [0, 0.83, 0], C.bush)], footprint: circle(0.7), slots: scanSlot("foliage.shrub", "foliage.scan.shrub_02", true), maxSlopeDeg: 36, alignToSlope: 0.2, scaleRange: [0.8, 1.2] }),
+  asset({ ...low, id: "starter.bush.shrub_02", title: "Buisson de sous-bois", description: "Buisson clair de rameaux feuillus (scan).", category: "vegetation_bush", tags: ["bush", "understory", "broadleaf", "shade"], biomes: ["temperate_forest"], proxy: [ball([1.3, 1.65, 1.6], [0, 0.83, 0], C.bush)], footprint: circle(0.7), slots: scanSlot("foliage.shrub", "foliage.scan.shrub_02", true), maxSlopeDeg: 36, alignToSlope: 0.2, scaleRange: [0.8, 1.2] }),
   asset({ ...low, id: "starter.bush.garrigue", title: "Buisson de garrigue", description: "Buisson bas et sec, aromatique.", category: "vegetation_bush", tags: ["bush", "dry", "shrub"], biomes: ["mediterranean_scrub", "grassland_steppe", "arid_desert"], proxy: [ball([1.5, 0.9, 1.5], [0, 0.4, 0], C.scrub)], footprint: circle(0.6), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 38 }),
   asset({ ...low, id: "starter.ground.grass_tuft", title: "Touffe d'herbe", description: "Touffe d'herbes hautes.", category: "vegetation_ground", tags: ["grass", "tuft"], biomes: ["temperate_forest", "alpine_meadow", "grassland_steppe", "wetland_marsh"], proxy: [cone([0.8, 0.6, 0.8], [0, 0.3, 0], C.grass)], footprint: circle(0.3), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 40, castShadows: false }),
   asset({ ...low, id: "starter.ground.dry_tuft", title: "Touffe sèche", description: "Graminée jaunie des milieux secs.", category: "vegetation_ground", tags: ["grass", "tuft", "dry"], biomes: ["grassland_steppe", "mediterranean_scrub", "arid_desert"], proxy: [cone([0.7, 0.7, 0.7], [0, 0.35, 0], C.dryGrass)], footprint: circle(0.3), slots: [slot("foliage.broadleaf", "foliage.broadleaf", "foliage.broadleaf.green", true)], maxSlopeDeg: 40, castShadows: false }),
@@ -344,10 +369,46 @@ export const STARTER_ASSETS: AssetManifest[] = [
   // ---- rochers
   asset({ id: "starter.rock.small", title: "Rocher", description: "Bloc de granite érodé.", category: "rock", tags: ["rock", "granite"], proxy: [ball([1.8, 1.3, 1.5], [0, 0.45, 0], C.stone)], footprint: circle(0.9), slots: rockSlot, collision: "convex", maxSlopeDeg: 52, alignToSlope: 1, sinkDepthM: 0.2, scaleRange: [0.6, 1.5] }),
   // Scan Poly Haven « Boulder 01 » (1,3 × 1,0 × 1,8 m) normalisé par le blender-sdk (lot 3C-1, pilote), agrandi à la pose.
-  asset({ id: "starter.rock.boulder", title: "Bloc erratique", description: "Gros bloc lichéneux, bon couvert de jeu (scan).", category: "rock", tags: ["rock", "granite", "boulder", "cover"], proxy: [ball([1.28, 0.99, 1.83], [0, 0.495, 0], C.stone)], footprint: circle(1.1), slots: scanSlot("rock.boulder", "rock.scan.boulder_01"), collision: "convex", maxSlopeDeg: 46, alignToSlope: 0.8, sinkDepthM: 0.12, scaleRange: [1, 2] }),
+  // Lot S1 : pris aussi par les couches de débris (chutes de pierres, chaos de blocs, éboulis).
+  asset({ id: "starter.rock.boulder", title: "Bloc erratique", description: "Gros bloc lichéneux, bon couvert de jeu (scan).", category: "rock", tags: ["rock", "granite", "boulder", "cover", "block", "rockfall", "scree"], footprint: circle(1.1), slots: scanSlot("rock.boulder", "rock.scan.boulder_01"), collision: "convex", maxSlopeDeg: 50, alignToSlope: 0.8, sinkDepthM: 0.12, scaleRange: [0.45, 2] }),
+  // Lot S1 : rochers moussus de sous-bois, scans Poly Haven « Rock Moss Set 01 » (six blocs de 2 à 3,4 m) et « 02 »
+  // (sept blocs de 1 à 2,2 m), un asset par bloc ; réduits à la pose (0,45 à 1,1) pour couvrir 0,5 à 3 m.
+  ...["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13"].map((k) =>
+    asset({
+      id: `starter.rock.mossy_${k}`,
+      title: "Rocher moussu",
+      description: "Bloc de sous-bois gagné par la mousse, à demi enterré (scan).",
+      category: "rock",
+      // les grands blocs tombent aussi des parois ; les plus petits (planche 02) roulent dans les éboulis
+      tags: Number(k) <= 6 ? ["rock", "mossy", "block", "forest", "rockfall"] : ["rock", "mossy", "block", "forest", "rockfall", "scree"],
+      biomes: ["temperate_forest", "boreal_taiga", "alpine_meadow"],
+      slots: scanSlot("rock.mossy", Number(k) <= 6 ? "rock.scan.rock_moss_set_01" : "rock.scan.rock_moss_set_02"),
+      collision: "convex",
+      maxSlopeDeg: 48,
+      alignToSlope: 0.7,
+      sinkDepthM: 0.1,
+      scaleRange: Number(k) <= 6 ? [0.35, 0.9] : [0.45, 1.2],
+    }),
+  ),
+  // Lot S1 : pierres (« Rock 07 », 0,32 m, rougeâtre, hors des éboulis ; « Rock 09 », 0,15 m, grise), agrandies à la pose.
+  asset({ id: "starter.rock.stone_07", title: "Pierre d'éboulis", description: "Pierre anguleuse lichénée (scan).", category: "rock", tags: ["rock", "stone"], slots: scanSlot("rock.stone", "rock.scan.rock_07"), collision: "convex", maxSlopeDeg: 56, alignToSlope: 0.85, sinkDepthM: 0.02, scaleRange: [1.2, 5] }),
+  asset({ id: "starter.rock.stone_09", title: "Pierre d'éboulis", description: "Petite pierre plate (scan).", category: "rock", tags: ["rock", "stone", "scree"], slots: scanSlot("rock.stone", "rock.scan.rock_09"), collision: "convex", maxSlopeDeg: 56, alignToSlope: 0.9, sinkDepthM: 0.01, scaleRange: [2, 9] }),
+  // Lot S1 : pans de paroi (« Rock Face 01 » 5 × 3,6 × 3,8 m, « Rock Face 02 » 2,7 × 2,5 × 2,1 m) : coques ouvertes
+  // au dos (bords libres), donc jamais posées librement ; pièces de la chaîne des parois du lot R3 (tag `cliff`),
+  // adossées au relief. Aucune couche ne les demande (ni `rock`, ni `block`, ni `rockfall`, ni `scree`).
+  asset({ id: "starter.rock.face_01", title: "Pan de paroi", description: "Pan de roche fissuré, ouvert au dos (scan).", category: "rock", tags: ["cliff", "face", "open-back"], slots: scanSlot("rock.face", "rock.scan.rock_face_01"), collision: "convex", maxSlopeDeg: 90, alignToSlope: 0, sinkDepthM: 0.3, scaleRange: [0.6, 1.6], randomYaw: false }),
+  asset({ id: "starter.rock.face_02", title: "Pan de paroi", description: "Pan de roche en gradins, ouvert au dos (scan).", category: "rock", tags: ["cliff", "face", "open-back"], slots: scanSlot("rock.face", "rock.scan.rock_face_02"), collision: "convex", maxSlopeDeg: 90, alignToSlope: 0, sinkDepthM: 0.3, scaleRange: [0.6, 1.6], randomYaw: false }),
 
   // ---- bois mort (lot 3C-1, pilotes) : scans Poly Haven normalisés par le blender-sdk
-  asset({ id: "starter.deadwood.stump", title: "Souche", description: "Souche moussue aux racines apparentes (scan).", category: "prop", tags: ["deadwood", "stump", "wood"], biomes: ["temperate_forest", "boreal_taiga"], proxy: [cyl([1, 0.55, 1], [0, 0.275, 0], C.bark)], footprint: circle(0.7), slots: scanSlot("bark.stump", "bark.scan.tree_stump_01"), collision: "convex", maxSlopeDeg: 35, alignToSlope: 0.6, sinkDepthM: 0.05, scaleRange: [0.8, 1.25], randomYaw: true }),
-  asset({ id: "starter.deadwood.trunk", title: "Tronc mort", description: "Tronc tombé, écorce gagnée par la mousse (scan).", category: "prop", tags: ["deadwood", "log", "wood"], biomes: ["temperate_forest", "boreal_taiga"], proxy: [box([3, 0.28, 0.27], [0, 0.14, 0], C.bark)], footprint: rect(1.5, 0.2), slots: scanSlot("bark.deadwood", "bark.scan.dead_tree_trunk"), collision: "convex", maxSlopeDeg: 30, alignToSlope: 1, sinkDepthM: 0.05, scaleRange: [0.8, 1.3], randomYaw: true }),
+  // Lot S1 : chablis (`windthrow`) et mortalité (`fallen`).
+  asset({ id: "starter.deadwood.stump", title: "Souche", description: "Souche moussue aux racines apparentes (scan).", category: "prop", tags: ["deadwood", "stump", "wood", "windthrow", "fallen"], biomes: ["temperate_forest", "boreal_taiga"], proxy: [cyl([1, 0.55, 1], [0, 0.275, 0], C.bark)], footprint: circle(0.7), slots: scanSlot("bark.stump", "bark.scan.tree_stump_01"), collision: "convex", maxSlopeDeg: 35, alignToSlope: 0.6, sinkDepthM: 0.05, scaleRange: [0.8, 1.25], randomYaw: true }),
+  asset({ id: "starter.deadwood.trunk", title: "Tronc mort", description: "Tronc tombé, écorce gagnée par la mousse (scan).", category: "prop", tags: ["deadwood", "log", "wood", "windthrow", "fallen"], biomes: ["temperate_forest", "boreal_taiga"], proxy: [box([3, 0.28, 0.27], [0, 0.14, 0], C.bark)], footprint: rect(1.5, 0.2), slots: scanSlot("bark.deadwood", "bark.scan.dead_tree_trunk"), collision: "convex", maxSlopeDeg: 30, alignToSlope: 1, sinkDepthM: 0.05, scaleRange: [0.8, 1.5], randomYaw: true }),
+  // Lot S1 : souche basse aux racines étalées (« Tree Stump 02 », 1,5 × 0,5 m), tronc tombé fourchu (« Dead Tree
+  // Trunk 02 », 4 m, une branche dressée) et trois branches tombées (« Dry Branches Medium 01 », 0,8 à 1,3 m).
+  asset({ id: "starter.deadwood.stump_02", title: "Souche basse", description: "Souche rongée aux racines étalées (scan).", category: "prop", tags: ["deadwood", "stump", "wood", "windthrow", "fallen"], biomes: ["temperate_forest", "boreal_taiga"], proxyColor: C.bark, slots: scanSlot("bark.stump", "bark.scan.tree_stump_02"), collision: "convex", maxSlopeDeg: 35, alignToSlope: 0.7, sinkDepthM: 0.04, scaleRange: [0.75, 1.2] }),
+  asset({ id: "starter.deadwood.trunk_02", title: "Tronc tombé fourchu", description: "Gros tronc mort couché, une branche dressée (scan).", category: "prop", tags: ["deadwood", "log", "wood", "windthrow", "fallen"], biomes: ["temperate_forest", "boreal_taiga"], proxyColor: C.bark, slots: scanSlot("bark.deadwood", "bark.scan.dead_tree_trunk_02"), collision: "convex", maxSlopeDeg: 30, alignToSlope: 1, sinkDepthM: 0.05, scaleRange: [0.8, 1.35] }),
+  ...(["a", "b", "c"] as const).map((k) =>
+    asset({ id: `starter.deadwood.branch_${k}`, title: "Branche tombée", description: "Branche morte au sol (scan).", category: "prop", tags: ["deadwood", "branch", "wood", "fallen"], biomes: ["temperate_forest", "boreal_taiga"], proxyColor: C.bark, slots: scanSlot("bark.branch", "bark.scan.dry_branches_medium_01"), collision: "none", maxSlopeDeg: 40, alignToSlope: 1, sinkDepthM: 0.01, scaleRange: [0.9, 1.8] }),
+  ),
   asset({ id: "starter.rock.sandstone", title: "Dalle de grès", description: "Rocher tabulaire des déserts.", category: "rock", tags: ["rock", "sandstone"], biomes: ["arid_desert", "mediterranean_scrub"], proxy: [box([2.6, 1, 2], [0, 0.5, 0], C.sandstone), box([1.6, 0.6, 1.2], [0.2, 1.2, 0.1], C.sandstone)], footprint: circle(1.6), slots: rockSlot, collision: "convex", maxSlopeDeg: 40, alignToSlope: 0.6, sinkDepthM: 0.25, scaleRange: [0.7, 1.6] }),
 ];

@@ -7,6 +7,7 @@
  *   terrain/height.r16         hauteurs uint16 little-endian, resolution², normalisées [minHeightM, maxHeightM]
  *   terrain/splat_0.png        poids des couches 0..3 (RGBA), splat_1.png pour 4..7
  *   terrain/cover_0.png        densité du couvert de sol (RGBA = COVER_CHANNELS) [format 2.1, facultatif]
+ *   terrain/masks_N.png        masques du relief, 4 canaux de TERRAIN_MASK_CHANNELS par image [format 2.2, facultatif]
  *   instances/chunk_X_Z.bin    transforms float32 LE (TRS_F32_10) de tous les lots du chunk, puis teintes
  *   assets/<id>/lodN.glb       maillages (ou URL distantes mises en cache par sha256)
  *   assets/<id>/imposter_*.png atlas de l'imposteur (baseColor, normal)
@@ -19,6 +20,7 @@ import { AabbSchema, RangeSchema, SeedSchema, Sha256Schema, SlugSchema, Unit01Sc
 import { AssetImposterSchema, CollisionSchema, CoverChannelSchema, MaterialDefSchema, ProxyShapeSchema, UvModeSchema } from "./catalog";
 import {
   INSTANCE_LAYOUT,
+  TerrainMaskChannelSchema,
   InstanceLayerSchema,
   LightingRigSchema,
   ResolvedPoiSchema,
@@ -28,10 +30,13 @@ import {
 } from "./world";
 
 export const WORLD_PACKAGE_FORMAT = "terraloom.world" as const;
-/** Version écrite. [format 2.1 : `terrain.cover` facultatif] */
-export const WORLD_PACKAGE_FORMAT_VERSION = "2.1" as const;
+/**
+ * Version écrite. [format 2.1 : `terrain.cover` facultatif ; format 2.2 : `terrain.masks` facultatif ;
+ * format 2.3 : `instanceBatches[].surfaceByteOffset` facultatif]
+ */
+export const WORLD_PACKAGE_FORMAT_VERSION = "2.3" as const;
 /** Versions lisibles : une version mineure n'ajoute que des champs facultatifs. */
-export const WORLD_PACKAGE_READABLE_FORMAT_VERSIONS = ["2.0", "2.1"] as const;
+export const WORLD_PACKAGE_READABLE_FORMAT_VERSIONS = ["2.0", "2.1", "2.2", "2.3"] as const;
 export const WORLD_PACKAGE_MANIFEST_NAME = "world.json" as const;
 
 export const ExportTargetSchema = z.enum(["godot", "unity", "unreal", "generic"]);
@@ -87,6 +92,11 @@ export const PackageInstanceBatchSchema = z.object({
   byteOffset: z.number().int().nonnegative(),
   /** Teintes RGBA8 optionnelles (count × 4 octets) dans le même tampon. */
   tintsByteOffset: z.number().int().nonnegative().nullable(),
+  /**
+   * État de surface par instance (`INSTANCE_SURFACE_LAYOUT` : mousse, altération, humidité ; count × 4 octets) dans le
+   * même tampon, ou null [format 2.3, facultatif]. Un importeur qui ne le lit pas l'ignore.
+   */
+  surfaceByteOffset: z.number().int().nonnegative().nullable().optional(),
   /** Boîte englobante monde du lot (culling par chunk). */
   bounds: AabbSchema,
   castShadows: z.boolean(),
@@ -150,6 +160,17 @@ export const WorldPackageManifestSchema = z.object({
             }),
           )
           .max(4),
+      })
+      .optional(),
+    /**
+     * Masques du relief : images RGBA `resolution`² (même grille que la carte de hauteur, première ligne = bord
+     * Nord, données linéaires), quatre canaux nommés par image, codés comme `Terrain.masks` (voir
+     * `TERRAIN_MASK_CHANNELS` et `decodeTerrainMask`). Absent : aucun masque. [format 2.2, facultatif]
+     */
+    masks: z
+      .object({
+        resolution: z.number().int().min(2),
+        maps: z.array(z.object({ uri: z.string().min(1), channels: z.array(TerrainMaskChannelSchema).min(1).max(4) })).min(1).max(2),
       })
       .optional(),
   }),

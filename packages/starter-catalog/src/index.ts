@@ -33,7 +33,7 @@ import { STARTER_BIOMES, STARTER_LIGHTING_PRESETS, STARTER_MATERIALS, STARTER_ST
  * Version du socle : entre dans le hash de reproductibilité des maps. À incrémenter à CHAQUE
  * changement de contenu (le test « empreinte » l'exige).
  */
-export const STARTER_VERSION = "starter-6";
+export const STARTER_VERSION = "starter-9";
 
 export const STARTER_CATALOG: CatalogSnapshot = {
   version: STARTER_VERSION,

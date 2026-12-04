@@ -334,6 +334,16 @@ func _imposter_texture(map: Dictionary, what: String, kind: int) -> Texture2D:
 	return materials.textures.make_texture(img, kind)
 
 
+## Matériau de débris (lot S1) d'un asset à un seul emplacement lié, ou null : il lit l'état de surface par
+## instance (mousse, altération, humidité) ; les assets à plusieurs emplacements gardent leurs matériaux.
+func debris_material(entry: Dictionary) -> Material:
+	var bindings: Dictionary = entry.bindings
+	if bindings.size() != 1:
+		return null
+	var b: Dictionary = bindings.values()[0]
+	return materials.debris_material(String(b.id), String(b.uv))
+
+
 ## Maillage de collision d'un asset : GLB de collision, sinon dernier LOD.
 func _collision_mesh(entry: Dictionary) -> Mesh:
 	var index: int = entry.index

@@ -460,6 +460,128 @@ describe("couches de sol", () => {
     expect(nearSand / near).toBeGreaterThan(150);
     expect(farSand / Math.max(1, far)).toBe(0);
   });
+
+  // ---- lot R2 : sols pilotés par le relief
+  describe("lot R2 : roche, éboulis et lit d'après le relief", () => {
+    const screeMat = material("ground.rock.scree", 3);
+    const bedMat = material("ground.river.pebbles", 2.9);
+    const cat = catalog((c) => {
+      c.materials.push(screeMat, bedMat);
+      c.biomes[0]!.terrainLayers = [
+        { materialId: "ground.grass.meadow", role: "base", slopeDeg: null, altitudeM: null, weight: 1 },
+        { materialId: "ground.rock.granite", role: "slope", slopeDeg: [30, 90], altitudeM: null, weight: 1 },
+        { materialId: screeMat.id, role: "scree", slopeDeg: null, altitudeM: null, weight: 1 },
+        { materialId: bedMat.id, role: "bed", slopeDeg: null, altitudeM: null, weight: 1 },
+      ];
+    });
+    const bp = blueprint((b) => {
+      b.terrain.archetype = "mountains";
+      b.terrain.elevationRangeM = [0, 500];
+      b.terrain.erosion = 0.8;
+      b.climate.biomes = [{ biomeId: "temperate_forest", weight: 1, anchor: null }];
+    });
+    const s = solveAll(bp, cat, 129);
+    const L = s.biomes.layers.length;
+    const k = (id: string) => s.biomes.layers.findIndex((l) => l.materialId === id);
+    const n = s.biomes.splatResolution;
+    const last = s.hydro.heights.cols - 1;
+    /** Valeur d'un champ aux sommets, au plus proche du centre du texel. */
+    const at = (field: ArrayLike<number>, t: number) => {
+      const row = Math.floor(t / n);
+      const col = t - row * n;
+      return field[Math.round(((row + 0.5) / n) * last) * (last + 1) + Math.round(((col + 0.5) / n) * last)] as number;
+    };
+    /** Plus grande valeur d'un champ sur les sommets voisins du texel (ceux de son interpolation bilinéaire). */
+    const around = (field: ArrayLike<number>, t: number) => {
+      const row = Math.floor(t / n);
+      const col = t - row * n;
+      const gz = ((row + 0.5) / n) * last;
+      const gx = ((col + 0.5) / n) * last;
+      let m = 0;
+      for (const r of [Math.floor(gz), Math.ceil(gz)]) for (const c of [Math.floor(gx), Math.ceil(gx)]) m = Math.max(m, field[r * (last + 1) + c] as number);
+      return m;
+    };
+
+    it("les éboulis suivent les dépôts du glissement thermique, et seulement eux", () => {
+      const scree = k(screeMat.id);
+      let thick = 0;
+      let thickW = 0;
+      let none = 0;
+      let noneW = 0;
+      for (let t = 0; t < n * n; t++) {
+        const d = at(s.terrain.scree, t);
+        const w = s.biomes.splat[t * L + scree]!;
+        if (d > 0.5) {
+          thick++;
+          thickW += w;
+        } else if (around(s.terrain.scree, t) === 0) {
+          none++;
+          noneW += w;
+        }
+      }
+      expect(thick).toBeGreaterThan(20);
+      expect(thickW / thick).toBeGreaterThan(150);
+      expect(none).toBeGreaterThan(100);
+      expect(noneW).toBe(0);
+    });
+
+    it("la roche à nu de l'érosion est peinte en roche ; une pente couverte d'éboulis ne l'est pas", () => {
+      const rock = k("ground.rock.granite");
+      const scree = k(screeMat.id);
+      let bare = 0;
+      let bareW = 0;
+      let buried = 0;
+      let buriedRock = 0;
+      let buriedScree = 0;
+      for (let t = 0; t < n * n; t++) {
+        const r = at(s.terrain.rock, t);
+        const d = at(s.terrain.scree, t);
+        if (r > 0.9 && d === 0) {
+          bare++;
+          bareW += s.biomes.splat[t * L + rock]!;
+        } else if (d > 0.5) {
+          buried++;
+          buriedRock += s.biomes.splat[t * L + rock]!;
+          buriedScree += s.biomes.splat[t * L + scree]!;
+        }
+      }
+      expect(bare).toBeGreaterThan(10);
+      expect(bareW / bare).toBeGreaterThan(150);
+      expect(buriedScree / buried).toBeGreaterThan(4 * (buriedRock / buried));
+    });
+
+    it("le lit garnit l'eau libre et s'arrête à quelques mètres", () => {
+      const bed = k(bedMat.id);
+      const wd = s.biomes.waterDistance;
+      let wet = 0;
+      let wetW = 0;
+      let dry = 0;
+      let dryW = 0;
+      for (let t = 0; t < n * n; t++) {
+        const row = Math.floor(t / n);
+        const col = t - row * n;
+        const d = wd.sampleGrid(((col + 0.5) / n) * last, ((row + 0.5) / n) * last);
+        const w = s.biomes.splat[t * L + bed]!;
+        if (d < 0.3) {
+          wet++;
+          wetW += w;
+        } else if (d > 8) {
+          dry++;
+          dryW += w;
+        }
+      }
+      expect(wet).toBeGreaterThan(5);
+      expect(wetW / wet).toBeGreaterThan(150);
+      // au plus une unité d'arrondi çà et là (quantification à 255)
+      expect(dryW / dry).toBeLessThan(0.05);
+    });
+
+    it("déterministe, et sans effet sur un biome qui ne demande ni éboulis ni lit", () => {
+      expect(solveAll(bp, cat, 129).biomes.splat).toEqual(s.biomes.splat);
+      const plain = solveAll(bp, MOCK_CATALOG, 129);
+      expect(plain.biomes.layers.map((l) => l.materialId)).not.toContain(screeMat.id);
+    });
+  });
 });
 
 describe("champs climatiques", () => {
@@ -474,7 +596,11 @@ describe("champs climatiques", () => {
     const idx = Array.from(h.keys()).sort((a, b) => h[a]! - h[b]! || a - b);
     const tenth = Math.floor(idx.length / 10);
     const mean = (ids: number[]) => ids.reduce((a, i) => a + T[i]!, 0) / ids.length;
-    expect(mean(idx.slice(0, tenth)) - mean(idx.slice(-tenth))).toBeGreaterThan(5); // ≈ 6,5 °C/km
+    const meanH = (ids: number[]) => ids.reduce((a, i) => a + h[i]!, 0) / ids.length;
+    // gradient mesuré entre le dixième le plus bas et le plus haut : ≈ 6,5 °C/km, l'exposition en plus ou en moins
+    const lapse = (mean(idx.slice(0, tenth)) - mean(idx.slice(-tenth))) / ((meanH(idx.slice(-tenth)) - meanH(idx.slice(0, tenth))) / 1000);
+    expect(lapse).toBeGreaterThan(5);
+    expect(lapse).toBeLessThan(8);
 
     const exposure = (lat: number) => {
       const r = solveAll(blueprint((b) => {
@@ -580,13 +706,15 @@ describe("sortie conforme et déterministe", () => {
     expect(JSON.stringify(a.biomes.map((x) => [x.rule.id, x.coverage, x.targetShare]))).toBe(JSON.stringify(b.biomes.map((x) => [x.rule.id, x.coverage, x.targetShare])));
   });
 
-  it("513² : biomes et sols en moins d'une seconde", () => {
+  // Budget en temps CPU du fil, multiplié par ≈ 3 sous la charge de la suite parallèle (D-019) : ≈ 0,42 s seul
+  // depuis R2 (aire drainée et TWI, D-020 ; l'aire est reprise par les masques, le solveur n'y perd rien).
+  it("513² : biomes et sols en moins d'une seconde et demie", () => {
     const terrain = solveTerrain(MOCK_BLUEPRINT, { resolution: 513 });
     const hydro = solveHydrology(terrain, MOCK_BLUEPRINT);
     const elapsed = cpuTimer();
     const biomes = solveBiomes(MOCK_BLUEPRINT, MOCK_CATALOG, terrain, hydro);
     const ms = elapsed();
     expect(biomes.splatResolution).toBe(512);
-    expect(ms).toBeLessThan(1000);
+    expect(ms).toBeLessThan(1500);
   });
 });

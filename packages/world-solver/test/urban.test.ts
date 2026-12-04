@@ -252,6 +252,32 @@ function flatTown(layout: MapBlueprint["settlements"][number]["layout"], edit: (
 
 const LAYOUTS = ["linear", "grid", "radial", "organic"] as const;
 
+/** Point intérieur d'un polygone simple : milieu du plus long segment intérieur sur la ligne de balayage médiane. */
+function interiorPoint(poly: readonly Vec2[]): Vec2 {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of poly) {
+    lo = Math.min(lo, p[1]);
+    hi = Math.max(hi, p[1]);
+  }
+  const z = lo + (hi - lo) * 0.5137; // évite de passer exactement par un sommet
+  const xs: number[] = [];
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j]!;
+    const b = poly[i]!;
+    if ((a[1] > z) !== (b[1] > z)) xs.push(a[0] + ((z - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+  }
+  xs.sort((p, q) => p - q);
+  let best: Vec2 = [(xs[0]! + xs[1]!) / 2, z];
+  let width = -1;
+  for (let k = 0; k + 1 < xs.length; k += 2)
+    if (xs[k + 1]! - xs[k]! > width) {
+      width = xs[k + 1]! - xs[k]!;
+      best = [(xs[k]! + xs[k + 1]!) / 2, z];
+    }
+  return best;
+}
+
 function requiredIds(s: Solved): string[] {
   return [...s.urban.settlements.map((x) => x.id), ...s.sites.pois.map((x) => x.id)];
 }
@@ -850,7 +876,9 @@ describe("rues et îlots — quatre plans en plaine", () => {
         const c = u.settlements[0]!.center;
         for (const b of plazas) for (const p of b.polygon) expect(Math.hypot(p[0] - c[0], p[1] - c[2])).toBeLessThan(0.3 * u.settlements[0]!.radiusM);
         for (const p of u.parcels) {
-          const g = p.polygon.reduce<Vec2>((a, q) => [a[0] + q[0] / p.polygon.length, a[1] + q[1] / p.polygon.length], [0, 0]);
+          // point intérieur garanti (la moyenne des sommets d'une parcelle concave peut tomber dehors)
+          const g = interiorPoint(p.polygon);
+          expect(pointInPolygon(p.polygon, g[0], g[1])).toBe(true);
           expect(plazas.some((b) => pointInPolygon(b.polygon, g[0], g[1]))).toBe(false);
         }
       } else expect(u.blocks.some((b) => b.plaza)).toBe(false);

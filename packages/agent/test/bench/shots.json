@@ -1,0 +1,154 @@
+{
+  "benchVersion": 1,
+  "blueprintId": "banc-foret-temperee",
+  "shots": [
+    {
+      "index": 1,
+      "id": "clairiere-midi",
+      "title": "Clairière à midi",
+      "timeOfDay": 12.5,
+      "fovDeg": 55,
+      "eye": {
+        "x": -248,
+        "z": 272,
+        "aboveGroundM": 1.7
+      },
+      "target": {
+        "x": -226.46,
+        "z": 292.88,
+        "aboveGroundM": 3.76
+      },
+      "repetition": null
+    },
+    {
+      "index": 2,
+      "id": "sous-bois-contre-jour",
+      "title": "Sous-bois à contre-jour",
+      "timeOfDay": 17.5,
+      "fovDeg": 55,
+      "eye": {
+        "x": 130,
+        "z": -32,
+        "aboveGroundM": 1.7
+      },
+      "target": {
+        "x": 105.5,
+        "z": -36.95,
+        "aboveGroundM": 3.92
+      },
+      "repetition": null
+    },
+    {
+      "index": 3,
+      "id": "lisiere-matin",
+      "title": "Lisière le matin",
+      "timeOfDay": 8,
+      "fovDeg": 55,
+      "eye": {
+        "x": -168,
+        "z": 48,
+        "aboveGroundM": 1.7
+      },
+      "target": {
+        "x": -193,
+        "z": 48,
+        "aboveGroundM": 5.14
+      },
+      "repetition": null
+    },
+    {
+      "index": 4,
+      "id": "sol-rasant-1m",
+      "title": "Sol en vue rasante à 1 m",
+      "timeOfDay": 12.5,
+      "fovDeg": 55,
+      "eye": {
+        "x": 124,
+        "z": -398,
+        "aboveGroundM": 1
+      },
+      "target": {
+        "x": 124,
+        "z": -401,
+        "aboveGroundM": 0
+      },
+      "repetition": {
+        "patchM": 8
+      }
+    },
+    {
+      "index": 5,
+      "id": "pente-eboulis",
+      "title": "Pente d'éboulis",
+      "timeOfDay": 15,
+      "fovDeg": 55,
+      "eye": {
+        "x": 175.22,
+        "z": -197.74,
+        "aboveGroundM": 1.7
+      },
+      "target": {
+        "x": 208,
+        "z": -248,
+        "aboveGroundM": 0
+      },
+      "repetition": null
+    },
+    {
+      "index": 6,
+      "id": "berge-ruisseau",
+      "title": "Berge de ruisseau",
+      "timeOfDay": 12.5,
+      "fovDeg": 55,
+      "eye": {
+        "x": -252.89,
+        "z": 27.19,
+        "aboveGroundM": 1.6
+      },
+      "target": {
+        "x": -225,
+        "z": 49,
+        "aboveGroundM": 0.88
+      },
+      "repetition": null
+    },
+    {
+      "index": 7,
+      "id": "crete-vallee",
+      "title": "Vue longue crête-vallée",
+      "timeOfDay": 15,
+      "fovDeg": 55,
+      "eye": {
+        "x": 296,
+        "z": -280,
+        "aboveGroundM": 1.7
+      },
+      "target": {
+        "x": 5,
+        "z": -46,
+        "aboveGroundM": 0
+      },
+      "repetition": null
+    },
+    {
+      "index": 8,
+      "id": "aerienne-300m",
+      "title": "Vue aérienne à 300 m",
+      "timeOfDay": 12.5,
+      "fovDeg": 55,
+      "eye": {
+        "x": 0,
+        "z": 378.88,
+        "aboveGroundM": 300
+      },
+      "target": {
+        "x": 0,
+        "z": 0,
+        "aboveGroundM": 0
+      },
+      "repetition": {
+        "patchM": 230
+      }
+    }
+  ]
+}

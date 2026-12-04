@@ -9,11 +9,13 @@
  */
 import {
   INSTANCE_STRIDE,
+  TERRAIN_MASK_CHANNELS,
   WORLD_PACKAGE_MANIFEST_NAME,
   WorldPackageManifestSchema,
   type ExportedFile,
   type InstanceBatch,
   type TerrainCover,
+  type TerrainMasks,
   type WorldPackageManifest,
 } from "@terraloom/contracts";
 import { sha256Hex } from "@terraloom/world-solver";
@@ -39,6 +41,8 @@ export interface WorldPackageContents {
   instances: InstanceBatch[];
   /** Couvert de sol (format 2.1), dans la convention de `TerrainCover` ; null s'il n'y en a pas. */
   cover: TerrainCover | null;
+  /** Masques du relief (format 2.2), entrelacés dans l'ordre de TERRAIN_MASK_CHANNELS ; null s'il n'y en a pas. */
+  masks: TerrainMasks | null;
   /** Tous les fichiers du paquet, par chemin relatif. */
   files: ReadonlyMap<string, Uint8Array>;
 }
@@ -140,6 +144,29 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
     cover = { resolution: t.cover.resolution, layers: t.cover.layers.map((l) => ({ channel: l.channel, assetIds: l.assets.map((a) => a.id), densityPerM2: l.densityPerM2 })), density: image.data.slice() };
   }
 
+  // ---- masques du relief (format 2.2, facultatifs) : chaque canal exactement une fois
+  let masks: TerrainMasks | null = null;
+  if (t.masks) {
+    const C = TERRAIN_MASK_CHANNELS.length;
+    const n = t.masks.resolution;
+    if (n !== t.resolution) throw bad("package.bad_manifest", `masques de ${n}², ${t.resolution}² attendus (grille de la carte de hauteur)`, "terrain.masks.resolution");
+    const data = new Uint8Array(n * n * C);
+    const seen = new Set<string>();
+    t.masks.maps.forEach((m, g) => {
+      const image = decodePng(need(m.uri, "carte des masques du relief"));
+      if (image.width !== n || image.height !== n || image.channels !== 4)
+        throw bad("package.bad_buffer", `carte des masques ${image.width} × ${image.height} à ${image.channels} canaux, ${n}² RGBA attendue`, m.uri);
+      m.channels.forEach((ch, k) => {
+        if (seen.has(ch)) throw bad("package.bad_manifest", `canal de masque « ${ch} » présent deux fois`, `terrain.masks.maps[${g}]`);
+        seen.add(ch);
+        const c = TERRAIN_MASK_CHANNELS.indexOf(ch);
+        for (let i = 0; i < n * n; i++) data[i * C + c] = image.data[i * 4 + k] as number;
+      });
+    });
+    if (seen.size !== C) throw bad("package.bad_manifest", `${seen.size} canaux de masque sur ${C}`, "terrain.masks.maps");
+    masks = { resolution: n, data };
+  }
+
   // ---- assets embarqués : fichiers présents et empreintes
   manifest.assets.forEach((a, i) => {
     a.lods.forEach((lod, l) => {
@@ -170,6 +197,12 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
         throw bad("package.bad_buffer", `teintes hors du tampon « ${b.buffer} »`, where);
       tints = data.slice(b.tintsByteOffset, b.tintsByteOffset + b.count * 4);
     }
+    let surface: Uint8Array<ArrayBuffer> | null = null;
+    if (b.surfaceByteOffset !== undefined && b.surfaceByteOffset !== null) {
+      if (b.surfaceByteOffset + b.count * 4 > data.length)
+        throw bad("package.bad_buffer", `état de surface hors du tampon « ${b.buffer} »`, where);
+      surface = data.slice(b.surfaceByteOffset, b.surfaceByteOffset + b.count * 4);
+    }
     total += b.count;
     return {
       assetId: asset.id,
@@ -178,6 +211,7 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
       count: b.count,
       transforms: leBytesToFloat32(data, b.byteOffset, b.count * INSTANCE_STRIDE),
       tints,
+      ...(surface ? { surface } : {}),
       castShadows: b.castShadows,
       collision: b.collision,
     };
@@ -185,5 +219,5 @@ export function readWorldPackage(input: readonly ExportedFile[] | Uint8Array, op
   if (total !== manifest.world.totalInstances)
     throw bad("package.bad_manifest", `${total} instances dans les lots, ${manifest.world.totalInstances} annoncées`, "world.totalInstances");
 
-  return { manifest, heights, splat, instances, cover, files };
+  return { manifest, heights, splat, instances, cover, masks, files };
 }

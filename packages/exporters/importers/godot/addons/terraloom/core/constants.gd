@@ -4,12 +4,13 @@ extends RefCounted
 ## Vérifiées contre les contrats par packages/exporters/test/godot.test.ts.
 
 const IMPORTER_NAME := "terraloom-godot-importer"
-const IMPORTER_VERSION := "0.4.0"
+const IMPORTER_VERSION := "0.5.0"
 
 const FORMAT := "terraloom.world"
-const FORMAT_VERSION := "2.1"
-## Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol).
-const READABLE_FORMAT_VERSIONS: Array[String] = ["2.0", "2.1"]
+const FORMAT_VERSION := "2.3"
+## Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol ; 2.2 : masques du relief ;
+## 2.3 : état de surface par instance).
+const READABLE_FORMAT_VERSIONS: Array[String] = ["2.0", "2.1", "2.2", "2.3"]
 const MANIFEST_NAME := "world.json"
 ## Version majeure des contrats acceptée (CONTRACTS_VERSION "2.x.y").
 const CONTRACTS_MAJOR := 2
@@ -28,6 +29,10 @@ const OPTIONAL_MATERIAL_MAPS: Array[String] = ["opacity"]
 ## Canaux du couvert de sol, dans l'ordre RGBA de terrain/cover_0.png (COVER_CHANNELS).
 const COVER_CHANNELS: Array[String] = ["grass", "fern", "debris", "moss"]
 const COVER_MAX_DENSITY_PER_M2 := 64
+## Masques du relief (format 2.2), dans l'ordre de TERRAIN_MASK_CHANNELS ; terrain/masks_N.png porte les canaux 4N..4N+3.
+const TERRAIN_MASK_CHANNELS: Array[String] = ["flow", "wetness", "sediment", "scree", "slope", "curvature", "rock", "bank"]
+## Codage des masques (TERRAIN_MASK_ENCODING) : rive mouillée jusqu'à 8 m de l'eau libre.
+const MASK_BANK_FADE_M := 8
 const ALPHA_MODES: Array[String] = ["opaque", "mask"]
 const UV_MODES: Array[String] = ["metric", "atlas"]
 const PROXY_PRIMITIVES: Array[String] = ["box", "cylinder", "cone", "sphere", "prism"]

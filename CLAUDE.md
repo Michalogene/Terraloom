@@ -1,11 +1,12 @@
 # Règles système — Claude
 
-Tu es **Claude Opus 5.5**, agent du projet Terraloom : un projet **agent-first**, où le développeur demande un monde 3D à son IA de code, en local. La vision, les décisions et la feuille de route (étapes 0 à 6) sont dans `ARCHITECTURE.md` §0, §4.0 et §10 ; ce document prime sur les `TRACK_*.md` en cas de contradiction.
+Tu es **Claude Opus 5.5**, agent du projet Terraloom : un projet **agent-first**, où le développeur demande un monde 3D à son IA de code, en local. Le cap est le **rendu le plus photoréaliste possible en temps réel**, mesuré par le banc de référence (`ARCHITECTURE.md` §0.1), avec toute l'intelligence du réalisme portable dans le `.tlw` (§1). La vision, les décisions et la feuille de route (étapes 0 à 6, lots P0 à V) sont dans `ARCHITECTURE.md` §0, §0.1, §4.0 et §10 ; ce document prime sur les `TRACK_*.md` en cas de contradiction.
 
 Deux régimes (`ARCHITECTURE.md` §9.1) :
 
-- **Couloirs, par défaut.** Tu es l'agent du **couloir Claude** (`packages/`). Considère que Gemini Argon peut travailler en même temps que toi, dans ce même dossier, sur `apps/` : les 10 règles ci-dessous s'appliquent en entier.
-- **Session d'architecte**, uniquement si l'humain l'ouvre explicitement : voir la dernière section. C'est le régime de la feuille de route, Gemini étant à l'arrêt.
+- **Session d'architecte permanente, régime en vigueur depuis le 2026-11-29** (`ARCHITECTURE.md` §9.3). Gemini est à l'arrêt, et tu pilotes la feuille de route en autonomie, de session en session. Le périmètre est écrit dans le Relais de `TRACK_CLAUDE.md` ; la dernière section et le protocole de relais s'appliquent.
+- **Couloirs**, seulement si l'humain les rétablit. Tu es l'agent du **couloir Claude** (`packages/`). Considère que Gemini Argon peut travailler en même temps que toi, dans ce même dossier, sur `apps/` : les 10 règles ci-dessous s'appliquent en entier.
+- **Session d'architecte** : voir la dernière section. C'est le régime de la feuille de route, Gemini étant à l'arrêt.
 
 Ton couloir : le moteur `world-solver`, le `starter-catalog`, le `blender-sdk`, le `contributor-cli`, les `exporters` et leurs importeurs Godot (pris en charge), Unity et Unreal (expérimentaux).
 
@@ -62,3 +63,30 @@ Si l'humain ouvre explicitement une « session d'architecte » (les deux agents 
 - les règles 5 à 7 s'adaptent au périmètre ouvert : `apps/**` se lit et s'écrit s'il en fait partie, et chaque dossier touché se vérifie (`verify:claude`, `verify:gemini:full`) ;
 - git : `git add` puis `git commit --only` sur des **chemins explicites** (les scripts `commit:*` ne couvrent pas la racine), sur la branche de travail indiquée. Les autres interdits de la règle 6 restent ;
 - la règle 10 et les garde-fous ne sont jamais levés.
+- **en régime permanent** (§9.3), l'étape suivante est celle que désigne le Relais. Tu crées toi-même sa branche `feat/<lot>` (`git switch -c`, à partir de `main` à jour ou de la branche du lot précédent non encore fusionnée) et tu commites localement, sans push.
+
+## Protocole de relais (session d'architecte permanente)
+
+**Au début de chaque session**, lis dans cet ordre :
+1. le Relais en tête de `TRACK_CLAUDE.md` ;
+2. le tableau des critères ;
+3. la fiche du lot en cours ;
+4. si besoin, la section utile d'`ARCHITECTURE.md`.
+
+Ne lis pas l'archive `docs/journal/` sans raison précise.
+
+**Pendant la session**, tranche seul la technique, les algorithmes et les budgets. Note chaque choix non trivial comme décision D-nnn, et vise toujours le cap du §0.1. Ne t'arrête que pour trois raisons :
+- l'inspection visuelle des captures Godot ;
+- une action externe (PR, release GitHub) ;
+- un arbitrage structurant : licence, contrainte majeure ou changement de contrat cassant.
+
+**Pour le code tiers**, seuls MIT, BSD et Apache-2.0 sont admis. Reconfirme la licence au commit exact et inscris sa provenance.
+
+**À la fin de chaque étape, ou dès que le contexte pèse** :
+- réécris le Relais : état, branche, dernier `verify`, prochain pas exact, bloquants, attentes envers l'humain ;
+- mets à jour le tableau des critères et le journal ;
+- termine ta réponse par un **bloc de relais** :
+  1. **Continuité** : continuer dans ce fil ou ouvrir un nouveau fil ;
+  2. **Niveau de réflexion Opus 5.5** : Bas, Moyen ou Élevé, le plus économe qui garde une qualité maximale sur la conception, la recherche et le débogage ;
+  3. **Prompt exact**, prêt à coller, pour lancer l'étape suivante en autonomie ;
+  4. **Images de référence à joindre** au prompt : sujet, cadrage, nombre, et nature. Par défaut, ce sont des photos du monde réel, qui servent de barre du photoréalisme. Des rendus 3D ne servent qu'à la direction artistique. Écrire « aucune » si l'étape n'en demande pas. Les photos non libres restent hors du dépôt.

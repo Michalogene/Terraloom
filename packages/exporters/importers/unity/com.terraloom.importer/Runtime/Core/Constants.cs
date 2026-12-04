@@ -11,9 +11,9 @@ namespace Terraloom.Importer.Core
         public const string ImporterVersion = "0.2.0";
 
         public const string Format = "terraloom.world";
-        public const string FormatVersion = "2.1";
+        public const string FormatVersion = "2.3";
         /// <summary>Versions lisibles : une version mineure n'ajoute que des champs facultatifs (2.1 : couvert de sol, ignoré ici).</summary>
-        public static readonly string[] ReadableFormatVersions = { "2.0", "2.1" };
+        public static readonly string[] ReadableFormatVersions = { "2.0", "2.1", "2.2", "2.3" };
         public const string ManifestName = "world.json";
         /// <summary>Version majeure des contrats acceptée (CONTRACTS_VERSION « 2.x.y »).</summary>
         public const int ContractsMajor = 2;

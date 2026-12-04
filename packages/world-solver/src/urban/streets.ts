@@ -730,12 +730,44 @@ function filterCandidate(F: Filter, cand: Candidate, owner: number): Vec2[][] {
       }
       if (start >= 0) {
         const run = pts.slice(start, i);
+        // Une rue coupée à l'approche d'une route s'y raccorde (T) au lieu de s'arrêter à quelques mètres :
+        // sinon un arc pris entre deux routes reste isolé et disparaît à l'élagage [lot R1, D-016].
+        if (start > 0) {
+          const head = roadJoin(F, run[0] as Vec2, hw);
+          if (head) run.unshift(head);
+        }
+        if (i < pts.length) {
+          const tail = roadJoin(F, run[run.length - 1] as Vec2, hw);
+          if (tail) run.push(tail);
+        }
         if (run.length >= 2 && len(run) >= MIN_STREET_M) out.push(simplifyCollinear(run));
         start = -1;
       }
     }
   }
   return out;
+}
+
+/** Point de raccord sur l'axe de la route la plus proche d'un bout de rue (à moins de sa garde + 4 m), ou null. */
+function roadJoin(F: Filter, p: Vec2, hw: number): Vec2 | null {
+  let best: Vec2 | null = null;
+  let bd = Infinity;
+  F.index.visit(p[0], p[1], hw + 16, (l) => {
+    if (l.owner >= 0 || l.hard) return false; // routes seulement (propriétaire < 0), jamais un pont
+    const dx = l.bx - l.ax;
+    const dz = l.bz - l.az;
+    const L2 = dx * dx + dz * dz;
+    const t = L2 > 0 ? clamp(((p[0] - l.ax) * dx + (p[1] - l.az) * dz) / L2, 0, 1) : 0;
+    const qx = l.ax + t * dx;
+    const qz = l.az + t * dz;
+    const d = Math.sqrt((p[0] - qx) * (p[0] - qx) + (p[1] - qz) * (p[1] - qz));
+    if (d < bd && d <= hw + l.hw + 4) {
+      bd = d;
+      best = [qx, qz];
+    }
+    return false;
+  });
+  return best;
 }
 
 function indexStreet(F: Filter, pts: readonly Vec2[], hw: number, owner: number): void {
@@ -1667,7 +1699,11 @@ export function planStreets(st: StreetSettlement, net: MutableNetwork, env: Stre
     // place : îlot central du plan radial, tout entier dans l'anneau de la place (marge 30 %)
     let reach = 0;
     for (const p of polygon) reach = Math.max(reach, Math.sqrt((p[0] - c[0]) * (p[0] - c[0]) + (p[1] - c[1]) * (p[1] - c[1])));
-    const plaza = st.layout === "radial" && pointInPolygon(polygon, c[0], c[1]) && reach <= 1.3 * plazaRadius(R);
+    // Le centre est souvent un nœud où convergent les routes : les quartiers de place qu'elles découpent
+    // l'ont pour sommet au lieu de le contenir [lot R1, D-016].
+    let touch = Infinity;
+    for (const p of polygon) touch = Math.min(touch, Math.sqrt((p[0] - c[0]) * (p[0] - c[0]) + (p[1] - c[1]) * (p[1] - c[1])));
+    const plaza = st.layout === "radial" && (pointInPolygon(polygon, c[0], c[1]) || touch < 0.5) && reach <= 1.3 * plazaRadius(R);
     blocks.push({ polygon, dir, plaza, frontageM: frontage });
   }
   const holePolys = holes.map((h) => h.map((v) => [P.vx[v] as number, P.vz[v] as number] as Vec2));

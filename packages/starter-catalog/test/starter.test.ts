@@ -97,8 +97,8 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "d0b3216077b1ce49b64b6110e1ac18ed192f17e038e371d0e0c6c466f6e0083d",
-        "version": "starter-6",
+        "hash": "a115924f0d8e18689f64c08da756fb67e1c758a2f11d30d64199e24fcb9eb9f7",
+        "version": "starter-9",
       }
     `);
   });
@@ -142,8 +142,12 @@ describe("fichiers livrés avec le socle", () => {
 
   // ---- lot 3C-1 : niveaux N0 / N2 (ARCHITECTURE.md §2.4)
 
-  it("N2 : release = version du socle ; tout fichier N2 indexé est cité, et inversement", () => {
-    expect(STARTER_N2_RELEASE).toBe(STARTER_VERSION);
+  it("N2 : release d'une version du socle déjà publiée (D-021) ; tout fichier N2 indexé est cité, et inversement", () => {
+    const n = (v: string) => Number(/^starter-(\d+)$/.exec(v)?.[1] ?? Number.NaN);
+    expect(n(STARTER_N2_RELEASE)).toBeLessThanOrEqual(n(STARTER_VERSION));
+    // starter-6 : release publiée par l'humain le 2026-11-29. starter-9 (lot S1) : nouveaux scans et LOD meshoptimizer,
+    // les 85 fichiers de `n2/` à publier par l'humain sous cette étiquette avant toute fusion sur main.
+    expect(STARTER_N2_RELEASE).toBe("starter-9");
     expect(STARTER_N2_PREFIX).toBe("https://github.com/Michalogene/Terraloom/releases/download/");
     const cited = new Set<string>();
     for (const a of STARTER_CATALOG.assets) for (const f of [...a.lods, a.imposter?.baseColor, a.imposter?.normal]) if (f?.uri.startsWith(STARTER_N2_PREFIX)) cited.add(f.uri.slice(starterN2Uri("").length));
@@ -203,15 +207,15 @@ describe("fichiers livrés avec le socle", () => {
       return out;
     };
     // Le chêne garde son LOD2 en N0 (repli) ; les matériaux des lots 3A et 3B, leurs aperçus de 512 px.
-    // Ces exceptions ne peuvent que diminuer.
+    // Ces exceptions ne peuvent que diminuer. Lot R2 (D-022) : + l'aperçu de hauteur de 128 px des quatre sols.
     const ASSET_LEGACY: Record<string, number> = { "starter.tree.oak": 161_792 };
     const MATERIAL_LEGACY: Record<string, number> = {
-      "ground.forest.litter": 717_103,
-      "ground.grass.meadow": 657_240,
+      "ground.forest.litter": 722_339,
+      "ground.grass.meadow": 662_715,
       "bark.oak.rough": 529_553,
       "foliage.broadleaf.green": 316_494,
-      "ground.rock.granite": 416_877,
-      "ground.dirt.packed": 340_063,
+      "ground.rock.granite": 420_915,
+      "ground.dirt.packed": 345_053,
       "foliage.grass.meadow": 301_908,
       "bark.branch.dry": 230_774,
       "foliage.fern.green": 139_840,
@@ -223,12 +227,32 @@ describe("fichiers livrés avec le socle", () => {
 
   it("scans de modèles : sources épinglées chez Poly Haven, UV d'origine, LOD stricts aux budgets, matériau dédié N1", () => {
     const ids = Object.keys(STARTER_MODEL_SOURCES).sort();
-    expect(ids).toEqual(["starter.bush.shrub_02", "starter.deadwood.stump", "starter.deadwood.trunk", "starter.rock.boulder"]);
+    const mossy = Array.from({ length: 13 }, (_, i) => `starter.rock.mossy_${String(i + 1).padStart(2, "0")}`);
+    expect(ids).toEqual(
+      [
+        "starter.bush.shrub_02",
+        "starter.deadwood.stump",
+        "starter.deadwood.trunk",
+        "starter.rock.boulder",
+        // lot S1
+        ...mossy,
+        "starter.rock.stone_07",
+        "starter.rock.stone_09",
+        "starter.rock.face_01",
+        "starter.rock.face_02",
+        "starter.deadwood.stump_02",
+        "starter.deadwood.trunk_02",
+        "starter.deadwood.branch_a",
+        "starter.deadwood.branch_b",
+        "starter.deadwood.branch_c",
+      ].sort(),
+    );
     for (const id of ids) {
       const src = STARTER_MODEL_SOURCES[id]!;
       expect(src.files[0]!.uri, id).toBe(`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${src.slug}/${src.slug}_1k.gltf`);
       for (const f of src.files) {
-        expect(f.uri.startsWith(`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${src.slug}/`), f.uri).toBe(true);
+        // annexes à côté du glTF, ou là où l'éditeur les range (lot S1 : .bin et textures de certaines planches)
+        expect(f.uri.startsWith("https://dl.polyhaven.org/file/ph-assets/Models/") && f.uri.includes(`/${src.slug}/`), f.uri).toBe(true);
         expect(f.sha256, f.uri).toMatch(/^[0-9a-f]{64}$/);
       }
       const a = STARTER_CATALOG.assets.find((x) => x.id === id) as AssetManifest;
@@ -308,7 +332,10 @@ describe("fichiers livrés avec le socle", () => {
       "bark.branch.dry",
       "bark.oak.rough",
       "bark.scan.dead_tree_trunk",
+      "bark.scan.dead_tree_trunk_02",
+      "bark.scan.dry_branches_medium_01",
       "bark.scan.tree_stump_01",
+      "bark.scan.tree_stump_02",
       "foliage.broadleaf.green",
       "foliage.fern.green",
       "foliage.grass.meadow",
@@ -317,8 +344,17 @@ describe("fichiers livrés avec le socle", () => {
       "ground.dirt.packed",
       "ground.forest.litter",
       "ground.grass.meadow",
+      "ground.mud.bank",
+      "ground.river.pebbles",
       "ground.rock.granite",
+      "ground.rock.scree",
       "rock.scan.boulder_01",
+      "rock.scan.rock_07",
+      "rock.scan.rock_09",
+      "rock.scan.rock_face_01",
+      "rock.scan.rock_face_02",
+      "rock.scan.rock_moss_set_01",
+      "rock.scan.rock_moss_set_02",
     ]);
     for (const m of textured) {
       expect(m.source.provider, m.id).not.toBe("procedural");
@@ -332,7 +368,9 @@ describe("fichiers livrés avec le socle", () => {
         continue;
       }
       if (COVER_MATERIALS.includes(m.id) || m.id.includes(".scan.")) continue; // contrôlés à part (couvert de sol, scans de modèles)
-      for (const map of ["baseColor", "normal", "orm"] as const) {
+      // lot R2 : les sols ont aussi leur hauteur (mélange par hauteur), en 1K et 2K chez l'éditeur
+      const maps = m.id.startsWith("ground.") ? (["baseColor", "normal", "orm", "height"] as const) : (["baseColor", "normal", "orm"] as const);
+      for (const map of maps) {
         expect(m.maps[map], `${m.id}/${map}`).not.toBeNull();
         const full = m.files?.[map]?.full ?? [];
         expect(full.map((f) => f.resolutionPx), `${m.id}/${map}`).toEqual([1024, 2048]);
@@ -401,8 +439,8 @@ describe("à froid : le WorldSolver sans réseau ni contribution", () => {
     expect(world.report.invariants.filter((i) => !i.passed)).toEqual([]);
     expect(world.terrain.biomeIds).toContain(id);
     expect(world.report.totalInstances).toBeGreaterThan(200);
-    // Le viewer mélange quatre couches de sol : un biome du socle n'en demande jamais davantage.
-    expect(world.terrain.layers.length).toBeLessThanOrEqual(4);
+    // Huit couches de sol au plus (contrats 2.4.0, lot R2) : la forêt tempérée en demande sept.
+    expect(world.terrain.layers.length).toBeLessThanOrEqual(8);
   }, 60_000);
 });
 

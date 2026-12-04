@@ -20,6 +20,9 @@ extends RefCounted
 ##  - teinte par instance : `vertex_color_use_as_albedo` (couleur MultiMesh, couleur linéaire).
 
 const Textures = preload("textures.gd")
+const DEBRIS_SHADER := preload("../shaders/debris.gdshader")
+## Scan de mousse du couvert (lot 3B) : couleur de la mousse des débris s'il est dans la palette.
+const MOSS_MATERIAL_ID := "foliage.moss.green"
 
 var ctx
 var fetcher
@@ -160,6 +163,48 @@ func material(material_id: String, uv_mode: String = "metric") -> Material:
 		m.emission_enabled = true
 		m.emission = Color.WHITE
 		m.emission_texture = emissive
+	_materials[key] = m
+	return m
+
+
+## Matériau de débris (lot S1, shaders/debris.gdshader) d'un id de la palette : mêmes textures que `material`,
+## plus l'état de surface par instance (mousse, altération, humidité). null si l'id est inconnu.
+func debris_material(material_id: String, uv_mode: String = "atlas") -> Material:
+	var key := "debris|%s|%s" % [material_id, uv_mode]
+	if _materials.has(key):
+		return _materials[key]
+	var d: Variant = defs.get(material_id)
+	if d == null:
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = DEBRIS_SHADER
+	m.resource_name = "%s.debris" % material_id
+	m.set_meta("terraloom_material_id", material_id)
+	m.set_meta("terraloom_pbr_class", d.pbrClass)
+	var scale := 1.0 / float(d.tilingM) if uv_mode == "metric" else 1.0
+	m.set_shader_parameter("uv_scale", Vector2(scale, scale))
+	m.set_shader_parameter("is_wood", String(d.pbrClass).begins_with("bark"))
+	m.set_shader_parameter("fallback_albedo", srgb_color(d.fallback.baseColor))
+	m.set_shader_parameter("fallback_roughness", float(d.fallback.roughness))
+	var albedo := _texture(material_id, "baseColor", Textures.Kind.COLOR)
+	m.set_shader_parameter("has_albedo", albedo != null)
+	if albedo != null:
+		m.set_shader_parameter("albedo_tex", albedo)
+	var normal := _texture(material_id, "normal", Textures.Kind.NORMAL)
+	m.set_shader_parameter("has_normal", normal != null)
+	if normal != null:
+		m.set_shader_parameter("normal_tex", normal)
+	var orm := _texture(material_id, "orm", Textures.Kind.DATA)
+	m.set_shader_parameter("has_orm", orm != null)
+	if orm != null:
+		m.set_shader_parameter("orm_tex", orm)
+	var moss: Texture2D = null
+	if defs.has(MOSS_MATERIAL_ID):
+		moss = _texture(MOSS_MATERIAL_ID, "baseColor", Textures.Kind.COLOR)
+		m.set_shader_parameter("moss_color", srgb_color(defs[MOSS_MATERIAL_ID].fallback.baseColor))
+	m.set_shader_parameter("has_moss_tex", moss != null)
+	if moss != null:
+		m.set_shader_parameter("moss_tex", moss)
 	_materials[key] = m
 	return m
 

@@ -49,7 +49,7 @@ MATERIAL_ROCK = "ground.rock"
 MATERIAL_MOSS = "foliage.moss"
 
 #: Fréquence géodésique par niveau de détail : 20 f² triangles (500, 1 280, 2 420, 3 920),
-#: toujours sous le budget de la catégorie (``ASSET_STANDARD.maxTriangles.rock`` = 4 000).
+#: toujours sous le budget de la catégorie (``ASSET_STANDARD.maxTriangles.rock`` = 12 000 depuis les contrats 2.6.0).
 FREQUENCY_BY_DETAIL = (5, 8, 11, 14)
 #: Rapport maximal entre la plus grande et la plus petite dimension.
 MAX_ASPECT = 12.0

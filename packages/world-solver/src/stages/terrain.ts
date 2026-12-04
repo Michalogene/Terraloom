@@ -11,9 +11,12 @@
  *      vallée de rivière) ;
  *   4. passage en mètres dans `elevationRangeM` — linéaire, ou par morceaux autour de
  *      `seaLevelM` pour les archétypes maritimes afin de garantir une part de mer ;
- *   5. érosion hydraulique par gouttes (Beyer, 2015), nombre de gouttes ∝ `erosion` ;
- *   6. reliefs « de surface » posés après l'érosion (cuvette de lac, clairière) ;
- *   7. bornage final dans `elevationRangeM`.
+ *   5. érosion par puissance du courant et diffusion de versant sur grille grossière (`erosion.ts`, lot R1),
+ *      qui dessine le réseau de vallées ;
+ *   6. érosion hydraulique par gouttes (Beyer, 2015), nombre de gouttes ∝ `erosion` : ravines et dépôts fins ;
+ *   7. érosion thermique à talus variable (`erosion.ts`) : éboulis au pied des parois, roche en place ;
+ *   8. reliefs « de surface » posés après l'érosion (cuvette de lac, clairière) ;
+ *   9. bornage final dans `elevationRangeM`.
  *
  * PUR et DÉTERMINISTE : tout l'aléa vient de `createRng` / `deriveSeed`. Le chemin chaud
  * n'emploie que + − × / floor et sqrt (correctement arrondie par IEEE 754) : aucune fonction
@@ -32,6 +35,7 @@ import {
 } from "@terraloom/contracts";
 import { Field2D } from "../core/field";
 import { createFbm, createGradientNoise, createRidged, createWarp, type Noise2D, type Warp2D } from "../core/noise";
+import { defaultStreamPowerParams, defaultThermalParams, streamPowerErosion, thermalErosion, type StreamPowerResult } from "./erosion";
 
 /** Avertissement d'étape, tel que le porte `SolveReport.warnings`. */
 export type SolverWarning = SolveReport["warnings"][number];
@@ -187,6 +191,19 @@ export interface TerrainStageResult {
   features: PlacedFeature[];
   /** Nombre de gouttes d'érosion simulées. */
   erosionDroplets: number;
+  /** Érosion par puissance du courant (lot R1). */
+  streamPower: StreamPowerResult;
+  /** Itérations d'érosion thermique effectuées (au plus `defaultThermalParams`). */
+  thermalIterations: number;
+  /**
+   * Champs de l'érosion, même grille que `heights` (lot R1) :
+   *  - `sediment` : épaisseur nette déposée par les gouttes (m), alluvions des fonds et cônes ;
+   *  - `scree` : épaisseur nette déposée par le glissement thermique (m), éboulis ;
+   *  - `rock` : roche en place 0..1, là où le relief dessiné dépasse le talus d'un sol.
+   */
+  sediment: Float32Array;
+  scree: Float32Array;
+  rock: Float32Array;
   warnings: SolverWarning[];
 }
 
@@ -934,9 +951,28 @@ export function solveTerrain(blueprint: MapBlueprint, options: TerrainStageOptio
       });
   }
 
-  // ---- érosion
+  // ---- érosion : puissance du courant (réseau de vallées), gouttes (ravines, dépôts), glissement (éboulis)
   const erosion = defaultErosionParams(resolution * resolution, spec.erosion);
-  if (hi > lo) erodeDroplets(heights, erosion, deriveSeed(seed, "erosion"), lo);
+  const baseLevel = profile.seaFraction !== null && sea !== null && lo < sea && sea < hi ? sea : null;
+  let streamPower: StreamPowerResult = { iterations: 0, resolution, maxIncisionM: 0 };
+  const sediment = new Float32Array(resolution * resolution);
+  let thermalIterations = 0;
+  let scree: Float32Array = new Float32Array(resolution * resolution);
+  let rock: Float32Array = new Float32Array(resolution * resolution);
+  if (hi > lo) {
+    streamPower = streamPowerErosion(heights, defaultStreamPowerParams(spec.erosion), deriveSeed(seed, "stream-power"), lo, baseLevel);
+    const beforeDrops = heights.data.slice();
+    erodeDroplets(heights, erosion, deriveSeed(seed, "erosion"), lo);
+    for (let i = 0; i < sediment.length; i++) {
+      const dep = (heights.data[i] as number) - (beforeDrops[i] as number);
+      if (dep > 0) sediment[i] = dep;
+    }
+    const thermalParams = defaultThermalParams(spec.erosion);
+    const thermal = thermalErosion(heights, thermalParams, deriveSeed(seed, "thermal"));
+    thermalIterations = thermal.iterations;
+    scree = thermal.deposit;
+    rock = thermal.rock;
+  }
 
   // ---- reliefs après érosion, puis bornage
   for (const f of ordered) if (POST_EROSION.has(f.kind)) applyPostErosionFeature(heights, f, sizeM, range);
@@ -961,6 +997,11 @@ export function solveTerrain(blueprint: MapBlueprint, options: TerrainStageOptio
     maxHeightM: maxH,
     features: placed,
     erosionDroplets: hi > lo ? erosion.droplets : 0,
+    streamPower,
+    thermalIterations,
+    sediment,
+    scree,
+    rock,
     warnings,
   };
 }

@@ -106,6 +106,10 @@ export function segmentsIntersect(
   dx: number,
   dz: number,
 ): boolean {
+  // Boîtes englobantes disjointes : pas de contact. Sans ce test, deux segments presque colinéaires et
+  // éloignés passent le test des signes (produits vectoriels de l'ordre de l'erreur d'arrondi, de signes
+  // opposés) et sont déclarés sécants.
+  if (Math.max(ax, bx) < Math.min(cx, dx) || Math.max(cx, dx) < Math.min(ax, bx) || Math.max(az, bz) < Math.min(cz, dz) || Math.max(cz, dz) < Math.min(az, bz)) return false;
   const d1 = cross(cx, cz, dx, dz, ax, az);
   const d2 = cross(cx, cz, dx, dz, bx, bz);
   const d3 = cross(ax, az, bx, bz, cx, cz);

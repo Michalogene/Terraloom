@@ -52,6 +52,34 @@ export const TerrainCoverSchema = z
   });
 export type TerrainCover = z.infer<typeof TerrainCoverSchema>;
 
+/**
+ * Masques du relief [contrats 2.3.0, lot R1] : huit canaux 8 bits par sommet de la grille du terrain
+ * (`resolution` = `Terrain.resolution`), `data[(row * resolution + col) * 8 + k]` = canal TERRAIN_MASK_CHANNELS[k].
+ * Calculés par le solveur sur le relief final ; décodage en unités physiques : `decodeTerrainMask` (helpers).
+ *   flow       aire drainée (écoulement multidirectionnel), 12 pas par octave : A = 2^(v/12) m²
+ *   wetness    indice topographique d'humidité ln(a / tan β), linéaire de 5 (0) à 15 (255)
+ *   sediment   alluvions déposées (m), d = 4 · (v/255)²
+ *   scree      éboulis déposés par le glissement (m), même codage que `sediment`
+ *   slope      pente : v/255 = tan(θ/2), θ = 2·atan(v/255)
+ *   curvature  laplacien du relief lissé (1/m, > 0 en creux) : s = (v − 127,5)/127,5, κ = 0,05 · s/(1 − |s|)
+ *   rock       roche à nu, 0..1 linéaire
+ *   bank       proximité de l'eau libre : 1 dans l'eau et sur la rive, 0 à 8 m et au-delà, linéaire
+ */
+export const TERRAIN_MASK_CHANNELS = ["flow", "wetness", "sediment", "scree", "slope", "curvature", "rock", "bank"] as const;
+export const TerrainMaskChannelSchema = z.enum(TERRAIN_MASK_CHANNELS);
+export type TerrainMaskChannel = z.infer<typeof TerrainMaskChannelSchema>;
+
+export const TerrainMasksSchema = z
+  .object({
+    resolution: z.number().int().min(2),
+    data: z.instanceof(Uint8Array),
+  })
+  .superRefine((m, ctx) => {
+    if (m.data.length !== m.resolution * m.resolution * TERRAIN_MASK_CHANNELS.length)
+      ctx.addIssue({ code: "custom", message: "data.length doit valoir resolution² × 8", path: ["data"] });
+  });
+export type TerrainMasks = z.infer<typeof TerrainMasksSchema>;
+
 export const TerrainSchema = z
   .object({
     sizeM: z.number().positive(),
@@ -68,6 +96,8 @@ export const TerrainSchema = z
     biomeMap: z.instanceof(Uint8Array),
     /** Absent ou null : aucun couvert. [contrats 2.2.0, facultatif] */
     cover: TerrainCoverSchema.nullable().optional(),
+    /** Masques du relief, même grille que `heights`. Absent ou null : aucun. [contrats 2.3.0, facultatif] */
+    masks: TerrainMasksSchema.nullable().optional(),
   })
   .superRefine((t, ctx) => {
     if (t.heights.length !== t.resolution * t.resolution)
@@ -76,6 +106,8 @@ export const TerrainSchema = z
       ctx.addIssue({ code: "custom", message: "splat.length doit valoir splatResolution² × layers.length", path: ["splat"] });
     if (t.biomeMap.length !== t.splatResolution * t.splatResolution)
       ctx.addIssue({ code: "custom", message: "biomeMap.length doit valoir splatResolution²", path: ["biomeMap"] });
+    if (t.masks && t.masks.resolution !== t.resolution)
+      ctx.addIssue({ code: "custom", message: "masks.resolution doit valoir resolution", path: ["masks", "resolution"] });
   });
 export type Terrain = z.infer<typeof TerrainSchema>;
 
@@ -164,6 +196,13 @@ export type ResolvedPoi = z.infer<typeof ResolvedPoiSchema>;
 export const INSTANCE_STRIDE = 10;
 export const INSTANCE_LAYOUT = "TRS_F32_10" as const;
 
+/**
+ * État de surface par instance [contrats 2.6.0] : 4 octets 0..255 par instance, R mousse (part de la surface
+ * tournée vers le haut qui en porte), G altération ou décomposition (âge), B humidité du milieu, A réservé (0).
+ * Calculé par le solveur d'après le milieu (humidité, ombre du couvert, âge du débris) : un moteur le lit tel quel.
+ */
+export const INSTANCE_SURFACE_LAYOUT = "MOSS_DECAY_WET_U8x4" as const;
+
 export const InstanceLayerSchema = z.enum(["building", "vegetation", "rock", "prop", "infrastructure"]);
 export type InstanceLayer = z.infer<typeof InstanceLayerSchema>;
 
@@ -182,6 +221,8 @@ export const InstanceBatchSchema = z
     transforms: z.instanceof(Float32Array),
     /** Teinte multiplicative RGBA 0..255 par instance (variation de couleur), ou null. */
     tints: z.instanceof(Uint8Array).nullable(),
+    /** État de surface par instance (`INSTANCE_SURFACE_LAYOUT`, count × 4 octets), ou null [contrats 2.6.0, facultatif]. */
+    surface: z.instanceof(Uint8Array).nullable().optional(),
     castShadows: z.boolean(),
     collision: z.boolean(),
   })
@@ -190,6 +231,8 @@ export const InstanceBatchSchema = z
       ctx.addIssue({ code: "custom", message: "transforms.length doit valoir count × 10", path: ["transforms"] });
     if (b.tints && b.tints.length !== b.count * 4)
       ctx.addIssue({ code: "custom", message: "tints.length doit valoir count × 4", path: ["tints"] });
+    if (b.surface && b.surface.length !== b.count * 4)
+      ctx.addIssue({ code: "custom", message: "surface.length doit valoir count × 4", path: ["surface"] });
   });
 export type InstanceBatch = z.infer<typeof InstanceBatchSchema>;
 
