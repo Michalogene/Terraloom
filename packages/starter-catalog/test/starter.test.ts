@@ -97,7 +97,7 @@ describe("catalogue de départ", () => {
     const { version, ...content } = STARTER_CATALOG;
     expect({ version, hash: hashCanonical(content) }).toMatchInlineSnapshot(`
       {
-        "hash": "a8f2bee3cb91824ff52dd0d5c9e88d315cb3a3b6655a713b97470bc768d4eced",
+        "hash": "a115924f0d8e18689f64c08da756fb67e1c758a2f11d30d64199e24fcb9eb9f7",
         "version": "starter-9",
       }
     `);
@@ -145,8 +145,9 @@ describe("fichiers livrés avec le socle", () => {
   it("N2 : release d'une version du socle déjà publiée (D-021) ; tout fichier N2 indexé est cité, et inversement", () => {
     const n = (v: string) => Number(/^starter-(\d+)$/.exec(v)?.[1] ?? Number.NaN);
     expect(n(STARTER_N2_RELEASE)).toBeLessThanOrEqual(n(STARTER_VERSION));
-    // starter-6 : release publiée par l'humain le 2026-11-29 ; la changer exige de publier la nouvelle.
-    expect(STARTER_N2_RELEASE).toBe("starter-6");
+    // starter-6 : release publiée par l'humain le 2026-11-29. starter-9 (lot S1) : nouveaux scans et LOD meshoptimizer,
+    // les 85 fichiers de `n2/` à publier par l'humain sous cette étiquette avant toute fusion sur main.
+    expect(STARTER_N2_RELEASE).toBe("starter-9");
     expect(STARTER_N2_PREFIX).toBe("https://github.com/Michalogene/Terraloom/releases/download/");
     const cited = new Set<string>();
     for (const a of STARTER_CATALOG.assets) for (const f of [...a.lods, a.imposter?.baseColor, a.imposter?.normal]) if (f?.uri.startsWith(STARTER_N2_PREFIX)) cited.add(f.uri.slice(starterN2Uri("").length));

@@ -476,7 +476,7 @@ export const STARTER_FILE_INDEX: Readonly<Record<string, { bytes: number; sha256
   }
 };
 
-/** Fichiers N2 (`n2/`, release `starter-6`) : nom -> taille et SHA-256. */
+/** Fichiers N2 (`n2/`, release `starter-9`) : nom -> taille et SHA-256. */
 export const STARTER_N2_INDEX: Readonly<Record<string, { bytes: number; sha256: string }>> = {
   "foliage.broadleaf.green.baseColor.png": {
     "bytes": 875672,
@@ -838,7 +838,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
     "lods": [
       {
         "level": 0,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.tree.oak.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.tree.oak.lod0.glb",
         "triangles": 10286,
         "minScreenHeight": 0.35,
         "bytes": 584592,
@@ -846,7 +846,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
       },
       {
         "level": 1,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.tree.oak.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.tree.oak.lod1.glb",
         "triangles": 5142,
         "minScreenHeight": 0.15,
         "bytes": 337384,
@@ -871,12 +871,12 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         12
       ],
       "baseColor": {
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.tree.oak.imposter_baseColor.png",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.tree.oak.imposter_baseColor.png",
         "bytes": 569362,
         "sha256": "1fb13c24eb35fb0393407b2b27bad297d77a9cca4d27e838d308893c5f63a42b"
       },
       "normal": {
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.tree.oak.imposter_normal.png",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.tree.oak.imposter_normal.png",
         "bytes": 546224,
         "sha256": "ab2282b2a30deedd06a808e8e5bbadcf0706b18475e1c909da5b01683e74b7ea"
       },
@@ -914,7 +914,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 12000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.boulder.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.boulder.lod0.glb",
         "bytes": 327204,
         "sha256": "d37e9df218f7768000af1959a26ba559cd872c2e6dc69bb0866068c5e3a4f1cd"
       },
@@ -922,7 +922,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 6000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.boulder.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.boulder.lod1.glb",
         "bytes": 176900,
         "sha256": "abe8a93071fc263e22008724b726035d13f98ae2dfcd680ce67ee640b8695b06"
       },
@@ -930,7 +930,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2400,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.boulder.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.boulder.lod2.glb",
         "bytes": 81888,
         "sha256": "00ba493da2ab45a5aaa329d92853e07e982002bb0f629f6e754b32b5e73fc5e2"
       },
@@ -964,7 +964,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 11999,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.stump.lod0.glb",
         "bytes": 304996,
         "sha256": "47455ac3eed8a1a743f64792c3423a3d46f897a995f95b687ffbe90966369819"
       },
@@ -972,7 +972,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 6000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.stump.lod1.glb",
         "bytes": 161156,
         "sha256": "6cc1d42371dc5392b4d4df3c9f03a295690136a3486e20afe90a33a5e6779a55"
       },
@@ -980,7 +980,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2399,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.stump.lod2.glb",
         "bytes": 70684,
         "sha256": "aab365c2efb99f2d0eb950cc2f9885ced0f17694ba028a7d78bb6f57aa4da044"
       },
@@ -1014,7 +1014,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 12000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.trunk.lod0.glb",
         "bytes": 290896,
         "sha256": "5d01ecfdae25e4ec8c5569b3969d08df099c96a963adfbaf061d0a1f4cdf59cc"
       },
@@ -1022,7 +1022,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 6000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.trunk.lod1.glb",
         "bytes": 151440,
         "sha256": "f0c78028959a0f42349394ff900e3f5e620a917160ba018e7d3abc0ab10a7e0f"
       },
@@ -1030,7 +1030,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2400,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.trunk.lod2.glb",
         "bytes": 66348,
         "sha256": "26910b05968597622d0e4b705ca6b9cd82e6a4f67dba06e17a577e7f010d68c0"
       },
@@ -1064,7 +1064,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 2999,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.bush.shrub_02.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.bush.shrub_02.lod0.glb",
         "bytes": 104020,
         "sha256": "4ccc23100806fbac76b026dd455f87f48db99940a61d82454a6d99c9575fbecb"
       },
@@ -1072,7 +1072,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 1500,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.bush.shrub_02.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.bush.shrub_02.lod1.glb",
         "bytes": 61088,
         "sha256": "8b5f7427eaa6f4f50167e0aa4384cd8868f0235330f2f3d0612602f53cad9bbd"
       },
@@ -1080,7 +1080,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 600,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.bush.shrub_02.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.bush.shrub_02.lod2.glb",
         "bytes": 30336,
         "sha256": "d2f64d63f9f7b450f3d1dcb690ffc0a4d5337bab15b2f8085de6ea160031568e"
       },
@@ -1114,7 +1114,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 11000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_01.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_01.lod0.glb",
         "bytes": 261944,
         "sha256": "58917e94d9b66e6c303a5550d3d4a38bc894b365cef047cf52dd2aff1ef5a96d"
       },
@@ -1122,7 +1122,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 5500,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_01.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_01.lod1.glb",
         "bytes": 137472,
         "sha256": "8308fe8da09523a0d7d669d4c2020beada536e84bc2e571bc570cf023756146e"
       },
@@ -1130,7 +1130,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2200,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_01.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_01.lod2.glb",
         "bytes": 59560,
         "sha256": "8f9d1136a0c95e88d5dca88612354eae6b10572d19b668d9b8fef2677894b5d0"
       },
@@ -1164,7 +1164,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 10996,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_02.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_02.lod0.glb",
         "bytes": 265568,
         "sha256": "fe23c373c2788264f7577827338dbdb1f98c4d1eaa9277d576b086a969c8bb94"
       },
@@ -1172,7 +1172,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 5498,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_02.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_02.lod1.glb",
         "bytes": 141048,
         "sha256": "504e9465bf6b0417a8a81888ca60718d30ad6d44f7e5ccde7babb8191c8c0589"
       },
@@ -1180,7 +1180,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2198,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_02.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_02.lod2.glb",
         "bytes": 61276,
         "sha256": "42f956231f5be82472a44b4ab59d985543cf029ac70cbb7dd3f41666b25c64b6"
       },
@@ -1214,7 +1214,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 5000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_03.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_03.lod0.glb",
         "bytes": 119156,
         "sha256": "47abb74431739f8855b42445c1a95a40fe11797a85302f2e1263740f9dc7153f"
       },
@@ -1222,7 +1222,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 2500,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_03.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_03.lod1.glb",
         "bytes": 63452,
         "sha256": "f6e8d7166d14fc30738679493d3fe3bdf3ad468c4d87c3eb67eef966aee65e50"
       },
@@ -1230,7 +1230,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1000,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_03.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_03.lod2.glb",
         "bytes": 28028,
         "sha256": "22a5124037f4907c95df99afebbf76302dd420e4f06a90cc11fd199a7ecafcc0"
       },
@@ -1264,7 +1264,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 10589,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_04.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_04.lod0.glb",
         "bytes": 247092,
         "sha256": "e85650261e5619c053165c72108b70bc741741ed543031140bacc1d5fa0848a9"
       },
@@ -1272,7 +1272,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 5294,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_04.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_04.lod1.glb",
         "bytes": 128280,
         "sha256": "234917686911e81e943c47b08b0792c0544e1c169c50778f4c40f2f2cbe556e1"
       },
@@ -1280,7 +1280,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2116,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_04.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_04.lod2.glb",
         "bytes": 54540,
         "sha256": "b883fc161ee719bbb91e840495c4e2efb165051b7383211351a0c9604a50bace"
       },
@@ -1314,7 +1314,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 12000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_05.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_05.lod0.glb",
         "bytes": 273704,
         "sha256": "b2988512040b075ccb74ff6db5b7b081b3c76e708f51027a940a61c96a581035"
       },
@@ -1322,7 +1322,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 6000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_05.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_05.lod1.glb",
         "bytes": 140072,
         "sha256": "1149ac02e52fd490090483c783f2a56017add59d9978eb26cc25786d63bb6392"
       },
@@ -1330,7 +1330,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2400,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_05.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_05.lod2.glb",
         "bytes": 57860,
         "sha256": "c0b466de0db02a041c48e7bb637bb8bbccf93ed89d23210351d5bd032e3ec578"
       },
@@ -1364,7 +1364,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 8994,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_06.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_06.lod0.glb",
         "bytes": 207348,
         "sha256": "e64c06d0fd739fae171e7966b397e4367fd4afbc5c36eeea45e433c55a7e52ec"
       },
@@ -1372,7 +1372,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 4496,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_06.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_06.lod1.glb",
         "bytes": 107780,
         "sha256": "8b82896f85612f14db9f80e091df55d3a011c9b1ea3212368e959e3ab6a9448b"
       },
@@ -1380,7 +1380,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1798,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_06.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_06.lod2.glb",
         "bytes": 45880,
         "sha256": "d7fb813c7d65dfdfadf5ab89136b95f683213d8e08086a443adf527feac9b18e"
       },
@@ -1414,7 +1414,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 9826,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_07.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_07.lod0.glb",
         "bytes": 225940,
         "sha256": "d353e62f96cafd8425be5d72a11f32bbe15f8886dc0007e1441793272e472b75"
       },
@@ -1422,7 +1422,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 4912,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_07.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_07.lod1.glb",
         "bytes": 117544,
         "sha256": "517a5ea78b2139b232cc8e003fefd34728ccba8f7420a5bba883b24e992cc777"
       },
@@ -1430,7 +1430,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1964,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_07.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_07.lod2.glb",
         "bytes": 49824,
         "sha256": "010560aed46c255013815ef18fd57c17b9f47793b2946fe1b3e006a333a62231"
       },
@@ -1464,7 +1464,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 8000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_08.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_08.lod0.glb",
         "bytes": 182372,
         "sha256": "e4ff9229ca855e54d846cd117eec6b302a3c7b8d64ed9cab3884417c44a889eb"
       },
@@ -1472,7 +1472,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 4000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_08.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_08.lod1.glb",
         "bytes": 93656,
         "sha256": "20db08a1fb983b720cc415c1197fa8bb9d1ff1796a314b69df37c4cedf38c8db"
       },
@@ -1480,7 +1480,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1600,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_08.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_08.lod2.glb",
         "bytes": 39184,
         "sha256": "76f62d535cbb46acb00764dd5979be6f12e9f9938afe3584b054278f92deac1c"
       },
@@ -1514,7 +1514,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 7894,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_09.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_09.lod0.glb",
         "bytes": 180300,
         "sha256": "54297f6d339ca9dc579f4e7415e05d1293cf39516a051c1b7cf478e7cc9a1ff6"
       },
@@ -1522,7 +1522,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 3946,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_09.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_09.lod1.glb",
         "bytes": 92992,
         "sha256": "02e719ac0f96daa2e0040ccf64be757f5a157958707c07c5b1aeeaa157afbe76"
       },
@@ -1530,7 +1530,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1578,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_09.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_09.lod2.glb",
         "bytes": 39052,
         "sha256": "8ffc85871729feb541a3c0595c79bc721f113433e374d73da6637bb8fd569a7d"
       },
@@ -1564,7 +1564,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 8000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_10.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_10.lod0.glb",
         "bytes": 182628,
         "sha256": "03bf9f71469bc8ed8e27f7a7eb38ec8ece3d214096b5c03e53c7a80f8f02bfe8"
       },
@@ -1572,7 +1572,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 4000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_10.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_10.lod1.glb",
         "bytes": 94052,
         "sha256": "ec56c34ed13aeb79e60ffd29b3394c33c431ce25720df89baec8c3528ecf47c4"
       },
@@ -1580,7 +1580,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1600,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_10.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_10.lod2.glb",
         "bytes": 39452,
         "sha256": "ff352555b78c7de8e63f91d343e87e19b096414d1c389ad19fe123b0a051a041"
       },
@@ -1614,7 +1614,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 8000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_11.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_11.lod0.glb",
         "bytes": 184808,
         "sha256": "5d5b9dc7944e4010f6f2853eaf764cb1409b80e77dd46e995aea722a402c0dff"
       },
@@ -1622,7 +1622,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 4000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_11.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_11.lod1.glb",
         "bytes": 95620,
         "sha256": "f6ac2132516ffb920fe77fa3920c644b17406c1d28ed17b21f89788ea0c7444f"
       },
@@ -1630,7 +1630,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1600,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_11.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_11.lod2.glb",
         "bytes": 40432,
         "sha256": "cdf04f2723ea879d5dc252678348786d0b9b209b0357f82f537f0dc72ff4d3c3"
       },
@@ -1664,7 +1664,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 7999,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_12.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_12.lod0.glb",
         "bytes": 187588,
         "sha256": "36b0a0e2af2f2a2864b0782d3ff77233cf65f30aef09f08b70fbbf606d87dd64"
       },
@@ -1672,7 +1672,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 3998,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_12.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_12.lod1.glb",
         "bytes": 98104,
         "sha256": "f76efa984a8e3ff4e519f1fbb6bc39236649fb18879fa16a35c009725f04e0ac"
       },
@@ -1680,7 +1680,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1598,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_12.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_12.lod2.glb",
         "bytes": 42036,
         "sha256": "a4f1fb515976c819b9b0fdefa5aa0b942f9893d6f60c7df26890092c8ad1138a"
       },
@@ -1714,7 +1714,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 7928,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_13.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_13.lod0.glb",
         "bytes": 183064,
         "sha256": "8e3610baeff0289fcf95dfe782f94a640f607f1e48afcc2bcbe94d839ce084f9"
       },
@@ -1722,7 +1722,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 3964,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_13.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_13.lod1.glb",
         "bytes": 95020,
         "sha256": "37dd3eb26cbf355920258f01489d010f48502fb17521adc531aa74ccf8587c95"
       },
@@ -1730,7 +1730,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1584,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.mossy_13.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.mossy_13.lod2.glb",
         "bytes": 40160,
         "sha256": "c2b4a70ef34ba180b02cf30d45e53e9a7b384aced0100650295cb8e0b34d492b"
       },
@@ -1764,7 +1764,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 12000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.stone_07.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.stone_07.lod0.glb",
         "bytes": 281092,
         "sha256": "8ea5d64b202b68cd315c6b6ff1b97eca0256f67fbe3d486cc4afc350e16d1d6a"
       },
@@ -1772,7 +1772,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 5998,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.stone_07.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.stone_07.lod1.glb",
         "bytes": 145720,
         "sha256": "3716721e4b9fa8b0939852f7d9755dffe7485f4ee49fcaca51f13b6b724bb94a"
       },
@@ -1780,7 +1780,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2400,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.stone_07.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.stone_07.lod2.glb",
         "bytes": 62080,
         "sha256": "7a1651f598b334518c1c29c4ea06191b3d51782581c86a9475130a973650b9e9"
       },
@@ -1814,7 +1814,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 12000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.stone_09.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.stone_09.lod0.glb",
         "bytes": 278852,
         "sha256": "8530d7c758897303db51c9d3c2e3e634258062d756e5d4d4e6217dd3a6d503c8"
       },
@@ -1822,7 +1822,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 6000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.stone_09.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.stone_09.lod1.glb",
         "bytes": 144376,
         "sha256": "146bf1c5235efdbf9763452849a7d8a0d18e382f5524ae41adca90ea561c904a"
       },
@@ -1830,7 +1830,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2400,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.stone_09.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.stone_09.lod2.glb",
         "bytes": 61012,
         "sha256": "909da65db91478dd0f0123dfc68a3cfe34775206a594c7b97c79df7046fe4179"
       },
@@ -1864,7 +1864,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 11999,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.face_01.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.face_01.lod0.glb",
         "bytes": 287064,
         "sha256": "02ed6939cba13008d6aae48cdaa72ec25f160204ce12279e1d8edd6e7d872099"
       },
@@ -1872,7 +1872,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 5999,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.face_01.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.face_01.lod1.glb",
         "bytes": 147864,
         "sha256": "e1ff6e42561cd97c76cf91285ea40fe72fe7da944814cdc7491216eb249319f3"
       },
@@ -1880,7 +1880,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2400,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.face_01.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.face_01.lod2.glb",
         "bytes": 62872,
         "sha256": "0b53c99c82d2dfb99b8f84dfc9e1578ba359232fbaa5da7f2cc77ce5ec2cf51f"
       },
@@ -1914,7 +1914,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 11999,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.face_02.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.face_02.lod0.glb",
         "bytes": 297980,
         "sha256": "132d0d1b9bf649cd6c1f2d6e765f687010855fff207c198aa30378a5718d1831"
       },
@@ -1922,7 +1922,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 6000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.face_02.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.face_02.lod1.glb",
         "bytes": 155616,
         "sha256": "d455626707cfcc893f6963707ad7d703fe97eee651f9fc3894b2f24b6cf5467b"
       },
@@ -1930,7 +1930,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2400,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.rock.face_02.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.rock.face_02.lod2.glb",
         "bytes": 68588,
         "sha256": "892c0dfa0defdd2a3e7e0afa7829562c9f6e0bd0ef3a0c8cafaa5ff98ba455d0"
       },
@@ -1964,7 +1964,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 12000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump_02.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.stump_02.lod0.glb",
         "bytes": 298696,
         "sha256": "ae9ec7a31aa764f907b9ed8f391844319f72b359a3f3d25355100ebcf1e55bfb"
       },
@@ -1972,7 +1972,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 6000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump_02.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.stump_02.lod1.glb",
         "bytes": 156792,
         "sha256": "0a0454a69b2c2629bcd0e96ae6a075bf0a463b7d173dd2852839a186604c4dd7"
       },
@@ -1980,7 +1980,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2399,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.stump_02.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.stump_02.lod2.glb",
         "bytes": 68304,
         "sha256": "614ab70546d8e369afd89f71853125f892f092828c86ce42000c45268df5352a"
       },
@@ -2014,7 +2014,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 12000,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk_02.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.trunk_02.lod0.glb",
         "bytes": 323572,
         "sha256": "1b8b4f7135f3a8b3769763878a650e57ff0d6066cf4360c67d5391adb5b9938e"
       },
@@ -2022,7 +2022,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 6000,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk_02.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.trunk_02.lod1.glb",
         "bytes": 173972,
         "sha256": "b26cd332166bd26dc110f562ab9add975b5e609d78248fd8999c7b74fe576b3b"
       },
@@ -2030,7 +2030,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 2400,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.trunk_02.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.trunk_02.lod2.glb",
         "bytes": 79428,
         "sha256": "e13d2f8f1730672651ddf8a173f30e8de02a4578b90c1090a5acd0a91b264bd7"
       },
@@ -2064,7 +2064,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 5933,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_a.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_a.lod0.glb",
         "bytes": 167684,
         "sha256": "cbe98fee33a8a0535359b28dc4bb110f4b79d4427599e299b1ac940ee7042ed3"
       },
@@ -2072,7 +2072,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 2965,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_a.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_a.lod1.glb",
         "bytes": 99124,
         "sha256": "1dec48605afcccde1a95af7100045325d5e86ce3a1e5818fe2409b5a7ffa083f"
       },
@@ -2080,7 +2080,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1185,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_a.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_a.lod2.glb",
         "bytes": 53484,
         "sha256": "f9f06d66cccace4f908c8f077c44a78b1a768138043e07ae1fc7be9024ea23c2"
       },
@@ -2114,7 +2114,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 5254,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_b.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_b.lod0.glb",
         "bytes": 141564,
         "sha256": "c4610b31ed45fb19a0ae0e6d846c243947dba522858e53077a3d71086a2fb7df"
       },
@@ -2122,7 +2122,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 2626,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_b.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_b.lod1.glb",
         "bytes": 80416,
         "sha256": "54272be5239460cc60f5788a0613d903343c9264a1ee6b0a8500675cad5a2a5c"
       },
@@ -2130,7 +2130,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1050,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_b.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_b.lod2.glb",
         "bytes": 40192,
         "sha256": "ff56212b1624391d070bc57cb56b746451c99b2006322bb91c0870abcd35e6a2"
       },
@@ -2164,7 +2164,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 0,
         "triangles": 5616,
         "minScreenHeight": 0.35,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_c.lod0.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_c.lod0.glb",
         "bytes": 147544,
         "sha256": "0593b90a287782d18df1ed2fce29ba37e3669cc4a87bfea94e9eb9c4df028d6d"
       },
@@ -2172,7 +2172,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 1,
         "triangles": 2808,
         "minScreenHeight": 0.15,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_c.lod1.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_c.lod1.glb",
         "bytes": 82468,
         "sha256": "0648fd6c787e105ed4e98b47d09a710bdc77446ab94d50e9bf3a8bf95703814a"
       },
@@ -2180,7 +2180,7 @@ export const STARTER_BUILT_ASSETS: Readonly<Record<string, Pick<AssetManifest, "
         "level": 2,
         "triangles": 1122,
         "minScreenHeight": 0.05,
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/starter.deadwood.branch_c.lod2.glb",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/starter.deadwood.branch_c.lod2.glb",
         "bytes": 39996,
         "sha256": "b1a77b2a23da53816688386f2d17dd6ccf0cca03834e9142b1703798195d3c8a"
       },
@@ -2333,7 +2333,7 @@ export const STARTER_N2_TEXTURES: Readonly<Record<string, Readonly<Partial<Recor
   "foliage.broadleaf.green": {
     "baseColor": [
       {
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/foliage.broadleaf.green.baseColor.png",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/foliage.broadleaf.green.baseColor.png",
         "sha256": "fb0373a9d63e0abb5de009838e77b8edacc5417e5bc871a78f22c9454971e925",
         "bytes": 875672,
         "resolutionPx": 1024
@@ -2341,7 +2341,7 @@ export const STARTER_N2_TEXTURES: Readonly<Record<string, Readonly<Partial<Recor
     ],
     "normal": [
       {
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/foliage.broadleaf.green.normal.jpg",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/foliage.broadleaf.green.normal.jpg",
         "sha256": "e5086cb0553e25d95e94cf3cdfc2877ac8415d875ca49a9270b1ae15c9bb3cb5",
         "bytes": 210860,
         "resolutionPx": 1024
@@ -2349,7 +2349,7 @@ export const STARTER_N2_TEXTURES: Readonly<Record<string, Readonly<Partial<Recor
     ],
     "orm": [
       {
-        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-6/foliage.broadleaf.green.orm.jpg",
+        "uri": "https://github.com/Michalogene/Terraloom/releases/download/starter-9/foliage.broadleaf.green.orm.jpg",
         "sha256": "ccfebe199107cec1466988eca2cf4aca29ad034b88df6e2f44066be1cc8727c2",
         "bytes": 61410,
         "resolutionPx": 1024

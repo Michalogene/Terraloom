@@ -10,7 +10,7 @@ _À lire en premier à chaque session, et à réécrire (pas allonger) à la fin
 
 - **Régime** : session d'architecte permanente, ouverte par l'humain le 2026-11-29 (§9.3). Gemini est à l'arrêt.
 - **Périmètre ouvert** : `packages/**` (contrats selon §9 ; un changement rétrocompatible se fait sans consulter l'humain, un changement cassant lui revient), `ARCHITECTURE.md`, `CLAUDE.md`, `TRACK_CLAUDE.md`, `docs/**`. Interdits : `apps/**`, `supabase/**`, push, écriture sur `main`.
-- **Lot en cours** : S1 — Minéral et bois mort, `[⏳ EN COURS]` jusqu'à la validation des captures, branche `feat/s1-mineral` (partie de `feat/e1-ecologie`), **commité localement**. Téléchargements CC0 autorisés par l'humain le 2026-12-02.
+- **Lot en cours** : L1 — Lumière, ciel et calibration, `[⏳ EN COURS]`, branche `feat/l1-lumiere` (partie de `feat/s1-mineral`). S1 clos le 2026-12-04 ; publication de la chaîne et de la release `starter-9` par l'humain : `docs/s1/publication.md`.
 - **Fait** : contrats 2.6.0 additifs scellés (`ScatterLayer.debris`, `InstanceBatch.surface`, format 2.3, budgets rock/prop 12 000) ; solveur 0.7.0 (`stages/debris.ts`, couvert retiré sous les débris D-037) ; LOD par meshoptimizer 1.3.0 (D-034, mesuré : UV ÷ 2, normales −10 à 30 %, géométrie +10 à 75 %) ; socle `starter-9` (23 scans) ; importeur Godot (shader de débris, cellules auto) ; doc `docs/s1/mineral-bois-mort.md` ; D-033 à D-037. Dernier verify : OK — `verify:claude` 48 fichiers, 1 118 réussis et 1 ignoré.
 - **Banc S1** : 0 erreur Godot, pire GPU moyen **18,1 ms** (E1 24,2 ; seule la prise 2 dépasse 16,6), 99e centile 19,9 ms, répétition 0,056 / 0,124 ; vues d'inspection 9 à 13 de 8,5 à 17,8 ms. Captures dans `docs/s1/captures/`.
 - **Prochain pas exact** :
@@ -92,31 +92,32 @@ Prérequis : R1. Niches, compétition, dispersion, agrégats, lisières et clair
 - Fait (branche `feat/e1-ecologie`) : critères d'écologie mesurés sur le monde exporté (`agent/scripts/bench/ecology.ts`, `ecology-criteria.ts`, D-027), vérifiés à chaque verify ; contrats 2.5.0 (`ScatterLayer.ecology`, `BiomeRule.stand`, D-028) ; milieu, peuplement, lumière (`world-solver/src/stages/ecology.ts`, D-029) ; recrutement par dispersion et compétition asymétrique par strate (`stages/scatter.ts`, D-028) ; socle `starter-8`, espèces par tags (D-031) ; prises 1 à 4 rechoisies, 1 et 3 distinctes (D-030). Détail : `docs/e1/ecologie.md`.
 - Critères d'écologie au seuil (provisoire). Captures 1 à 3 validées par l'humain le 2026-12-02, sous réserve que les lots suivants mènent au photoréalisme (sol, lumière, météo, végétation, parois) : voir le Relais.
 
-### S1 — Minéral et bois mort `[⏳ EN COURS]`
+### S1 — Minéral et bois mort `[x] TERMINÉ`
 Prérequis : R1 et E1. Rochers et éboulis liés à l'érosion thermique, couche de bois mort, LOD par meshoptimizer.
-- Fait (branche `feat/s1-mineral`) : contrats 2.6.0 (`ScatterLayer.debris`, `InstanceBatch.surface`, format de paquet 2.3, budgets rock/prop 12 000) ; solveur 0.7.0, origines scree, rockfall, blockfield, windthrow, mortality (`stages/debris.ts`, D-033) ; couvert retiré sous l'emprise des débris (D-037) ; LOD par meshoptimizer mesurés (D-034) ; socle `starter-9` (D-035) ; shader de débris et cellules de LOD automatiques dans l'importeur Godot (D-036). Détail : `docs/s1/mineral-bois-mort.md`.
-- En attente : validation des captures 1, 2, 3, 5 et des vues d'inspection 9 à 13 (`docs/s1/captures/`).
+- Fait (branche `feat/s1-mineral`) : contrats 2.6.0 (`ScatterLayer.debris`, `InstanceBatch.surface`, format de paquet 2.3, budgets rock/prop 12 000) ; solveur 0.7.0, origines scree, rockfall, blockfield, windthrow, mortality (`stages/debris.ts`, D-033) ; couvert retiré sous l'emprise des débris (D-037) ; LOD par meshoptimizer mesurés (D-034) ; socle `starter-9`, release N2 `starter-9` (D-035) ; shader de débris et cellules de LOD automatiques dans l'importeur Godot (D-036). Détail : `docs/s1/mineral-bois-mort.md`.
+- Captures 1, 2, 3, 5 et vues d'inspection 9 à 13 validées par l'humain le 2026-12-04, tel quel.
+- **Recalages reportés après L1 et R4** (décision de l'humain : le relief sous les blocs va changer, la mousse se calibre sous la vraie lumière) : densité et amas du chaos de blocs (couche `blocks`, 382 grands blocs sur 105 ha) ; rendu de la mousse des troncs et des rochers (`debris.gdshader`).
+
+### L1 — Lumière, ciel et calibration `[⏳ EN COURS]`
+Prérequis : S1. Avancé avant R4, R3, S2 et T1 (D-038). Éclairage indirect en sous-bois et en terrain ouvert (solution de Godot mesurée au banc), ciel nuageux (nuages volumétriques ou ciel calé), rayons de soleil, ombres de contact, brouillard et perspective aérienne, exposition et balance des blancs calées sur photos, **calibration PBR** des albédos du socle, **transmission (subsurface) de la végétation** ; arbitrage d'un mode « qualité photo » à 30 images/s (à soumettre à l'humain). Toute donnée de lumière vit dans le `.tlw` (`LightingRig`), l'importeur ne fait que la rendre. Critère de ressemblance photo (D-039) au banc. Captures 1, 2, 3, 5 et 7.
+
+### R4 — Terrain et méso-relief `[ ] À FAIRE`
+Prérequis : L1. Remplace l'ancien « Sol en relief » et l'absorbe (D-038). Érosion plus fine (ravines, rigoles, strates de 0,5 à 10 m), carte de normales macro cuite, matériau et albédo de distance, géométrie de terrain à résolution variable (clipmap maison ou Terrain3D par défaut, selon la mesure), déplacement de près (cartes de hauteur des scans), micro-détails posés et raccords sol-objets. **Portabilité** : hauteurs fines (ou résidu), normales macro et données du sol lointain sont écrites dans le `.tlw`, agnostiques au moteur ; l'importeur Godot ne fait que les rendre. Captures 1, 4, 5, 6, 7 et 8 ; critère de ressemblance photo.
 
 ### R3 — Parois `[ ] À FAIRE`
-Prérequis : S1 (chaîne des rochers scannés et LOD). Parois et falaises en géométrie réelle (blocs scannés assemblés le long des masques `rock` et `scree`, surplombs, fissures), raccord au terrain, pierriers au pied. Captures 5 et 7.
-
-### R4 — Sol en relief `[ ] À FAIRE`
-Prérequis : R2 et S1. Relief réel du sol à courte distance (déplacement ou parallaxe), micro-détails posés, raccords sol-objets. Captures 4 et 6.
+Prérequis : R4 (relief fin et matériau de distance) et S1 (chaîne des rochers scannés et LOD). Parois et falaises en géométrie réelle (blocs scannés assemblés le long des masques `rock` et `scree`, surplombs, fissures), raccord au terrain, pierriers au pied. Puis recalage du chaos de blocs reporté de S1. Captures 5 et 7.
 
 ### S2 — Végétation basse `[ ] À FAIRE`
-Prérequis : E1. Buissons, fougères et plantes basses selon l'humidité et la lumière.
+Prérequis : E1 et L1. Buissons, fougères et plantes basses selon l'humidité et la lumière ; recalage de la mousse reporté de S1.
 
 ### T1 — Arbres `[ ] À FAIRE`
-Prérequis : E1. Générateur v2, atlas de grappes cuit, ombrage du houppier, LOD0 ≈ 40–50 k, imposteur octaédrique, fondu par instance, vent. Voir `docs/p0/essai-plafond-arbres.md`.
-
-### L1 — Lumière et ciel `[ ] À FAIRE`
-Prérequis : T1. Éclairage indirect en sous-bois, nuages volumétriques, rayons de soleil, ombres de contact, exposition calée sur photos ; arbitrage d'un mode « qualité photo » à 30 images/s (à soumettre à l'humain). Captures 1, 2, 3 et 7.
+Prérequis : E1 et L1. Générateur v2, atlas de grappes cuit, ombrage du houppier, LOD0 ≈ 40–50 k, imposteur octaédrique, fondu par instance, vent. Voir `docs/p0/essai-plafond-arbres.md`.
 
 ### M1 — Météo `[ ] À FAIRE`
-Prérequis : L1. Pluie, surfaces mouillées, flaques, brume de vallée, vent cohérent, nuages qui évoluent ; données dans le `.tlw`. Captures par temps clair, couvert, pluie et brume.
+Prérequis : L1 et R4. Pluie, surfaces mouillées, flaques, brume de vallée, vent cohérent, nuages qui évoluent ; données dans le `.tlw`. Captures par temps clair, couvert, pluie et brume.
 
 ### V — Hameau et validation finale `[ ] À FAIRE`
-Prérequis : R2, S1, R3, R4, S2, T1, L1 et M1. Hameau texturé ; les huit prises de vue sont validées et les performances au seuil.
+Prérequis : R2, S1, L1, R4, R3, S2, T1 et M1. Hameau texturé ; les huit prises de vue sont validées, les performances et la ressemblance photo au seuil.
 
 ## Tableau des critères (§0.1)
 
@@ -186,6 +187,7 @@ _Format : D-nnn · date · décision · raison · alternatives écartées · ré
 - **D-035** · 2026-12-03 · Socle `starter-9` : 23 scans posables (13 rochers moussus, 2 pierres, bloc erratique, 2 souches, 2 troncs, 3 branches), choisis par tags (D-031) ; pans de paroi `face_01/02` ingérés mais réservés à R3 (coques ouvertes au dos) ; `root_cluster_01` écarté ; budgets du LOD0 `rock` et `prop` à 12 000 triangles (4 000 et 6 000 avant). · Variété exigée par les photos de référence (blocs moussus, éboulis gris, bois mort à tous les âges). · Écarté : générer les rochers (le générateur procédural reste pour les biomes sans scan). · Réversible.
 - **D-036** · 2026-12-03 · État de surface par instance (format 2.3, `InstanceBatch.surface` « MOSS_DECAY_WET_U8x4 » : mousse, altération, humidité) calculé par le solveur et rendu par un shader de débris Godot (mousse sur les faces hautes en projection triplanaire du scan de mousse, patine, assombrissement humide) ; cellules de LOD automatiques par lot (`lod/cellule_auto`, côté 2 × d₁ borné à 16–128 m). · Portabilité (§1) : le moteur ne décide rien, il lit l'état ; sans cellules, le rayon d'un lot de 256 m gardait le LOD0 d'un rocher jusqu'à ≈ 180 m (pire GPU 27,95 ms). · Écarté : textures de mousse cuites par asset (pas de variation par instance). · Réversible (option de l'importeur ; champ facultatif).
 - **D-037** · 2026-12-03 · Le couvert de sol (4 canaux) est multiplié par (1 − part du texel couverte par l'emprise des rochers et du bois mort posés), emprise = axes X et Z locaux projetés à l'horizontale, élargis de 25 cm, échantillonnée en 4 × 4 points par texel (`cover.ts`, `debrisFootprint`). · Les fougères et graminées traversaient les troncs couchés et les blocs. · Écarté : collision au moment de la pose dans le moteur (contraire à la portabilité) ; occupation exacte au polygone (inutile à l'échelle d'un texel). · Réversible.
+- **D-038** · 2026-12-04 · Nouvel ordre, à la demande de l'humain après un point d'étape : S1 → **L1** (lumière, ciel, calibration PBR, transmission de la végétation) → **R4 Terrain et méso-relief** (absorbe l'ancien « Sol en relief ») → R3 → S2 → T1 → M1 → V. S1 clos sans recalage : chaos de blocs et mousse repris après L1 et R4. · Les captures S1 montrent que l'aspect « jeu daté » vient d'abord de la lumière (pas d'éclairage global, ciel sans nuages, exposition non calée) et du terrain entre 0,5 et 300 m (maille fixe de 1 m, érosion à 4 m, aucun matériau de distance) ; empiler des assets avant de les régler biaiserait toutes les validations. · Écarté : garder L1 après T1 (validations faites sous une lumière fausse) ; R4 avant L1 (le méso-relief se juge à la lumière rasante). · Réversible (ordre seulement) ; le choix du moteur cible (Godot ou Unreal) reste un arbitrage de l'humain, à trancher après L1 et R4.
 
 ## Demandes de changement de contrat
 
@@ -209,3 +211,4 @@ _Une ligne par session : date · lot · résultat de `verify:claude` · notes. L
 | 2026-12-02 | Clôture E1 | — (documentation seulement ; dernier verify : celui d'E1) | Captures 1 à 3 validées par l'humain, sous réserve que la suite vise le photoréalisme complet (sol, lumière, météo, végétation variée, parois). Écarts de la feuille de route au cap signalés à l'humain. |
 | 2026-12-02 | Feuille de route (D-032) | — (documentation seulement) | Lots R3 Parois, R4 Sol en relief, L1 Lumière et ciel, M1 Météo ajoutés à la demande de l'humain ; ordre S1 → R3 → R4 → S2 → T1 → L1 → M1 → V. |
 | 2026-12-03 | S1 — Minéral et bois mort (session d'architecte permanente) | OK — `verify:claude` 48 fichiers, 1 118 réussis et 1 ignoré, avec Godot 4.7.2 et Blender 4.5.17 | Branche `feat/s1-mineral`. Contrats 2.6.0 additifs (scellés ; tâche gelée `biome.author` inchangée), format 2.3, solveur 0.7.0, socle `starter-9` (N2 non publié : release à faire par l'humain), importeur Godot ; couvert retiré sous les débris (D-037) ; LOD meshoptimizer mesurés contre le Decimate (D-034) ; banc réel : pire GPU moyen 18,1 ms (1 sur 8 au-dessus de 16,6), 99e centile 19,9 ms, répétition 0,056 / 0,124, 0 erreur Godot ; captures 1, 2, 3, 5 et vues 9 à 13 dans `docs/s1/captures/`. Non vérifié : validation visuelle (attendue) ; `verify:gemini:full` (hors périmètre, `apps/**` intact, changement additif) ; importeurs Unity et Unreal (format 2.3 accepté, état de surface ignoré, jamais lancés dans leur moteur). |
+| 2026-12-04 | Clôture S1 et feuille de route (D-038) | OK — voir ci-dessous (verify relancé après le passage de la release N2 à `starter-9`) | Captures S1 validées telles quelles ; recalages du chaos de blocs et de la mousse reportés après L1 et R4. **Correction** : `STARTER_N2_RELEASE` était resté à `starter-6` alors que S1 change des fichiers N2 (les URI auraient visé une release sans les nouveaux scans) ; passé à `starter-9`, index régénéré, empreinte du socle mise à jour (`starter-9` jamais publié). Nouvel ordre S1 → L1 → R4 (Terrain et méso-relief) → R3 → S2 → T1 → M1 → V ; critère de ressemblance photo inscrit au §0.1 (créé en L1). Publication : `docs/s1/publication.md`. |
